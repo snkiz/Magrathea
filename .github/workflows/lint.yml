@@ -30,7 +30,7 @@ jobs:
       - name: The installer is executable
         # Git on Windows records new files as non-executable unless told otherwise.
         run: |
-          for f in v2/MCSuser; do
+          for f in MCSuser; do
             git ls-files -s -- "$f" | grep -q '^100755' || { echo "$f is not marked executable" >&2; exit 1; }
           done
 
@@ -43,7 +43,7 @@ jobs:
               bash -n "$f" || { echo "syntax error in $f" >&2; status=1; }
             fi
           done
-          bash -n v2/mcs/lib/MCS/MCS.lib || status=1
+          bash -n mcs/lib/MCS/MCS.lib || status=1
           exit $status
 
       - name: shellcheck (errors only)
@@ -53,8 +53,8 @@ jobs:
             case "$f" in *.ttf) continue;; esac
             head -n1 "$f" | grep -qE '^#!.*(bash|/sh)' && echo "$f"
           done)
-          shellcheck -s bash -S error $files v2/mcs/lib/MCS/MCS.lib
-          shellcheck -s bash -S warning $files v2/mcs/lib/MCS/MCS.lib || echo "(warnings above are not enforced yet)"
+          shellcheck -s bash -S error $files mcs/lib/MCS/MCS.lib
+          shellcheck -s bash -S warning $files mcs/lib/MCS/MCS.lib || echo "(warnings above are not enforced yet)"
 
       - name: Python compiles
         run: |
@@ -62,4 +62,4 @@ jobs:
           python3 -m py_compile $(git ls-files -- '*.py' ':!Archive-v1')
 
       - name: JavaScript parses
-        run: node --check v2/mcs/lib/MCS/web/app.js
+        run: node --check mcs/lib/MCS/web/app.js

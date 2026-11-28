@@ -44,7 +44,7 @@ installs and manages. You decide what runs. The commands start with `MCS`.
 
 ## Install
 
-Follow [INSTALL.md](v2/INSTALL.md).
+Follow [INSTALL.md](INSTALL.md).
 
 ## Not planned
 
@@ -109,13 +109,13 @@ minutes.
 ## License
 
 AGPL-3.0, see [LICENSE](LICENSE). The bundled Shantell Sans font has its own license, see
-[NOTICE.txt](v2/mcs/lib/MCS/web/fonts/NOTICE.txt).
+[NOTICE.txt](mcs/lib/MCS/web/fonts/NOTICE.txt).
 
 ## Forks
 
 You are free to fork Magrathea under the AGPL-3.0. A fork does not get the project's keys or art:
 
-- The CurseForge key, (when approved) in `v2/curseforge-project` was issued to this project.
+- The CurseForge key, (when approved) in `curseforge-project` was issued to this project.
   Remove it, or put your own in its place.
 - The art is not under the AGPL and does not come with a fork.
 - Give your fork its own name, and say that it is not Magrathea.

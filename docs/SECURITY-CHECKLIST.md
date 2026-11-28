@@ -5,7 +5,7 @@ Every question should end in "yes" (or "not touched"). Each one comes from a rea
 (the F-numbers are in `SECURITY.md`) or from a design rule. When a change turns up a new kind of problem, add a
 question for it here.
 
-How to use it: do **Always**, then each section the change touches. Where a test in `v2/tests/` covers a question,
+How to use it: do **Always**, then each section the change touches. Where a test in `tests/` covers a question,
 run the test on a throwaway machine instead of answering from memory.
 
 ## Always
@@ -13,7 +13,7 @@ run the test on a throwaway machine instead of answering from memory.
 - [ ] Does the change come with a plain-English explanation the maintainer can read and decide on? (`CLAUDE.md`)
 - [ ] Does the line still hold: a keyholder, a mod or a helper (all of them act as `minecraft`) cannot reach root,
       other users, the off-box copy, the audit or key management?
-- [ ] Were the matching tests in `v2/tests/` run on a throwaway machine, and do they pass?
+- [ ] Were the matching tests in `tests/` run on a throwaway machine, and do they pass?
 - [ ] Was every suspected problem checked with a second tool, and as the right user, before calling it a bug or
       ruling it out? (Two early suspicions in the review were wrong.)
 - [ ] Are there no secrets, real names, hostnames, IP addresses or local paths in code, comments, tests, logs or

@@ -19,13 +19,13 @@ get things done, not to have Claude do it for me (boilerplate aside).
 **Magrathea**: a manager for Minecraft servers, built on systemd. Linux and systemd only. The commands keep the `MCS`
 prefix (`MCSuser`, `MCSweb`, and so on). Licensed AGPL-3.0. Repo: https://github.com/snkiz/Magrathea
 
-Read `v2/docs/PRINCIPLES.md` for what the project is for and how it behaves, `v2/INSTALL.md` for how it is installed,
+Read `docs/PRINCIPLES.md` for what the project is for and how it behaves, `INSTALL.md` for how it is installed,
 and `SECURITY.md` for the trust model and how to report a problem.
 
 ## Where this started
 
 `Archive-v1/` is the first version of this project, and it is the maintainer's own work. It is kept to show where
-Magrathea began. It is not supported: do not install it and do not change it. v2 grew from its ideas (a dedicated
+Magrathea began. It is not supported: do not install it and do not change it. The current version grew from its ideas (a dedicated
 `minecraft` user, a sandboxed systemd unit, and a socket for the console).
 
 ## How Claude is used here

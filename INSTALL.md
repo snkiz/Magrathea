@@ -1,4 +1,4 @@
-# Installing MCS (v2)
+# Installing Magrathea
 
 MCS runs several Minecraft servers on one Linux machine under systemd, and gives you a web page
 (and some commands) to manage them: create servers, add mods, back them up, restore them.
@@ -39,10 +39,10 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
 
 ## Install
 
-1. Put the MCS folder on the machine (clone it or copy it) and go into `v2`:
+1. Put the Magrathea folder on the machine (clone it, or unpack a release download) and go into it:
 
    ```
-   cd MCS/v2
+   cd Magrathea          # a release download unpacks to a folder named after the release
    ```
 
 2. Run the installer **as your normal user** (it asks for sudo itself; do not run it as root):
@@ -149,7 +149,8 @@ running in it (a download, for example) and signs everyone out; Minecraft server
 
 Removing MCS means stopping the `MCS@*` units, deleting `/opt/mcs`, `/opt/minecraft`, `/etc/MCS`,
 the `MCS*` files in `/usr/local/bin` and `/etc/systemd/system`, and
-`/etc/polkit-1/rules.d/50-mcs.rules`. The `teardown` step in `tests/wsl-full.sh` does exactly that, and
+`/etc/polkit-1/rules.d/50-mcs.rules`. The `teardown` step in `tests/wsl-full.sh` (in the Git repository, not in
+release downloads) does exactly that, and
 **deletes the servers**, so only use it on a test machine.
 
 ## Known rough edges
@@ -161,7 +162,8 @@ the `MCS*` files in `/usr/local/bin` and `/etc/systemd/system`, and
 
 ## Tests
 
-`tests/wsl-*.sh` are the test scripts. They create and delete servers and use a real `minecraft` user, so
-run them on a throwaway machine, as root: `sudo bash tests/wsl-full.sh install` first, then for example
-`sudo bash tests/wsl-backup.sh`. `wsl-offbox-disk.sh` makes a small loop-mounted disk to test the separate copy.
+The test scripts are in `tests/` in the Git repository; release downloads leave them out.
+`tests/wsl-*.sh` create and delete servers and use a real `minecraft` user, so run them on a throwaway
+machine, as root: `sudo bash tests/wsl-full.sh install` first, then for example `sudo bash tests/wsl-backup.sh`.
+`wsl-offbox-disk.sh` makes a small loop-mounted disk to test the separate copy.
 Read `tests/README.md` first: `teardown` deletes the `minecraft` user and every server and backup.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Full dry run of MCS v2 on a disposable systemd machine (a WSL distro, a VM).
+# Full dry run of MCS on a disposable systemd machine (a WSL distro, a VM).
 # Run as root:   sudo SUDO_USER=$USER bash tests/wsl-full.sh [install|create|fetch|run|all|teardown]
 # It creates the real 'minecraft' user, /opt/minecraft and the systemd units.
 # 'teardown' removes all of that again.

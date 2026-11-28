@@ -3,3 +3,10 @@
 # edited on Windows too.
 * text=auto eol=lf
 *.ttf binary
+
+# Left out of release downloads (GitHub builds them from these rules). The tests delete real servers,
+# so they stay in the repository for people who go looking.
+/tests export-ignore
+/Archive-v1 export-ignore
+/.github export-ignore
+/CLAUDE.md export-ignore
