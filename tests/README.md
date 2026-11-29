@@ -37,6 +37,7 @@ The scripts print `PASS` and `FAIL` lines and end with a count; read the `FAIL` 
 
 - Written for the current layout, a single `minecraft`-owned `/opt/minecraft`. When the program and data
   trees are split, the paths in these scripts will need updating.
+- Cleaning these up and running them automatically is [issue #45](https://github.com/snkiz/Magrathea/issues/45).
 - Not run automatically. There is no CI for them yet: a normal CI runner is not a disposable systemd
   machine with a real `minecraft` user.
 - Not yet run on real hardware (a physical USB drive, a network share), on Debian, or in a browser.

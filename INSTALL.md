@@ -147,7 +147,8 @@ running in it (a download, for example) and signs everyone out; Minecraft server
 
 ## There is no uninstaller yet
 
-Removing Magrathea by hand **deletes your servers, worlds and backups**. Copy anything you want to keep first,
+An uninstaller is planned ([issue #46](https://github.com/snkiz/Magrathea/issues/46)). Until then, removing
+Magrathea by hand **deletes your servers, worlds and backups**. Copy anything you want to keep first,
 including the off-box copy's folder if you want to keep using it elsewhere.
 
 1. Stop and switch off everything Magrathea runs. For each server that starts at boot, also run

@@ -54,4 +54,6 @@ Issues are drafted in chat and posted by the maintainer. Use the repo's own labe
 - Triage: `duplicate`, `invalid`, `wontfix`, `question`, `help wanted`, `good first issue`.
 - Milestones: Release (what must be done before going public), Packaging, Loadouts (mod lists), Modrinth API key (the
   operator's personal key), Geyser - Floodgate (one-click and easy), Paper server run (testing Paper in real use),
-  RPM (includes distrobox testing for atomic distros), WebUI theming (palettes, seasonal themes, fonts).
+  Fedora and atomic (includes distrobox testing for atomic distros), WebUI theming (palettes, seasonal themes,
+  fonts), Test package and ci (cleaning up the tests and running them automatically), Next-1 (the release after
+  this one).
