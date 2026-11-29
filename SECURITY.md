@@ -91,3 +91,13 @@ supposed missing body-size limit, and a supposedly missing polkit rule.
 Please report security problems through this repository's **Security** tab ("Report a vulnerability") so
 they are private until fixed, not as a public issue. Tell us what you did, what you expected and what
 happened. We cannot promise a time, but we will answer.
+
+## How we disclose
+
+- Details of a security problem are published once a release that fixes it is available, not before.
+- The release notes say that the release fixes a security problem and that you should update.
+- Then this file, and a GitHub security advisory where it is worth one, say what was affected, which version
+  fixes it and what to do.
+- If you reported it, we will credit you unless you would rather we didn't.
+
+This is a spare-time project, so we do not promise dates.

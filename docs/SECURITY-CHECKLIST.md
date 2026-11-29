@@ -136,3 +136,5 @@ the management server, TLS or a reverse proxy.
 
 - [ ] Is `SECURITY.md` still true? Update its findings table and "What held up" if the change touched them.
 - [ ] Did the change turn up a new kind of problem? Add a question for it here, tied to the finding.
+- [ ] If this fixes a security problem in a released version: do the details stay out of public view (commits,
+      test names, issues, `SECURITY.md`) until the fixed release is out?
