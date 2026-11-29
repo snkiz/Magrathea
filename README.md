@@ -4,9 +4,14 @@ A manager for Minecraft servers, built on systemd.
 
 **NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.**
 
-Magrathea runs several Minecraft servers on one Linux machine and gives you a web page, and some commands, to manage
-them. It is a step above a desktop launcher: built for one owner or a small group, and open enough to learn from. It
-installs and manages. You decide what runs. The commands start with `MCS`.
+Magrathea runs Minecraft servers as system services on Linux, and manages what they run the way a package
+manager does: server jars, mods and settings. It is not a launcher. It starts each server with the same `java`
+command you would type yourself, and everything it writes is Minecraft's own files in Minecraft's own layout, so a
+server works the same with or without Magrathea. If hosting from a launcher is where most people start, Magrathea
+is the next step: a little more to learn, and a server the operating system looks after properly.
+
+You manage your servers from a web page, or with commands that start with `MCS`. It is built for one owner or a small
+group, and open enough to learn from. It installs and manages. You decide what runs.
 
 **Status:** early. Tested on Ubuntu under WSL2, not yet on real hardware.
 

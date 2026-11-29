@@ -13,7 +13,9 @@
    work, so you can fix it. The teaching is the point, and there is no charge.
 
 ## Guiding rules
-- Magrathea is a PACKAGE MANAGER, not a loader/launcher. It installs and manages; it does not interfere
+- Magrathea is a PACKAGE MANAGER, not a loader/launcher. It runs servers as system services, starts each one
+  with the same `java` command you would type yourself, and writes only Minecraft's own files in Minecraft's own
+  layout, so a server works the same with or without it. It installs and manages; it does not interfere
   with game rules or other people's choices. Where something is risky, it warns you. It does not block or "fix" it.
 
   Example: `online-mode=false` gets a warning, not a refusal.

@@ -1,8 +1,12 @@
 # Installing Magrathea
 
-Magrathea runs several Minecraft servers on one Linux machine under systemd, and gives you a web page
-(and some commands) to manage them: create servers, add mods, back them up, restore them.
-It is a package manager for servers, not a launcher: you decide what runs.
+Magrathea runs Minecraft servers as system services on Linux, and manages what they run the way a package
+manager does: server jars, mods and settings. It is not a launcher. It starts each server with the same `java`
+command you would type yourself, and everything it writes is Minecraft's own files in Minecraft's own layout, so a
+server works the same with or without Magrathea. If hosting from a launcher is where most people start, Magrathea
+is the next step: a little more to learn, and a server the operating system looks after properly.
+
+This page covers installing it, the web page, your first server and backups.
 
 **Recommended for a home server:** an Ubuntu LTS release.
 
