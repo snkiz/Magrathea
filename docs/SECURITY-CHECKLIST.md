@@ -69,8 +69,8 @@ management-server passwords, any new secret.
       if that changes, the docs must say so.
 - [ ] Is no secret returned by a GET (masked, like `rcon.password`), printed to a log or put in a URL?
 - [ ] Is the audit still written by root to the journal, so a helper or a mod cannot forge or erase it?
-- [ ] Is the project's CurseForge key still one constant in one file with its comment block, and does a blank key
-      switch CurseForge off cleanly?
+- [ ] Is the project's CurseForge key still only in the `curseforge-project` file, with its comment block, installed
+      root-only to `/etc/MCS/cred`? Does a file with no key line switch CurseForge off cleanly?
 - [ ] Is the session cookie still `HttpOnly`, `SameSite=Strict` and an opaque random value? If the change adds TLS,
       is `Secure` now set? (F-5)
 
@@ -82,7 +82,8 @@ the management server, TLS or a reverse proxy.
 ### Web server and routes
 
 - [ ] Does every new route need a valid session, and every change-making route the `X-MCS` header (cross-site
-      request guard)? The login stays the only open route.
+      request guard)? The login and the auth check (`/api/auth`, which only says whether you are logged in) stay the
+      only open routes.
 - [ ] Is the Host header still checked (DNS rebinding), and is the default bind still `127.0.0.1`? Network access
       to the page stays opt-in, never a bare internet-facing page.
 - [ ] Does all bad input get a clean 400, never a 500 or a dropped connection? Wrong JSON types, deep nesting,
