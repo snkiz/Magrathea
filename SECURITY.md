@@ -59,7 +59,7 @@ No critical or high findings. One design finding, a few low ones.
 
 | | Severity | What | Status |
 |---|---|---|---|
-| F-1 | Low to medium | RCON, a plaintext side channel to the server console, could be switched on from the web page, with its password readable there, and it survives a revoked key. | Being fixed before release: RCON off by default, not settable from the web page, enabled only by the owner from a terminal command, with a plain warning. |
+| F-1 | Low to medium | RCON, a plaintext side channel to the server console, could be switched on from the web page, with its password readable there, and it survives a revoked key. | Fixed: RCON, and Minecraft's newer management server, are switched off at every server start unless the owner has allowed them for that server with `sudo MCSrcon enable`, which shows a plain warning first. The web page can neither set nor read them. |
 | F-2 | Low | A very deeply nested request dropped the connection with no answer. | Fixed: a normal 400. |
 | F-3 | Low | A setting sent as the wrong type gave a 500. | Fixed: a 400. |
 | F-4 | Low | Possible secrets in the audit record. | Not reproduced: the record keeps only the console command text or the action name, never request bodies. A test guards it. A secret typed into the console would be recorded, on purpose. |
@@ -72,6 +72,12 @@ Two early suspicions were wrong and were withdrawn after they were checked with 
 supposed missing body-size limit, and a supposedly missing polkit rule.
 
 ## Known limits you should plan around
+
+- **Remote control, once you allow it, is outside the web page's protections.** If you turn on RCON or the
+  management server for a server (`sudo MCSrcon enable`), it uses its own shared password: RCON sends it and
+  every command unencrypted, it is not tied to a login key, it keeps working after a key is revoked, and what
+  is sent through it is not in the audit record. Never open its port to the internet. A mod is a program and
+  can open its own ports; Magrathea cannot stop that.
 
 - **Off-box backups are opt-in.** Until `sudo MCSoffbox set <folder on another drive>` is done, a bad mod or
   a helper can delete the only copies. The page shows a notice until it is set up.

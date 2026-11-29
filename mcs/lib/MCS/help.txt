@@ -3,73 +3,90 @@
 ## License: AGPL-3.0. 
 ## It was just some bash I cobbled together from bits of stack exchange.
 
-## The latest Official Mincraft server jar can be found here;
+## The latest Official Minecraft server jar can be found here;
 ## *** https://www.minecraft.net/en-us/download/server ***
 
  The MCS program, with its template files, is in /opt/mcs (owned by root). Your
- servers and backups are in /opt/minecraft.
- Service/Console Controls are run as your native user. MCS Scripts are run
- under the minecraft user. Things in <these brakets> are varibles, do not
- include the brackets.
- 
- Reminder, xhost +si:localuser:minecraft Must be enabled on YOUR profile.
- If you are not running an xserver, Browse and Import will not work properly.
- You will have to copy your jar manually, and run MCSconf to at least fill in
- the feilds marked NULL. If using wayland; 
- pkexec -u minecraft <filebrowser> should be used instead. 
- Your milage may vary.
+ servers and backups are in /opt/minecraft. The MCS tools are on your PATH and
+ run as the minecraft user by themselves. Service and console controls are run
+ as your own user. Things in <these brackets> are variables; do not include the
+ brackets.
 
- ./MCSuser # Creates a minecraft user, inststalls systemd service, fix Perms.
+ ./MCSuser # Creates the minecraft user, installs the services, fixes permissions.
+           # Run it from the Magrathea folder. Safe to run again to update.
 
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
-##                        ~~~~Service Controls~~~~~~                            ## 
+##                            ~~~~Service Controls~~~~                          ##
 ## Enable or Disable Autostart                                                  ##
 ## sudo systemctl <enable/disable> MCS@<instance>                               ##
 ## ---------------------------------------------------------------------------- ##
 ## systemctl start MCS@<instance>     # Starts the service if it wasn't running ##
 ## systemctl stop MCS@<instance>      # Stops the service                       ##
 ## systemctl status MCS@<instance>    # Find out how the service is doing       ##
-##               ~~~~Console Controls. ctl+C to exit~~~~~                       ##
+## If a server fails to start twice in a minute (bad service.conf), systemd     ##
+## refuses further starts. After fixing it run:                                 ##
+## sudo systemctl reset-failed MCS@<instance> MCS@<instance>.socket             ##
+##                    ~~~~Console Controls. ctl+C to exit~~~~                   ##
 ## journalctl -u MCS@<instance> -f             # Monitor the console            ##
-## Console commands need the 'minecraft' group, which only applies after you   ##
-## log out and back in (or run: newgrp minecraft). Until then use:             ##
-## echo "<command>" | sudo tee /run/MCS@<instance>.stdin                       ##
-## ('sudo echo ... > file' will NOT work: your shell opens the file, not sudo.)##
-## If a server fails to start twice in a minute (bad service.conf), systemd    ##
-## refuses further starts. After fixing it run:                                ##
-## sudo systemctl reset-failed MCS@<instance> MCS@<instance>.socket            ##
-## echo "<comand>" > /run/MCS@<instance>.stdin # Send commands to the console   ##
+## echo "<command>" > /run/MCS@<instance>.stdin  # Send a console command       ##
+## Sending needs the 'minecraft' group, which only applies after you log out    ##
+## and back in (or run: newgrp minecraft). Until then use:                      ##
+## echo "<command>" | sudo tee /run/MCS@<instance>.stdin                        ##
+## ('sudo echo ... > file' will NOT work: your shell opens the file, not sudo.) ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
-##                           ~~~~MCS Scripts~~~~                                ##
-## ./MCScreate   # Runs everything to create a new instance.                    ##
-## ./MCSimport   # Opens import folder so you can copy your jar, mods/configs.  ##
-## ./MCSconf     # Copies the service.conf and server.properties                ##
-## ./MCSbrowse   # Opens the <instance> folder or the minecraft home folder.    ##
+##                               ~~~~MCS Tools~~~~                              ##
+## MCScreate    # Runs everything to create a new instance.                     ##
+## MCSimport    # Opens the import folder so you can copy in your jar, mods and ##
+##              # configs (in a file manager if you have a desktop).            ##
+## MCSconf      # Copies the service.conf and server.properties                 ##
+## MCSbrowse    # Opens the <instance> folder or the minecraft home folder.     ##
 ## MCSweb       # Browser interface: sudo systemctl enable --now MCSweb         ##
-##               # then http://localhost:8080. Sign in with a personal key:     ##
-##   sudo MCSkey add <name>  # make a key (shown once; terminal + sudo only)    ##
-##   sudo MCSkey list | revoke <name> | audit   # who has keys / who did what   ##
-##   Only root can change keys: the web page and the minecraft user cannot.     ##
-## ./MCSfetch    # Downloads server jars and mods. MCSfetch --help for more.   ##
-##   MCSfetch jar <instance> --type vanilla|paper|fabric [--mc 1.21.11]        ##
-##   MCSfetch search <text> --instance <instance>                              ##
-##   MCSfetch add <instance> <mod> ...     # also fetches required mods        ##
-##   MCSfetch list|update|remove <instance>                                    ##
-##   MCSfetch player <instance> <name> [--op]   # whitelist a player           ##
+##              # then http://localhost:8080. Sign in with a personal key       ##
+##              # (see MCSkey below).                                           ##
+## MCSfetch     # Downloads server jars and mods. MCSfetch --help for more.     ##
+##   MCSfetch jar <instance> --type vanilla|paper|fabric [--mc <version>]       ##
+##   MCSfetch search <text> --instance <instance>                               ##
+##   MCSfetch add <instance> <mod> ...     # also fetches required mods         ##
+##   MCSfetch list|update|remove <instance>                                     ##
+##   MCSfetch player <instance> <name> [--op]   # whitelist a player            ##
 ##   Whitelist is ON. A running server needs: whitelist reload (console).       ##
-##   The MCS tools are on your PATH (they run as the minecraft user via sudo).  ##
-##   Mod search uses Modrinth. CurseForge needs a key: MCScred (see --help).   ##
-## MCSbackup    # Scheduled backups (on by default, 04:00 daily, keeps 7).      ##
+##   Mod search uses Modrinth. CurseForge goes through MCScred (see below).     ##
+## MCSbackup    # Scheduled backups: on by default, 04:00 daily, keeps 7 daily  ##
+##              # and 4 weekly.                                                 ##
 ##   MCSbackup now <server>      # warn players, stop, copy, check, start again ##
 ##   MCSbackup list|restore|test|schedule <server> ...  (restore saves the      ##
 ##   current state first, so a restore can be undone; test unpacks a backup     ##
-##   into a scratch folder and checks it). Keeps 7 daily + 4 weekly by default. ##
-## MCSoffbox    # A SEPARATE copy of the backups that helpers and mods can't    ##
-##   delete (a second drive or another machine). Needs sudo:                    ##
-##   sudo MCSoffbox set <folder>   # copy new backups there every hour         ##
-##   sudo MCSoffbox status|run|off # it never deletes anything in <folder>      ##
-## ./MCShelp     # Shows this file.                                             ##
+##   into a scratch folder and checks it).                                      ##
+## MCShelp      # Shows this file.                                              ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 
+##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
+##                        ~~~~Owner Tools (need sudo)~~~~                       ##
+## Only root can change anything with these; the web page, mods and helpers     ##
+## cannot.                                                                      ##
+## ---------------------------------------------------------------------------- ##
+## MCSkey       # Web login keys, one per person. Shown once when made.         ##
+##   sudo MCSkey add <name>                                                     ##
+##   sudo MCSkey list | revoke <name> | audit   # who has keys / who did what   ##
+## MCSoffbox    # A SEPARATE copy of the backups that helpers and mods can't    ##
+##              # delete (a second drive or another machine).                   ##
+##   sudo MCSoffbox set <folder>   # copy new backups there every hour          ##
+##   sudo MCSoffbox status|run|off # it never deletes anything in <folder>      ##
+## MCScred      # The CurseForge key broker: holds the key, makes the requests. ##
+##   MCScred status                  # is CurseForge available?                 ##
+##   sudo MCScred set curseforge     # use your own key (asks; not shown)       ##
+##   sudo MCScred remove curseforge  # back to the project key, if any          ##
+##   sudo MCScred audit [-n 50]      # who asked CurseForge for what            ##
+## MCSrcon      # Remote control (RCON or the management server). OFF unless    ##
+##              # you allow it, per server: every start switches off anything   ##
+##              # not allowed. RCON is UNENCRYPTED and keeps working after a    ##
+##              # web key is revoked: never open its port to the internet.      ##
+##   sudo MCSrcon enable <instance> [rcon|management]   # default: rcon         ##
+##   sudo MCSrcon disable <instance> [rcon|management]                          ##
+##   sudo MCSrcon show <instance>    # the RCON port and password               ##
+##   MCSrcon list                    # what is allowed                          ##
+##   Restart the server after enable or disable:                                ##
+##   sudo systemctl restart MCS@<instance>                                      ##
+##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
