@@ -1,6 +1,6 @@
 # Tests
 
-These scripts check MCS on a real machine. They are **not** unit tests and they are **not safe on a
+These scripts check Magrathea on a real machine. They are **not** unit tests and they are **not safe on a
 machine you care about.**
 
 **Run them only on a throwaway Linux machine with systemd** (a VM, or a disposable WSL distro), as root.
@@ -13,7 +13,7 @@ The `wsl-` in the names is historical. They run on any disposable systemd machin
 ## Order
 
 ```
-sudo SUDO_USER=$USER bash tests/wsl-full.sh install     # install MCS the normal way
+sudo SUDO_USER=$USER bash tests/wsl-full.sh install     # install Magrathea the normal way
 sudo SUDO_USER=$USER bash tests/wsl-full.sh create      # make the 'smoke' server
 sudo SUDO_USER=$USER bash tests/wsl-full.sh fetch       # download a Fabric server and one mod
 bash tests/wsl-web.sh                                   # the web API (as a user in the minecraft group)

@@ -81,7 +81,7 @@ otherwise write by hand.
 - **Timers** (`MCSbackup.timer`, `MCSoffbox.timer`). Scheduled backups and the off-box copy run from systemd
   timers.
 - **The web page as a service** (`MCSweb.service`).
-- **A polkit rule** (`MCS.rules`). It lets the web page start, stop and restart MCS server units and nothing
+- **A polkit rule** (`MCS.rules`). It lets the web page start, stop and restart the `MCS@` server units and nothing
   else. It cannot enable units or touch any other service.
 - **A key broker** (`MCScred.socket`, `MCScred.service`). See Security.
 

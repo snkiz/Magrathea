@@ -2,7 +2,7 @@
 # Run as your normal user; it re-runs itself with sudo.
 #
 # Two separate trees:
-#   $prefix  (/opt/mcs)       the MCS program. Owned by root, so nothing running as the
+#   $prefix  (/opt/mcs)       the Magrathea program. Owned by root, so nothing running as the
 #                             minecraft user (a mod, the web page) can change the code.
 #   $mchome  (/opt/minecraft) your servers, backups and settings. Owned by minecraft.
 mcuser=minecraft
@@ -13,7 +13,7 @@ GREET="NOT AN OFFICIAL MINECRAFT PRODUCT.
 NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 This script creates a system user and group called ${mcuser}.
-It installs the MCS program in ${prefix} (owned by root) and creates ${mchome},
+It installs the Magrathea program in ${prefix} (owned by root) and creates ${mchome},
 owned by ${mcuser}, where your server files live. It installs a systemd service
 to control your servers. It is safe to run on an existing install: your servers
 and backups are not touched, the program is replaced, and file permissions on
@@ -25,7 +25,7 @@ if [[ $(id -u) -ne 0 ]]; then
   exec sudo "$0" "$@"
 fi
 [[ -n "$SUDO_USER" && "$SUDO_USER" != root ]] || { echo "Run this as a normal user via sudo, not as root directly." >&2; exit 1; }
-[[ -d "$SKEL/bin" && -d "$SKEL/lib" ]] || { echo "Cannot find the MCS program files next to this script ($SKEL)." >&2; exit 1; }
+[[ -d "$SKEL/bin" && -d "$SKEL/lib" ]] || { echo "Cannot find the Magrathea program files next to this script ($SKEL)." >&2; exit 1; }
 echo -e "\n${SUDO_USER}, you are root.\n${GREET}"; sleep 2
 
 # Create the user if needed.
@@ -39,7 +39,7 @@ fi
 mkdir -p "$mchome"/{instance,import/mods,import/config,backups/mods,backups/PlayerData,backups/instance,.config/MCS}
 
 # Install the program as root-owned files, replacing the old copy in one step.
-echo -e "\ninstalling the MCS program into ${prefix} (owned by root)..."
+echo -e "\ninstalling the Magrathea program into ${prefix} (owned by root)..."
 rm -rf "${prefix:?}.new"
 install -d -m 755 -o root -g root "$prefix.new"
 cp -r "$SKEL"/. "$prefix.new"/
@@ -55,7 +55,7 @@ rm -rf "${prefix:?}.old"
 # folders filled in. They come from the files next to this script, not from a folder the
 # minecraft user can write.
 echo -e "
-installing MCS services..."
+installing the systemd services..."
 render () {  # render <file> <destination>: the units are written for /opt/mcs and /opt/minecraft
   local t; t="$(mktemp)"
   sed -e "s|/opt/mcs|$prefix|g" -e "s|/opt/minecraft|$mchome|g" "$1" > "$t"
@@ -162,10 +162,10 @@ fi
 
 echo -e "\nYour shiny new home for Minecraft is done.
 Log out and back in so your new '$mcuser' group membership takes effect.
-Check MCShelp, or INSTALL.md. The MCS program is in $prefix (owned by root) and
-your servers are in $mchome. Toolbox scripts are run as the $mcuser user:
-sudo -iu $mcuser and run MCScreate to create a new instance. MCS<tools> modify an
-existing instance."
+Check MCShelp, or INSTALL.md. The Magrathea program is in $prefix (owned by root)
+and your servers are in $mchome. The MCS commands are on your PATH and run as the
+$mcuser user by themselves: MCScreate makes a new server, and the other MCS
+commands work on a server you already have."
 
 echo -e "\nPrefer a browser? Start the web interface (listens on 127.0.0.1 only):
   sudo systemctl enable --now MCSweb

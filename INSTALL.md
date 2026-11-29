@@ -1,6 +1,6 @@
 # Installing Magrathea
 
-MCS runs several Minecraft servers on one Linux machine under systemd, and gives you a web page
+Magrathea runs several Minecraft servers on one Linux machine under systemd, and gives you a web page
 (and some commands) to manage them: create servers, add mods, back them up, restore them.
 It is a package manager for servers, not a launcher: you decide what runs.
 
@@ -20,7 +20,7 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
   ```
 
   - `polkitd`: without it the web page cannot start or stop servers. A desktop system (Wayland or X11)
-    already has it, along with `pkexec`; MCS only needs the daemon, not `pkexec`. The installer notices
+    already has it, along with `pkexec`; Magrathea only needs the daemon, not `pkexec`. The installer notices
     when it is missing and says so.
   - `acl`: optional, keeps new files in the right group automatically.
   - **Java**: which one you need depends on the Minecraft version.
@@ -32,7 +32,7 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
     | 1.18 to 1.20.4 | 17 | `openjdk-17-jre-headless` |
 
     Versions before 1.18 need something older. Install the Java a version needs before you download its
-    server jar; MCS then points the server at it, and lists the ones it finds in `/usr/lib/jvm` on the
+    server jar; Magrathea then points the server at it, and lists the ones it finds in `/usr/lib/jvm` on the
     server's Settings tab. Not every Debian or Ubuntu release packages every Java. If `apt` cannot find
     one, use another source such as Adoptium.
 - Python 3 only, nothing from pip. (Developed and tested with 3.14; older versions are untested.)
@@ -51,13 +51,13 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
    ./MCSuser
    ```
 
-   It creates a `minecraft` system user, installs the MCS program in `/opt/mcs` (owned by root) and
+   It creates a `minecraft` system user, installs the Magrathea program in `/opt/mcs` (owned by root) and
    creates `/opt/minecraft` (owned by `minecraft`) for your servers and backups. It installs the systemd
    units, the polkit rule and the `MCS...` commands, turns on the backup timer, and adds you to the
    `minecraft` group. Read it first if you like; it is commented. It is safe to run again: it
    replaces the program and leaves your servers and backups alone.
 
-   It ends by checking that the permissions MCS relies on behave as expected, and says if something is
+   It ends by checking that the permissions Magrathea relies on behave as expected, and says if something is
    worth a look. It only reports: it never changes anyone else's rules, and it is not a security audit.
    To check again later: `sudo bash /opt/mcs/lib/MCS/mcscheck.sh`
 
@@ -123,10 +123,10 @@ journalctl -u MCS@<server> -f      # the console
 
 | Path | What |
 | --- | --- |
-| `/opt/mcs` | the MCS program: commands, web page, tools (owned by root; nothing the `minecraft` user runs can change it) |
+| `/opt/mcs` | the Magrathea program: commands, web page, tools (owned by root; nothing the `minecraft` user runs can change it) |
 | `/opt/minecraft/instance/<server>` | each server's files |
 | `/opt/minecraft/backups/instance` | the backups |
-| `/opt/minecraft/.config/MCS` | MCS settings |
+| `/opt/minecraft/.config/MCS` | Magrathea's settings |
 | `/etc/MCS` | login keys and the off-box settings (root-owned) |
 
 ## Who can do what (so you know what to trust)
@@ -136,7 +136,7 @@ journalctl -u MCS@<server> -f      # the console
 - Mods and plugins run as the `minecraft` user, and so does the web page. Anything they can read or
   delete on this machine, a mod can too, including the on-box backups. That is
   the reason for the separate copy, and for only installing mods you trust.
-- The MCS program in `/opt/mcs` is owned by root. A mod, a helper in the `minecraft` group or the web page
+- The Magrathea program in `/opt/mcs` is owned by root. A mod, a helper in the `minecraft` group or the web page
   can read and run it but cannot change it, so a mod cannot rewrite the web page's code or the key tool.
 
 ## Updating
@@ -147,11 +147,37 @@ running in it (a download, for example) and signs everyone out; Minecraft server
 
 ## There is no uninstaller yet
 
-Removing MCS means stopping the `MCS@*` units, deleting `/opt/mcs`, `/opt/minecraft`, `/etc/MCS`,
-the `MCS*` files in `/usr/local/bin` and `/etc/systemd/system`, and
-`/etc/polkit-1/rules.d/50-mcs.rules`. The `teardown` step in `tests/wsl-full.sh` (in the Git repository, not in
-release downloads) does exactly that, and
-**deletes the servers**, so only use it on a test machine.
+Removing Magrathea by hand **deletes your servers, worlds and backups**. Copy anything you want to keep first,
+including the off-box copy's folder if you want to keep using it elsewhere.
+
+1. Stop and switch off everything Magrathea runs. For each server that starts at boot, also run
+   `sudo systemctl disable MCS@<server>`.
+
+   ```
+   sudo systemctl stop 'MCS@*' MCScred.service
+   sudo systemctl disable --now MCSweb MCSbackup.timer MCSoffbox.timer MCScred.socket
+   ```
+
+2. Remove the unit files, the polkit rule, the PATH setting and the commands, then tell systemd:
+
+   ```
+   sudo rm -f /etc/systemd/system/{MCS@.service,MCS@.socket,MCSinit@.service,MCSweb.service} \
+     /etc/systemd/system/{MCSbackup.service,MCSbackup.timer,MCSoffbox.service,MCSoffbox.timer} \
+     /etc/systemd/system/{MCScred.socket,MCScred.service} \
+     /etc/polkit-1/rules.d/50-mcs.rules /etc/profile.d/mcs.sh
+   sudo rm -f /usr/local/bin/MCS{import,create,browse,conf,fetch,web,key,rcon,cred,offbox,backup,help}
+   sudo systemctl daemon-reload
+   ```
+
+3. Take yourself out of the `minecraft` group, delete the `minecraft` user and group, and delete the program,
+   the data and the root settings:
+
+   ```
+   sudo gpasswd -d "$USER" minecraft
+   sudo userdel -r minecraft
+   getent group minecraft >/dev/null && sudo groupdel minecraft
+   sudo rm -rf /opt/mcs /opt/minecraft /etc/MCS
+   ```
 
 ## Known rough edges
 
@@ -159,11 +185,3 @@ release downloads) does exactly that, and
 - CurseForge search and downloads are not available yet. Modrinth works; for a CurseForge-only mod,
   download it from their site and upload the jar on the Files tab.
 - Not done yet: NeoForge/Forge, HTTPS and internet-facing setup, a one-click "new world with this seed".
-
-## Tests
-
-The test scripts are in `tests/` in the Git repository; release downloads leave them out.
-`tests/wsl-*.sh` create and delete servers and use a real `minecraft` user, so run them on a throwaway
-machine, as root: `sudo bash tests/wsl-full.sh install` first, then for example `sudo bash tests/wsl-backup.sh`.
-`wsl-offbox-disk.sh` makes a small loop-mounted disk to test the separate copy.
-Read `tests/README.md` first: `teardown` deletes the `minecraft` user and every server and backup.

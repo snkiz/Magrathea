@@ -1,6 +1,6 @@
 # Security
 
-MCS serves a web page that can start, stop, back up and change Minecraft servers, so it was reviewed
+Magrathea serves a web page that can start, stop, back up and change Minecraft servers, so it was reviewed
 on purpose. This is a short summary of what was checked, what held up, what is still open, and what
 you should know before you use it.
 
@@ -10,7 +10,7 @@ from outside the web page, then logged in, then as a low-privilege SSH user on t
 following `INSTALL.md` on a clean install. It is **not** an independent third-party audit. If you find
 something it missed, please tell us (see the end).
 
-## What MCS is built to defend
+## What Magrathea is built to defend
 
 Some things are powerful on purpose, and the review treated them that way:
 
@@ -19,7 +19,7 @@ Some things are powerful on purpose, and the review treated them that way:
 - **Mods and plugins run as the `minecraft` user, and so does the web page.** Anything a mod can reach, a
   keyholder can reach, and the other way round. Only install mods you trust.
 - **Backups are the safety net.** The goal is that damage can be undone, not that it cannot happen.
-  Because a mod can delete the backups on the same machine, MCS has a separate, root-owned copy tool
+  Because a mod can delete the backups on the same machine, Magrathea has a separate, root-owned copy tool
   (`MCSoffbox`) that never deletes. **It only protects you once you set it up**, and it is opt-in.
 - **The page listens on `127.0.0.1` only, with no HTTPS yet.** Reach it from another computer through an
   SSH tunnel. Do not put it on the internet as it is.
@@ -44,7 +44,7 @@ That line held.
   (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`); the one polkit rule lets them
   manage only `MCS@*` units. A low-privilege SSH user in the `minecraft` group has no sudo and no path to
   root.
-- **The program is root-owned:** MCS is installed in `/opt/mcs`, separate from your servers and backups in
+- **The program is root-owned:** Magrathea is installed in `/opt/mcs`, separate from your servers and backups in
   `/opt/minecraft`. The `minecraft` user, and so any mod, can read and run the program but cannot create,
   edit or rename anything in it, which was tested directly. A mod cannot rewrite the web page's code.
 - **Root tools:** `MCSkey` and `MCSoffbox` run from that root-owned folder and never run anything a

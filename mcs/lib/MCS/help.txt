@@ -6,11 +6,11 @@
 ## The latest Official Minecraft server jar can be found here;
 ## *** https://www.minecraft.net/en-us/download/server ***
 
- The MCS program, with its template files, is in /opt/mcs (owned by root). Your
- servers and backups are in /opt/minecraft. The MCS tools are on your PATH and
- run as the minecraft user by themselves. Service and console controls are run
- as your own user. Things in <these brackets> are variables; do not include the
- brackets.
+ The Magrathea program, with its template files, is in /opt/mcs (owned by
+ root). Your servers and backups are in /opt/minecraft. The MCS commands are on
+ your PATH and run as the minecraft user by themselves. Service and console
+ controls are run as your own user. Things in <these brackets> are variables;
+ do not include the brackets.
 
  ./MCSuser # Creates the minecraft user, installs the services, fixes permissions.
            # Run it from the Magrathea folder. Safe to run again to update.
