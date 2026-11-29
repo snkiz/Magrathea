@@ -1,5 +1,8 @@
-// Lets the minecraft user (which runs the MCS web interface) start, stop and
-// restart ONLY the MCS@<name>.service, MCS@<name>.socket and MCSinit@<name>.service units. Nothing else.
+// Lets the minecraft user (which runs the MCS web interface) start, stop, restart and clear the
+// failed state of ONLY the MCS@<name>.service, MCS@<name>.socket and MCSinit@<name>.service units.
+// Nothing else.
+// The verbs matter: "manage-units" also covers set-property, bind (which mounts a host folder into a
+// running server), kill and more, and mods run as the minecraft user. Only add a verb MCS needs.
 // Deliberately absent: manage-unit-files, so it cannot enable or link units.
 // Installed (root-owned copy) to /etc/polkit-1/rules.d/50-mcs.rules by MCSuser.
 polkit.addRule(function(action, subject) {
@@ -8,7 +11,8 @@ polkit.addRule(function(action, subject) {
     }
     if (action.id === "org.freedesktop.systemd1.manage-units") {
         var unit = action.lookup("unit");
-        if (unit && /^(MCS@[A-Za-z0-9_-][A-Za-z0-9._-]*\.(service|socket)|MCSinit@[A-Za-z0-9_-][A-Za-z0-9._-]*\.service)$/.test(unit)) {
+        var verbs = ["start", "stop", "restart", "reset-failed"];
+        if (verbs.indexOf(action.lookup("verb")) !== -1 && unit && /^(MCS@[A-Za-z0-9_-][A-Za-z0-9._-]*\.(service|socket)|MCSinit@[A-Za-z0-9_-][A-Za-z0-9._-]*\.service)$/.test(unit)) {
             return polkit.Result.YES;
         }
     }

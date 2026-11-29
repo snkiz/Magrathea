@@ -102,6 +102,12 @@ req POST /api/instances/smoke/action '{"action":"explode"}'; want "unknown actio
 req POST /api/instances/smoke/action '{"action":"start"}'; want "start accepted (polkit allows it)" 200
 for i in $(seq 1 90); do sleep 2; req GET /api/instances/smoke; grep -q '"state": "active"' <<<"$BODY" && break; done
 grep -q '"state": "active"' <<<"$BODY" && pass "server became active after ~$((i*2))s" || bad "server never became active" "$(journalctl -u MCS@smoke -n 5 --no-pager -o cat 2>&1)"
+# mods run as minecraft: on a running server it may do only what the rule names
+mc () { sudo -u minecraft systemctl --no-ask-password "$@" 2>&1; }
+refused () { local out; out="$(mc "${@:2}")"; grep -qiE 'denied|authentication' <<<"$out" && pass "$1" || bad "$1" "$out"; }
+refused "minecraft may not kill a server" kill --signal=SIGCONT MCS@smoke.service
+refused "minecraft may not mount a folder into a server" bind --mkdir MCS@smoke.service /usr/share /tmp/mcs-test-bind
+out="$(mc reset-failed MCS@smoke.service)" && pass "minecraft may still reset-failed a server" || bad "reset-failed was refused" "$out"
 ( curl -s -N -m 4 -b "$J" "$B/api/instances/smoke/console?n=20" > "$J.sse" ) ; grep -q '^data: ' "$J.sse" && pass "console stream delivers log lines (SSE)" || bad "no SSE data" "$(head -c 300 "$J.sse")"
 req POST /api/instances/smoke/command '{"command":"say api-test-marker"}'; want "send console command" 200
 sleep 2; ( curl -s -N -m 3 -b "$J" "$B/api/instances/smoke/console?n=10" > "$J.sse" ); grep -q 'api-test-marker' "$J.sse" && pass "command reached the server console" || bad "marker not in console"

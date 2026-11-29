@@ -24,6 +24,19 @@ run
 [[ $RC -eq 0 ]] && says "All as expected" && pass "a normal install passes" || bad "a normal install should pass" "$OUT"
 says "not a security audit" && pass "it says what it is not" || bad "the limit is not stated" "$OUT"
 
+# What mods could do before the rule looked at the verb. A real call, on a server that does not exist.
+# (kill and bind need a running server: wsl-web.sh tries those.)
+if out="$(runuser -u minecraft -- systemctl --no-ask-password set-property --runtime MCS@mcschecktest.service CPUQuota=50% 2>&1)"; then
+  bad "minecraft may set-property on a server" "$out"
+else
+  pass "minecraft may not set-property on a server"
+fi
+
+rule 'polkit.addRule(function(action, subject) {
+if (subject.user === "minecraft" && /^MCS@/.test(action.lookup("unit") || "")) { return polkit.Result.YES; }
+});'
+[[ $RC -eq 1 ]] && says "more to a server than start and stop" && pass "a rule allowing every verb on a server is noticed" || bad "extra verbs not noticed" "$OUT"
+
 # The mistake that started this: '=' where '==' was meant.
 rule 'polkit.addRule(function(action, subject) {
 if (action.id = "org.freedesktop.Flatpak.modify-repo" &&

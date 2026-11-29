@@ -38,7 +38,8 @@ Applies to: `MCSuser` and package scripts, unit files, the polkit rule, the comm
 - [ ] Does any new place root writes to refuse a destination the `minecraft` user can write? (`MCSoffbox` rule.)
 - [ ] Is root config still locked down: `/etc/MCS` owned by root, the login keys file readable by `minecraft`
       (hashes only) but not writable, credential files root-only?
-- [ ] Does the polkit rule still allow only start/stop/restart of `MCS@*` and `MCSinit@*` units, with no
+- [ ] Does the polkit rule still allow only start, stop, restart and reset-failed of `MCS@*` and `MCSinit@*`
+      units, checked by verb (`manage-units` also covers `bind` and `set-property`: F-6), with no
       `manage-unit-files`, and does its unit-name pattern still match only valid server names?
 - [ ] Are the command shims on the PATH plain root-owned files (not links into a writable folder), and do the sudo
       ones still run only the root-owned tool?

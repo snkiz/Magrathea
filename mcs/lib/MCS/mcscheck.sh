@@ -44,12 +44,19 @@ else
   # polkit rereads its rules a moment after they change, so a first refusal gets a second try.
   server start || { sleep 2; server start; }; start=$?
   server stop; stop=$?
+  server restart; restart=$?
+  server reset-failed; reset=$?
   if [[ $start -eq 2 || $stop -eq 2 ]]; then
     unsure+=("permissions: polkit did not answer (systemctl status polkit)")
   else
-    if [[ $start -ne 0 || $stop -ne 0 ]]; then
+    if [[ $start -ne 0 || $stop -ne 0 || $restart -ne 0 || $reset -ne 0 ]]; then
       notes+=("The $mcuser user is not allowed to start and stop MCS servers, so the web page's buttons and
     scheduled backups will not work."); rules_note=1
+    fi
+    # polkit calls all of these "manage-units" too, so the rule has to tell them apart by verb.
+    if server set-property || server bind-mount || server kill; then
+      notes+=("The $mcuser user, which mods run as, may do more to a server than start and stop it, such as
+    change its limits or mount other folders into it."); rules_note=1
     fi
     if may "$mcuser" $units --detail unit mcscheck-not-a-server.service --detail verb start; then
       notes+=("The $mcuser user, which mods run as, may start and stop services that are not Minecraft servers."); rules_note=1

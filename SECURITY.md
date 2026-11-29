@@ -26,7 +26,7 @@ Some things are powerful on purpose, and the review treated them that way:
 
 The line the review defended: a keyholder, a bad mod or a helper must not reach root, other users on the
 machine, or the off-box copy, and the owner must keep a trustworthy record and working key revocation.
-That line held.
+That line held in the first review, except as F-6, found later, describes.
 
 ## What held up
 
@@ -42,8 +42,8 @@ That line held.
   contents, not only its name.
 - **The machine:** the web page and the servers run as `minecraft` under systemd confinement
   (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`); the one polkit rule lets them
-  manage only `MCS@*` units. A low-privilege SSH user in the `minecraft` group has no sudo and no path to
-  root.
+  only start, stop, restart and reset the failed state of Magrathea's own server units (see F-6). A
+  low-privilege SSH user in the `minecraft` group has no sudo and no path to root.
 - **The program is root-owned:** Magrathea is installed in `/opt/mcs`, separate from your servers and backups in
   `/opt/minecraft`. The `minecraft` user, and so any mod, can read and run the program but cannot create,
   edit or rename anything in it, which was tested directly. A mod cannot rewrite the web page's code.
@@ -55,7 +55,7 @@ That line held.
 
 ## Findings and where they stand
 
-No critical or high findings. One design finding, a few low ones.
+No critical or high findings. One medium, one design finding, a few low ones.
 
 | | Severity | What | Status |
 |---|---|---|---|
@@ -64,6 +64,7 @@ No critical or high findings. One design finding, a few low ones.
 | F-3 | Low | A setting sent as the wrong type gave a 500. | Fixed: a 400. |
 | F-4 | Low | Possible secrets in the audit record. | Not reproduced: the record keeps only the console command text or the action name, never request bodies. A test guards it. A secret typed into the console would be recorded, on purpose. |
 | F-5 | Low | The session cookie has no `Secure` flag. | Open: harmless over localhost HTTP; it will be set when HTTPS support lands. |
+| F-6 | Medium | The polkit rule did not check which operation was asked for, so `minecraft`, and so any mod, could also `set-property`, `kill` and `bind` on server units. `bind` mounts a host folder into a running server, which got past locked parent folders and the unit's own blocked paths. No root access. | Fixed: the rule allows only start, stop, restart and reset-failed. Run `MCSuser` again to get it. A test guards it, and the install check looks for it. |
 | I-1 | Info | `NaN` and `Infinity` were accepted as JSON. | Fixed. |
 | I-2 | Info | A few ignored settings return success quietly. | Open, cosmetic. |
 | D-1 | Doc | The installer did not warn about missing Java or `acl`. | Fixed. |
