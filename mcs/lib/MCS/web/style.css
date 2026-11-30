@@ -10,7 +10,7 @@
   --ok: #2b6e2f; --idle: #8a8a8a; --console-bg: #1c1c1c; --console-text: #e8e8e8; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.05);
   --con-err: #ff7a66; --con-warn: #e8cf4a; --con-chat: #8fbcda; --con-join: #78c07c; --con-dim: #8f8f8f;  /* the console is dark in both modes */
   --top-h: 52px;  /* header height: the header stays put, and things below it allow for it */
-  --radius: 10px; --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --radius: 10px; --mono: "Serious Shanns", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,12 +19,16 @@
     --ok: #78c07c; --idle: #7a7a7a; --console-bg: #1c1c1c; --console-text: #e8e8e8; --shadow: 0 1px 2px rgba(0,0,0,.4);
   }
 }
-/* Shantell Sans (SIL Open Font License 1.1, see fonts/NOTICE.txt), served from this machine: no request leaves the page. */
+/* Fonts are served from this machine: no request leaves the page.
+   Shantell Sans (SIL Open Font License 1.1, see fonts/NOTICE.txt), the page font. */
 @font-face { font-family: "Shantell Sans"; src: url("/fonts/ShantellSans.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
+/* Serious Shanns (MIT, see fonts/NOTICE.txt), the console font. ASCII only: other characters come from the next font
+   in --mono. The emoji fonts at the end of both lists are a safety net for systems that do not fall back on their own. */
+@font-face { font-family: "Serious Shanns"; src: url("/fonts/SeriousShanns.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 html { scroll-padding-top: calc(var(--top-h) + 8px); }  /* keyboard focus and in-page links stop below the fixed header */
-body { background: var(--bg); color: var(--text); font: 15px/1.5 "Shantell Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 "Shantell Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent); }
 h1, h2, h3 { margin: 0; line-height: 1.2; }

@@ -122,7 +122,7 @@ const footer = () => h("footer", { class: "foot" },
     outLink("https://ko-fi.com/snkiz", "Support Magrathea")),
   h("p", {}, h("strong", {}, "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.")),
   h("p", {}, "Magrathea is an independent community tool. It is not affiliated with or endorsed by Mojang, Microsoft, Modrinth or CurseForge. Minecraft is a trademark of Mojang Synergies AB."),
-  h("p", {}, "Typeface: Shantell Sans, SIL Open Font License."));
+  h("p", {}, "Typefaces: Shantell Sans, SIL Open Font License. Console: Serious Shanns, MIT License."));
 
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },

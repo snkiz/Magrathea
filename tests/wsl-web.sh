@@ -237,6 +237,7 @@ sudo -n rm -rf /opt/minecraft/instance/webmade 2>/dev/null || rm -rf /opt/minecr
 
 echo "-- font and footer"
 H=$(curl -sI $B/fonts/ShantellSans.woff2); grep -qi "content-type: font/woff2" <<<"$H" && grep -qi "max-age=604800" <<<"$H" && pass "the font is served from this machine, cacheable" || bad "font not served right" "$H"
+H=$(curl -sI $B/fonts/SeriousShanns.woff2); grep -qi "content-type: font/woff2" <<<"$H" && pass "the console font is served from this machine" || bad "console font not served right" "$H"
 grep -q "not affiliated" /opt/mcs/lib/MCS/web/app.js && pass "the not-affiliated footer is in the page" || bad "footer missing"
 # the project links, read from the page as a browser gets it (app.js is public: the login page needs it)
 JS=$(curl -s $B/app.js); R=https://github.com/snkiz/Magrathea
