@@ -1,9 +1,9 @@
 #!/bin/bash
 # Failure-path checks for MCS@ units. Run as root after tests/install/full.sh fetch.
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 INST=smoke
 S="MCS@$INST"
-hr () { echo; echo "=== $*"; }
 hr "state after a normal stop (service, socket, FIFO)"
 systemctl is-active "$S" "$S.socket"; ls -l "/run/$S.stdin" 2>&1 | head -n 1
 

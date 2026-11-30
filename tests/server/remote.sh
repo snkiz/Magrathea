@@ -4,11 +4,7 @@
 # (tests/install/full.sh install, create, fetch). Starts and stops that server.
 # Run as root:  sudo bash tests/server/remote.sh
 set -u
-fail=0
-ok ()  { echo "PASS  $*"; }
-bad () { echo "FAIL  $*"; fail=$((fail+1)); }
-chk () { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 P=/opt/minecraft/instance/smoke/server.properties
 prop () { grep "^$1=" "$P" | tail -1 | cut -d= -f2-; }
 listening () { ss -Hltn "sport = :$1" | grep -q .; }
@@ -58,5 +54,4 @@ chk "password cleared after disable" test -z "$(prop rcon.password)"
 chk "port closed" bash -c '! ss -Hltn "sport = :25575" | grep -q .'
 systemctl stop MCS@smoke
 
-echo
-echo "failures: $fail"; exit $fail
+finish

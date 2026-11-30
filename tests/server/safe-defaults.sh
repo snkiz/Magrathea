@@ -3,11 +3,7 @@
 # online-mode warning. Needs the full install (tests/install/full.sh install) and network.
 # Run as root:  sudo bash tests/server/safe-defaults.sh
 set -u
-fail=0
-ok ()  { echo "PASS  $*"; }
-bad () { echo "FAIL  $*"; fail=$((fail+1)); }
-chk () { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 I=/opt/minecraft/instance
 as_mc "rm -rf $I/sd1 $I/sd2 $I/sd3 $I/t"
 
@@ -57,4 +53,4 @@ chk "shim is root owned" test "$(stat -c %U /usr/local/bin/MCScreate)" = root
 chk "shim runs the tool as minecraft" grep -q "sudo -u minecraft" /usr/local/bin/MCScreate
 
 as_mc "rm -rf $I/sd1 $I/sd2 $I/sd3"
-echo; echo "failures: $fail"; exit $fail
+finish
