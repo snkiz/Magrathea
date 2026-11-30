@@ -502,7 +502,12 @@ def resolve_jar(kind: str, mc: str) -> dict:
     if kind == "paper":
         if mc not in paper_versions():
             raise McsError(f"Paper has no version {mc!r}")
-        b = api_get("paper", f"/versions/{urllib.parse.quote(mc)}/builds/latest")
+        builds = api_get("paper", f"/versions/{urllib.parse.quote(mc)}/builds")
+        if not builds:
+            raise McsError(f"Paper has no builds for {mc!r}")
+        # The newest stable build. Only a version with none at all gets a test build, and the note says so.
+        # (Not "builds/latest": that is the newest of any channel.)
+        b = max([x for x in builds if x.get("channel") == "STABLE"] or builds, key=lambda x: x["id"])
         dl = b["downloads"]["server:default"]
         note = "" if b.get("channel") == "STABLE" else f"this Paper build is on the {b.get('channel')} channel"
         return {"mc": mc, "url": dl["url"], "file": dl["name"],

@@ -117,5 +117,22 @@ check("a redirect off the allowed list is refused", refused(
 check("a Mojang list entry on another host is refused",
       refused(lambda: m.mojang_entry("https://evil.example/v1.json"), "unexpected address"))
 
+
+def paper_pick(*builds):
+    """The jar MCS would take if Paper listed these (number, channel) builds."""
+    listed = [{"id": n, "channel": c, "downloads": {"server:default": {
+        "name": f"paper-{n}.jar", "url": "u", "checksums": {"sha256": "s"}}}} for n, c in builds]
+    m.paper_versions = lambda: ["1.21"]
+    m.mojang_java = lambda mc: 21
+    m.api_get = lambda platform, route="", params=None: listed
+    return m.resolve_jar("paper", "1.21")
+
+
+got = paper_pick((9, "ALPHA"), (7, "STABLE"), (8, "STABLE"), (6, "STABLE"))
+check("Paper: the newest stable build, not a newer test build", got["file"] == "paper-8.jar" and got["note"] == "")
+got = paper_pick((4, "ALPHA"), (5, "BETA"))
+check("Paper: with no stable build, the newest, and it says so", got["file"] == "paper-5.jar" and "BETA" in got["note"])
+check("Paper: a version with no builds is a clear error", refused(paper_pick, "no builds"))
+
 print(f"\nfailures: {failures}")
 sys.exit(1 if failures else 0)
