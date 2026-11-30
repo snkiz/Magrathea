@@ -94,8 +94,16 @@ async function boot() {
   state.poll = setInterval(() => { if (!document.hidden) { applySeason(); refreshServers(); if (++tick % 8 === 0) refreshNotices(); } }, 4000);
 }
 
+/* Project links: plain links to other sites, opened in a new tab. Nothing is loaded from them, and noreferrer
+   (with the page's no-referrer header) means the other site is not told which address this page is on. */
+const outLink = (href, label) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, `${label} ↗`);
 /* Said once, in plain words, on every page. */
 const footer = () => h("footer", { class: "foot" },
+  h("p", { class: "links" },
+    outLink("https://github.com/snkiz/Magrathea", "Magrathea on GitHub"), " · ",
+    outLink("https://github.com/snkiz/Magrathea/issues", "Report a bug"), " · ",
+    outLink("https://github.com/snkiz/Magrathea/security", "Report a security problem (privately)"), " · ",
+    outLink("https://ko-fi.com/snkiz", "Support Magrathea")),
   h("p", {}, h("strong", {}, "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.")),
   h("p", {}, "MCS is an independent community tool. It is not affiliated with or endorsed by Mojang, Microsoft, Modrinth or CurseForge. Minecraft is a trademark of Mojang Synergies AB."),
   h("p", {}, "Typeface: Shantell Sans, SIL Open Font License."));

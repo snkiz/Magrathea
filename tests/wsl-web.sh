@@ -238,6 +238,11 @@ sudo -n rm -rf /opt/minecraft/instance/webmade 2>/dev/null || rm -rf /opt/minecr
 echo "-- font and footer"
 H=$(curl -sI $B/fonts/ShantellSans.ttf); grep -qi "content-type: font/ttf" <<<"$H" && grep -qi "max-age=604800" <<<"$H" && pass "the font is served from this machine, cacheable" || bad "font not served right" "$H"
 grep -q "not affiliated" /opt/mcs/lib/MCS/web/app.js && pass "the not-affiliated footer is in the page" || bad "footer missing"
+# the project links, read from the page as a browser gets it (app.js is public: the login page needs it)
+JS=$(curl -s $B/app.js); R=https://github.com/snkiz/Magrathea
+for url in "$R\"" "$R/issues\"" "$R/security\"" "https://ko-fi.com/snkiz\""; do
+  grep -qF -- "$url" <<<"$JS" && pass "footer links to ${url%\"}" || bad "footer link missing: ${url%\"}"
+done
 
 echo; [[ $fail -eq 0 ]] && echo "ALL PASSED" || echo "SOME FAILED"
 exit $fail
