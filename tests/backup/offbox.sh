@@ -4,22 +4,18 @@
 # WSL has one disk, so the destination here is on the SAME disk as the servers: the test checks that
 # MCSoffbox refuses that unless told otherwise, then uses --same-disk-ok for the rest.
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 B=http://localhost:8080
 J="$(mktemp)"
 SRC=/opt/minecraft/backups/instance
 DEST=/root/ob-dest
 LIBDIR=/opt/mcs/lib/MCS
-fail=0
-pass () { echo "PASS  $1"; }
-bad () { echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "        $2"; fail=1; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
 cleanup () {
   MCSoffbox off >/dev/null 2>&1; /usr/local/bin/MCSkey revoke "ob$$" >/dev/null 2>&1
   rm -rf "$DEST" /tmp/ob-w /tmp/ob-mc "$J" "$J".*; as_mc "rm -f $SRC/ob1-*"
 }
 trap cleanup EXIT
 MCSoffbox () { /usr/local/bin/MCSoffbox "$@"; }
-req () { CODE=$(curl -s -o "$J.body" -w '%{http_code}' -b "$J" -c "$J" -H 'X-MCS: 1' "$B$1"); BODY=$(cat "$J.body"); }
 
 cleanup
 mkdir -p "$DEST"; chmod 700 "$DEST"
@@ -109,12 +105,12 @@ EOF
 as_mc "python3 -I -c \"import sys; sys.path.insert(0,'$LIBDIR'); import mcsbackup as mb; print('PASS  a copy that stopped working days ago is a red notice' if any(n['id']=='offbox:stale' and n['level']=='bad' for n in mb.offbox_notices()) else 'FAIL  stale not reported')\""
 KEY="$(/usr/local/bin/MCSkey add "ob$$" --quiet)"
 curl -s -o /dev/null -b "$J" -c "$J" -H 'X-MCS: 1' -H 'Content-Type: application/json' --data "{\"key\":\"$KEY\"}" $B/api/login
-req /api/offbox; [[ $CODE == 200 ]] && grep -q '"configured": true' <<<"$BODY" && pass "web API reports the copy" || bad "/api/offbox" "$BODY"
+req GET /api/offbox; [[ $CODE == 200 ]] && grep -q '"configured": true' <<<"$BODY" && pass "web API reports the copy" || bad "/api/offbox" "$BODY"
 
 echo "-- switching it off leaves the copies alone, and the nudge returns"
 MCSoffbox off >/dev/null 2>&1
 test ! -e /etc/MCS/offbox.json && ! systemctl is-enabled --quiet MCSoffbox.timer && pass "off removes the settings and the timer" || bad "off incomplete"
 test -f $DEST/ob1-20260107-010101.tar.gz && pass "copies already made are left alone" || bad "off deleted copies"
-req /api/offbox; grep -q '"configured": false' <<<"$BODY" && grep -q 'MCSoffbox set' <<<"$BODY" && pass "with nothing set up the page gets the step-by-step help" || bad "no howto" "$BODY"
+req GET /api/offbox; grep -q '"configured": false' <<<"$BODY" && grep -q 'MCSoffbox set' <<<"$BODY" && pass "with nothing set up the page gets the step-by-step help" || bad "no howto" "$BODY"
 
-echo; [[ $fail == 0 ]] && echo "all passed" || echo "FAILURES"; exit $fail
+finish
