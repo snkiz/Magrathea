@@ -4,10 +4,9 @@
 # It creates the real 'minecraft' user, /opt/minecraft and the systemd units.
 # 'teardown' removes all of that again.
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INST=smoke
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
-hr () { echo; echo "=== $*"; }
 
 install_stage () {
   hr "MCSuser (fresh install)"
