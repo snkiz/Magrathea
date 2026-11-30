@@ -129,6 +129,29 @@ rawlen PUT "$UP" 2000000000; want "upload: over 1 GiB is refused" 413
 test ! -e /opt/minecraft/instance/smoke/mods/length-test.jar && pass "none of those left a file" || bad "a file was written"
 rm -f /opt/minecraft/instance/smoke/mods/length-test.jar   # or an empty jar would stop the server starting below
 
+echo "-- a sender that goes quiet is dropped (waits about a minute)"
+# claim a body, then send nothing: the login should be closed, the upload answered, both after 60 seconds
+if python3 - "$(awk '$6 == "mcs_session" {print $7}' "$J")" <<'EOF'
+import socket, sys, time
+def open_one(method, path):
+    s = socket.create_connection(("localhost", 8080), timeout=90)
+    lines = [f"{method} {path} HTTP/1.0", "Host: localhost", "X-MCS: 1", f"Cookie: mcs_session={sys.argv[1]}", "Content-Length: 100"]
+    s.sendall("".join(line + "\r\n" for line in lines + [""]).encode())
+    return s
+def answer(s):
+    got = b""
+    while chunk := s.recv(65536):
+        got += chunk
+    return got
+start = time.monotonic()
+login, upload = open_one("POST", "/api/login"), open_one("PUT", "/api/instances/smoke/upload?dir=mods&name=stall-test.jar")
+a, b = answer(login), answer(upload)   # recv gives up after 90 seconds, which fails the test
+ok = a == b"" and b" 408 " in b and 50 < time.monotonic() - start < 85
+sys.exit(0 if ok else f"login: {a[:40]!r} upload: {b[:40]!r} after {time.monotonic() - start:.0f}s")
+EOF
+then pass "stalled login and upload are dropped"; else bad "a stalled request was not dropped"; fi
+[[ -z "$(find /opt/minecraft/instance/smoke/mods -name '.mcs-*.part' -o -name stall-test.jar)" ]] && pass "the stalled upload left nothing" || bad "a partial upload was left"
+
 echo "-- start through polkit, console, stop"
 req POST /api/instances/smoke/command '{"command":"list"}'; want "console refused while stopped" 409
 req POST /api/instances/smoke/action '{"action":"explode"}'; want "unknown action refused" 400

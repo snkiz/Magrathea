@@ -734,7 +734,10 @@ def api_upload(h, m, q, body):
         with os.fdopen(fd, "wb") as out:
             left, first = length, True
             while left > 0:
-                chunk = h.rfile.read(min(1 << 20, left))
+                try:
+                    chunk = h.rfile.read(min(1 << 20, left))
+                except TimeoutError:
+                    raise ApiError(408, "upload stalled") from None
                 if not chunk:
                     raise ApiError(400, "upload ended early")
                 if first and name.endswith(".jar") and not chunk.startswith(b"PK\x03\x04"):
@@ -958,6 +961,9 @@ def api_settings(h, m, q, body):
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "MCSweb"
     sys_version = ""
+    # Drop a connection that stops moving, so it cannot hold a thread for ever. Each wait for the other end
+    # starts a new count, so a slow upload that keeps arriving is fine. Time MCS spends working is not counted.
+    timeout = 60
     set_cookie: str | None = None
     session_id: str | None = None
     authed = False
