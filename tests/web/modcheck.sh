@@ -81,8 +81,7 @@ jar("plugins", "vault.jar", {"plugin.yml": "name: Vault\nversion: 1\n"})
 pp = c.check(root, "1.21.11", str(root / "jdk"), "paper")
 t("a Paper plugin that needs a plugin that is not there", any(p["kind"] == "missing-dep" and "Other" in p["text"] for p in pp) and not any("Vault" in p["text"] for p in pp))
 EOF
-python3 -I $T/t.py $LIBDIR $T/srv 2>&1 | sed -n '1,60p' > $T/out.txt; cat $T/out.txt
-grep -q Traceback $T/out.txt && bad "check script crashed"; grep -q '^FAIL' $T/out.txt && fail=$((fail+1))
+python3 -I $T/t.py $LIBDIR $T/srv 2>&1 | sed -n '1,60p' | tally
 
 echo "-- the real mods in the smoke server"
 if [[ -d /opt/minecraft/instance/smoke/mods ]] && ls /opt/minecraft/instance/smoke/mods | grep -qi travel; then
@@ -97,7 +96,7 @@ for x in p: print("   found:", x["file"], "|", x["text"])
 ok = [x["file"] for x in p if x["level"] == "bad"] == ["TrustedTravelFabric-1.1+1.21.11.jar"]
 print(("PASS  " if ok else "FAIL  ") + "only Trusted Travel is flagged (it needs Fabric API); C2ME, Lithium and FerriteCore are fine")
 EOF
-  python3 -I $T/real.py $LIBDIR "$JH" | tee $T/real.out; grep -q '^FAIL' $T/real.out && fail=$((fail+1))
+  python3 -I $T/real.py $LIBDIR "$JH" 2>&1 | tally
 else
   echo "SKIP  the smoke server no longer has the Trusted Travel jar (the problem was fixed)"
 fi

@@ -48,8 +48,8 @@ The scripts in `safe/` need only Python (and `fetch-smoke.sh` a network connecti
 `python3 -I tests/safe/remote-control.py`.
 
 The scripts print `PASS` and `FAIL` lines and end with `passed: N  failed: N`; read the `FAIL` lines first.
-Some checks run inside Python and print their own PASS and FAIL lines; those are not in the count, but any
-FAIL among them still counts as one failure.
+The checks that run inside Python are in the count too, and a Python crash counts as a failure.
+`install/full.sh` and `server/failures.sh` print what they see for you to read, without a count.
 
 ## Status
 

@@ -87,7 +87,7 @@ EOF
 MCSoffbox run >/dev/null 2>&1; test -f $DEST/ob1-20260108-010101.tar.gz && pass "copying resumes when it is fine again" || bad "did not resume"
 
 echo "-- notices and the web page"
-as_mc "python3 -I - $LIBDIR" <<'EOF'
+as_mc "python3 -I - $LIBDIR" 2>&1 <<'EOF' | tally
 import sys, json, time
 sys.path.insert(0, sys.argv[1])
 import mcsbackup as mb
@@ -102,7 +102,7 @@ python3 - <<'EOF'
 import json, time
 p = "/etc/MCS/offbox-status.json"; s = json.load(open(p)); s["last_ok"] = int(time.time()) - 5 * 86400; json.dump(s, open(p, "w"))
 EOF
-as_mc "python3 -I -c \"import sys; sys.path.insert(0,'$LIBDIR'); import mcsbackup as mb; print('PASS  a copy that stopped working days ago is a red notice' if any(n['id']=='offbox:stale' and n['level']=='bad' for n in mb.offbox_notices()) else 'FAIL  stale not reported')\""
+as_mc "python3 -I -c \"import sys; sys.path.insert(0,'$LIBDIR'); import mcsbackup as mb; print('PASS  a copy that stopped working days ago is a red notice' if any(n['id']=='offbox:stale' and n['level']=='bad' for n in mb.offbox_notices()) else 'FAIL  stale not reported')\"" 2>&1 | tally
 KEY="$(/usr/local/bin/MCSkey add "ob$$" --quiet)"
 curl -s -o /dev/null -b "$J" -c "$J" -H 'X-MCS: 1' -H 'Content-Type: application/json' --data "{\"key\":\"$KEY\"}" $B/api/login
 req GET /api/offbox; [[ $CODE == 200 ]] && grep -q '"configured": true' <<<"$BODY" && pass "web API reports the copy" || bad "/api/offbox" "$BODY"

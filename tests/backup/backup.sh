@@ -16,7 +16,7 @@ as_mc "rm -rf $I/bk1 $BK/bk1-*"
 as_mc "mkdir -p $I/bk1/world/region $I/bk1/mods && echo 'diamonds=64' > $I/bk1/world/level.dat && head -c 200000 /dev/urandom > $I/bk1/world/region/r.0.0.mca && echo 'eula=true' > $I/bk1/eula.txt && printf 'SERVER=NULL\n' > $I/bk1/service.conf && mkdir -p $I/bk1/libraries && echo big > $I/bk1/libraries/x.jar"
 
 echo "-- schedule logic"
-python3 -I - <<EOF
+python3 -I - 2>&1 <<EOF | tally
 import sys, datetime as dt
 sys.path.insert(0, "$LIBDIR")
 import mcsbackup as mb
@@ -219,7 +219,7 @@ d = mb.INSTANCES / "bk1"
 t("deleting a file counts as a change", mb.newest_change(d) > mark)
 EOF
 chmod 644 /tmp/bkx.py
-as_mc "python3 -I /tmp/bkx.py $LIBDIR $F" >/tmp/bkx.out 2>&1; cat /tmp/bkx.out; grep -q Traceback /tmp/bkx.out && bad "awkward-moments script crashed"; rm -f /tmp/bkx.py /tmp/bkx.out
+as_mc "python3 -I /tmp/bkx.py $LIBDIR $F" 2>&1 | tally; rm -f /tmp/bkx.py
 as_mc "rm -rf $I/bk2 /opt/minecraft/.config/MCS/backup/bk2.json"
 as_mc "rm -f $BK/bk2-*"
 
@@ -314,7 +314,7 @@ mb.backup_clean("bk3", 0)   # leave one fresh good backup for the web checks
 mb.set_state("bk3", last_test={"ok": True, "time": int(time.time()), "file": "x", "message": "ok"})
 EOF
 chmod 644 /tmp/bkx2.py
-as_mc "mkdir -p $I/bk3 && python3 -I /tmp/bkx2.py $LIBDIR" >/tmp/bkx2.out 2>&1; grep -Ev '^copying|^saved|^testing|^Backup tested|^NOT copied|^nobody' /tmp/bkx2.out; grep -q Traceback /tmp/bkx2.out && bad "players/links/tests script crashed"; rm -f /tmp/bkx2.py /tmp/bkx2.out
+as_mc "mkdir -p $I/bk3 && python3 -I /tmp/bkx2.py $LIBDIR" 2>&1 | grep -Ev '^copying|^saved|^testing|^Backup tested|^NOT copied|^nobody' | tally; rm -f /tmp/bkx2.py
 F3=$(ls -1 $BK | grep '^bk3-[0-9]\{8\}-[0-9]\{6\}\.tar\.gz$' | tail -1)
 
 echo "-- a restore that dies partway (power cut, crash): tidied up by the timer"
@@ -385,7 +385,7 @@ t("an abandoned test folder goes; an unrecognised folder is left alone", left() 
 mb.shutil.rmtree(d, ignore_errors=True); mb.shutil.rmtree(mb.STAGING / "something-else")
 EOF
 chmod 644 /tmp/bkx3.py
-as_mc "python3 -I /tmp/bkx3.py $LIBDIR" >/tmp/bkx3.out 2>&1; grep -E '^(PASS|FAIL)|Traceback|Error' /tmp/bkx3.out; grep -q Traceback /tmp/bkx3.out && bad "interrupted-restore script crashed"; grep -q '^FAIL' /tmp/bkx3.out && fail=$((fail+1)); rm -f /tmp/bkx3.py /tmp/bkx3.out
+as_mc "python3 -I /tmp/bkx3.py $LIBDIR" 2>&1 | grep -E '^(PASS|FAIL)|Traceback|Error' | tally; rm -f /tmp/bkx3.py
 as_mc "rm -f $BK/bk4-* /opt/minecraft/.config/MCS/backup/bk4.json"
 
 echo "-- web page API"

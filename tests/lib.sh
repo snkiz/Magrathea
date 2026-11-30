@@ -4,6 +4,9 @@
 # Every script used to carry its own copy of these, with small differences.
 
 ### Counting results
+# Normally each part of a pipe runs in a copy of the shell, so a count made at the end of a pipe would be
+# lost. lastpipe runs the last part in this shell instead, so tally's counts stick.
+shopt -s lastpipe
 passed=0
 fail=0
 
@@ -20,6 +23,19 @@ bad () {
 
 # chk "what is checked" command...: runs the command; success is a PASS, anything else a FAIL.
 chk () { local d="$1"; shift; if "$@"; then pass "$d"; else bad "$d"; fi; }
+
+# tally: reads output from a pipe (the PASS and FAIL lines a Python check prints), shows it, and adds
+# its PASS and FAIL lines to the count. A Python crash (Traceback) counts as one more FAIL.
+# Use it at the end of a pipe:  python3 -I check.py | tally
+tally () {
+  local out p f
+  out="$(cat)"
+  [[ -n "$out" ]] && echo "$out"
+  p=$(grep -c '^PASS' <<<"$out"); f=$(grep -c '^FAIL' <<<"$out")
+  passed=$((passed+p)); fail=$((fail+f))
+  grep -q Traceback <<<"$out" && bad "a Python check crashed (see the Traceback above)"
+  return 0
+}
 
 # finish: prints the count and ends the script. Exit code is 0 when nothing failed, 1 otherwise.
 finish () {

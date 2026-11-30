@@ -30,7 +30,7 @@ systemctl stop MCS@smoke
 
 echo "-- only the owner can allow it"
 chk "minecraft user cannot write the permission folder" bash -c '! su minecraft -s /bin/bash -c "touch /etc/MCS/remote.json" 2>/dev/null'
-chk "enable works with sudo/root" MCSrcon enable smoke >/tmp/rcon-enable.out
+chk "enable works with sudo/root" bash -c "MCSrcon enable smoke >/tmp/rcon-enable.out"
 chk "enable warns it is unencrypted" grep -q UNENCRYPTED /tmp/rcon-enable.out
 chk "permission file is root:minecraft 640" test "$(stat -c '%U:%G %a' /etc/MCS/remote.json)" = "root:minecraft 640"
 chk "unknown server refused" bash -c '! MCSrcon enable no-such-server >/dev/null 2>&1'
@@ -47,7 +47,7 @@ chk "the password is not in the log" bash -c "! journalctl -u MCS@smoke --since 
 systemctl stop MCS@smoke
 
 echo "-- off again"
-chk "disable works" MCSrcon disable smoke >/dev/null
+chk "disable works" bash -c "MCSrcon disable smoke >/dev/null"
 start
 chk "RCON off after disable" test "$(prop enable-rcon)" = false
 chk "password cleared after disable" test -z "$(prop rcon.password)"
