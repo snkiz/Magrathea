@@ -2,7 +2,7 @@
 # server.properties: MCS writes its own choices, then the server jar completes the file before
 # the world is made. Needs the full install, Java 21 and network. Creates and removes its own
 # servers (init1, init2).
-# Run as root:  sudo bash tests/wsl-init.sh
+# Run as root:  sudo bash tests/server/init.sh
 set -u
 fail=0
 ok ()  { echo "PASS  $*"; }

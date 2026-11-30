@@ -1,6 +1,6 @@
 #!/bin/bash
-# Backup and restore checks. Needs the full install (tests/wsl-full.sh install) and the
-# MCSweb service running. Run as root:  sudo bash tests/wsl-backup.sh
+# Backup and restore checks. Needs the full install (tests/install/full.sh install) and the
+# MCSweb service running. Run as root:  sudo bash tests/backup/backup.sh
 # Uses a throwaway server 'bk1' (stopped, fake world) for the logic, and, if the 'smoke'
 # server can start, one real safe backup that stops and restarts it (about 2 minutes).
 set -u

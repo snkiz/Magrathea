@@ -1,6 +1,6 @@
 #!/bin/bash
 # After a crash, does a stale 'stop' left in the console FIFO shut the restarted server down?
-# Run as root after tests/wsl-full.sh fetch.  Takes about 3 minutes.
+# Run as root after tests/install/full.sh fetch.  Takes about 3 minutes.
 set -u
 S="MCS@smoke"
 systemctl reset-failed "$S" "$S.socket" 2>/dev/null

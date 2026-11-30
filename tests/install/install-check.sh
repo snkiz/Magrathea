@@ -25,7 +25,7 @@ run
 says "not a security audit" && pass "it says what it is not" || bad "the limit is not stated" "$OUT"
 
 # What mods could do before the rule looked at the verb. A real call, on a server that does not exist.
-# (kill and bind need a running server: wsl-web.sh tries those.)
+# (kill and bind need a running server: tests/web/web.sh tries those.)
 if out="$(runuser -u minecraft -- systemctl --no-ask-password set-property --runtime MCS@mcschecktest.service CPUQuota=50% 2>&1)"; then
   bad "minecraft may set-property on a server" "$out"
 else

@@ -2,7 +2,7 @@
 # The key broker, installed for real: who can reach it, who can read the owner's key, and
 # what gets logged. Uses a made-up key, so CurseForge answers with an error; that proves
 # the request went out. Needs the full install and network. REMOVES any key set with MCScred.
-# Run as root:  sudo bash tests/wsl-cred.sh
+# Run as root:  sudo bash tests/keys/cred.sh
 set -u
 fail=0
 ok ()  { echo "PASS  $*"; }

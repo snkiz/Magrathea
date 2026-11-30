@@ -1,10 +1,10 @@
 #!/bin/bash
 # Full dry run of MCS on a disposable systemd machine (a WSL distro, a VM).
-# Run as root:   sudo SUDO_USER=$USER bash tests/wsl-full.sh [install|create|fetch|run|all|teardown]
+# Run as root:   sudo SUDO_USER=$USER bash tests/install/full.sh [install|create|fetch|run|all|teardown]
 # It creates the real 'minecraft' user, /opt/minecraft and the systemd units.
 # 'teardown' removes all of that again.
 set -u
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INST=smoke
 as_mc () { su minecraft -s /bin/bash -c "$1"; }
 hr () { echo; echo "=== $*"; }

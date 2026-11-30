@@ -1,7 +1,7 @@
 #!/bin/bash
 # Off-box copy on a REAL second filesystem: a loop-mounted disk image, so MCSoffbox sees a different device,
 # and pulling the "drive" out (umount) leaves an empty folder on the main disk, like an unplugged USB drive.
-# Run as root:  sudo bash tests/wsl-offbox-disk.sh      (skips itself where loop mounts are not possible)
+# Run as root:  sudo bash tests/backup/offbox-disk.sh      (skips itself where loop mounts are not possible)
 set -u
 SRC=/opt/minecraft/backups/instance
 IMG=/root/mcs-offbox-test.img

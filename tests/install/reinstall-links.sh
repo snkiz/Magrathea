@@ -4,7 +4,7 @@
 # run it moves the import folder aside and puts a link in its place.
 set -u
 [[ $(id -u) -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER:-}" != root ]] || { echo "run with sudo from your own user (MCSuser needs one)"; exit 1; }
-SRC="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+SRC="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 HOME_DIR=/opt/minecraft
 fail=0
 pass () { echo "PASS  $1"; }

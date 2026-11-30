@@ -1,8 +1,8 @@
 #!/bin/bash
 # Remote control (RCON, management server): the owner's switch, a real server start, and the
 # web page refusing to touch it. Needs the full install and a "smoke" server with a jar
-# (wsl-full.sh install, create, fetch). Starts and stops that server.
-# Run as root:  sudo bash tests/wsl-remote.sh
+# (tests/install/full.sh install, create, fetch). Starts and stops that server.
+# Run as root:  sudo bash tests/server/remote.sh
 set -u
 fail=0
 ok ()  { echo "PASS  $*"; }

@@ -1,6 +1,6 @@
 #!/bin/bash
 # Mod dependency / Java / version checks. Needs the full install and MCSweb running. Run as root:
-#   sudo bash tests/wsl-modcheck.sh
+#   sudo bash tests/web/modcheck.sh
 # Uses made-up jars for each kind of problem, and (if present) the real mods in the 'smoke' server.
 set -u
 B=http://localhost:8080

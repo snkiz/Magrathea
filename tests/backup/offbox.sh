@@ -1,6 +1,6 @@
 #!/bin/bash
-# Off-box copy checks. Needs the full install (tests/wsl-full.sh install, which installs MCSoffbox) and MCSweb running.
-# Run as root:  sudo bash tests/wsl-offbox.sh
+# Off-box copy checks. Needs the full install (tests/install/full.sh install, which installs MCSoffbox) and MCSweb running.
+# Run as root:  sudo bash tests/backup/offbox.sh
 # WSL has one disk, so the destination here is on the SAME disk as the servers: the test checks that
 # MCSoffbox refuses that unless told otherwise, then uses --same-disk-ok for the rest.
 set -u

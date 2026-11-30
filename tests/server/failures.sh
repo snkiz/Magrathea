@@ -1,5 +1,5 @@
 #!/bin/bash
-# Failure-path checks for MCS@ units. Run as root after tests/wsl-full.sh fetch.
+# Failure-path checks for MCS@ units. Run as root after tests/install/full.sh fetch.
 set -u
 INST=smoke
 S="MCS@$INST"

@@ -1,7 +1,7 @@
 #!/bin/bash
-# API test for the MCS web interface. Needs the full install (tests/wsl-full.sh
+# API test for the MCS web interface. Needs the full install (tests/install/full.sh
 # install create fetch) and the MCSweb service running. Run as a user in the
-# minecraft group:  bash tests/wsl-web.sh
+# minecraft group:  bash tests/web/web.sh
 # Starts and stops the 'smoke' server (about 1-2 minutes).
 set -u
 B=http://localhost:8080

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Web API checks for the safe defaults (whitelist, first operator, ports, players).
 # Needs the full install and MCSweb running, plus network (Mojang name lookup).
-# Run as a user in the minecraft group:  bash tests/wsl-web-defaults.sh
+# Run as a user in the minecraft group:  bash tests/web/web-defaults.sh
 set -u
 B=http://localhost:8080
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT

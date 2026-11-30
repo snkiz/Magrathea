@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks the API boundary in mcsfetch without touching the network or the machine.
 
-Safe to run anywhere:  python3 -I tests/api-boundary.py
+Safe to run anywhere:  python3 -I tests/safe/api-boundary.py
 """
 import email.message
 import io
@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # leave no __pycache__ in the source tree
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mcs" / "lib" / "MCS"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "mcs" / "lib" / "MCS"))
 import mcsfetch as m  # noqa: E402
 
 failures = 0

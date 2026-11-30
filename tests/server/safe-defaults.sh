@@ -1,7 +1,7 @@
 #!/bin/bash
 # Safe-defaults checks: whitelist on, first operator, per-server ports, PATH shims,
-# online-mode warning. Needs the full install (wsl-full.sh install) and network.
-# Run as root:  sudo bash tests/wsl-safe-defaults.sh
+# online-mode warning. Needs the full install (tests/install/full.sh install) and network.
+# Run as root:  sudo bash tests/server/safe-defaults.sh
 set -u
 fail=0
 ok ()  { echo "PASS  $*"; }
