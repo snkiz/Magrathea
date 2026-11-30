@@ -96,6 +96,39 @@ req GET /api/instances/smoke/files; want "file listing shows upload" 200 'test-u
 req DELETE "/api/instances/smoke/files?dir=mods&name=test-upload.jar"; want "delete upload" 200
 test ! -f /opt/minecraft/instance/smoke/mods/test-upload.jar && pass "upload removed from disk" || bad "file still there"
 
+echo "-- a bad Content-Length is answered before any body is read"
+# rawlen METHOD PATH LENGTH: sends only the headers, claiming LENGTH, and sets CODE and BODY. curl will not lie.
+rawlen () {
+  local out; out="$(python3 - "$1" "$2" "$3" "$(awk '$6 == "mcs_session" {print $7}' "$J")" <<'EOF'
+import socket, sys
+method, path, length, sid = sys.argv[1:]
+s = socket.create_connection(("localhost", 8080), timeout=10)
+lines = [f"{method} {path} HTTP/1.0", "Host: localhost", "X-MCS: 1", f"Cookie: mcs_session={sid}", f"Content-Length: {length}"]
+s.sendall("".join(line + "\r\n" for line in lines + [""]).encode())
+got = b""
+try:
+    while chunk := s.recv(65536):
+        got += chunk
+except OSError:
+    pass
+head, _, body = got.partition(b"\r\n\r\n")
+print((head.split() + [b"", b"none"])[1].decode() if head else "none")
+print(body.decode(errors="replace"))
+EOF
+)"; CODE="$(head -n1 <<<"$out")"; BODY="$(tail -n +2 <<<"$out")"
+}
+rawlen POST /api/login -1; want "login: a negative length is refused" 400 'bad Content-Length'
+rawlen POST /api/login abc; want "login: a length that is not a number is refused" 400 'bad Content-Length'
+rawlen POST /api/login 2000000; want "login: a body over 1 MB is refused" 413
+rawlen POST /api/login "$(printf '9%.0s' $(seq 1 5000))"; want "login: an enormous number is refused" 413
+UP="/api/instances/smoke/upload?dir=mods&name=length-test.jar"
+rawlen PUT "$UP" -1; want "upload: a negative length is refused" 400
+rawlen PUT "$UP" abc; want "upload: a length that is not a number is refused" 400
+rawlen PUT "$UP" 0; want "upload: an empty file is refused" 400 '1 byte'
+rawlen PUT "$UP" 2000000000; want "upload: over 1 GiB is refused" 413
+test ! -e /opt/minecraft/instance/smoke/mods/length-test.jar && pass "none of those left a file" || bad "a file was written"
+rm -f /opt/minecraft/instance/smoke/mods/length-test.jar   # or an empty jar would stop the server starting below
+
 echo "-- start through polkit, console, stop"
 req POST /api/instances/smoke/command '{"command":"list"}'; want "console refused while stopped" 409
 req POST /api/instances/smoke/action '{"action":"explode"}'; want "unknown action refused" 400

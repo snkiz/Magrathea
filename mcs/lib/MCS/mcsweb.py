@@ -93,6 +93,19 @@ class ApiError(Exception):
         self.status, self.msg = status, msg
 
 
+def content_length(headers, limit: int, too_large: str) -> int:
+    """The size of a request body, checked before any of it is read."""
+    text = headers.get("Content-Length", "0").strip()
+    # Digits only. int() alone also takes "-1", and read(-1) reads for as long as the sender keeps sending.
+    if not re.fullmatch(r"[0-9]+", text):
+        raise ApiError(400, "bad Content-Length")
+    text = text.lstrip("0") or "0"
+    # Compare how long the numbers are first: int() itself fails on thousands of digits.
+    if len(text) > len(str(limit)) or int(text) > limit:
+        raise ApiError(413, too_large)
+    return int(text)
+
+
 # --------------------------------------------------------------------------
 # Access keys (one per person) and the audit log
 # --------------------------------------------------------------------------
@@ -708,9 +721,10 @@ def api_upload(h, m, q, body):
         raise ApiError(400, "dir must be root, mods, plugins or config")
     sub, exts = UPLOAD_DIRS[where]
     name = safe_upload_name(q.get("name", [""])[0], exts)
-    length = int(h.headers.get("Content-Length", "-1"))
-    if length < 0 or length > MAX_UPLOAD:
-        raise ApiError(413, f"upload must be 1 byte to {MAX_UPLOAD >> 20} MiB")
+    limits = f"upload must be 1 byte to {MAX_UPLOAD >> 20} MiB"
+    length = content_length(h.headers, MAX_UPLOAD, limits)
+    if length == 0:
+        raise ApiError(400, limits)
     dest = d / sub if sub else d
     if not dest.is_dir():
         dest.mkdir(parents=True)
@@ -1026,9 +1040,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._json(401, {"error": "login required"})
             body = None
             if self.command in ("POST", "PUT") and not path.endswith("/upload"):
-                n = int(self.headers.get("Content-Length") or 0)
-                if n > MAX_JSON:
-                    return self._json(413, {"error": "request too large"})
+                try:
+                    n = content_length(self.headers, MAX_JSON, "request too large")
+                except ApiError as e:
+                    return self._json(e.status, {"error": e.msg})
                 raw = self.rfile.read(n) or b"{}"
                 try:
                     # Deeply nested input raises RecursionError, not ValueError: answer 400 like any other bad body.

@@ -35,7 +35,7 @@ That line held in the first review, except as F-6 and F-7, found later, describe
   `X-Forwarded-For` does nothing); sessions are opaque random values, ended on the server when a key is
   revoked.
 - **The web server:** a strict content-security policy, no inline scripts, host-header checks against
-  DNS rebinding, a custom header against cross-site requests, a one-megabyte body limit, and clean
+  DNS rebinding, a custom header against cross-site requests, a one-megabyte body limit (see F-8), and clean
   handling of malformed or oversized input (no request smuggling).
 - **The API:** names, paths, uploads and settings are validated; every `../` and encoded variant stayed
   inside its folder; service settings cannot inject into a systemd unit; mod uploads check the jar's
@@ -55,7 +55,7 @@ That line held in the first review, except as F-6 and F-7, found later, describe
 
 ## Findings and where they stand
 
-No critical or high findings. One medium (F-6), one low to medium (F-7), one design finding (F-1), a few low ones.
+No critical or high findings. One medium (F-6), two low to medium (F-7, F-8), one design finding (F-1), a few low ones.
 
 | | Severity | What | Status |
 |---|---|---|---|
@@ -66,6 +66,7 @@ No critical or high findings. One medium (F-6), one low to medium (F-7), one des
 | F-5 | Low | The session cookie has no `Secure` flag. | Open: harmless over localhost HTTP; it will be set when HTTPS support lands. |
 | F-6 | Medium | The polkit rule did not check which operation was asked for, so `minecraft`, and so any mod, could also `set-property`, `kill` and `bind` on server units. `bind` mounts a host folder into a running server, which got past locked parent folders and the unit's own blocked paths. No root access. | Fixed: the rule allows only start, stop, restart and reset-failed. Run `MCSuser` again to get it. A test guards it, and the install check looks for it. |
 | F-7 | Low to medium | The installer set permissions inside the data folder as root. A mod that swapped a folder there for a link, timed against an install or update, could have root change something elsewhere on the machine, such as setting the set-group-ID bit on a root program; a link planted beforehand made root create folders outside. | Fixed: those steps run as `minecraft`. A test covers a link planted beforehand; the timed swap has no automated test. |
+| F-8 | Low to medium | The web page did not check `Content-Length` properly. With `-1`, anyone who could connect, without logging in, got past the one-megabyte limit and had it hold whatever they sent in memory. A logged-in upload with a length of 0 saved an empty file, and other bad values gave a 500 or a dropped connection. | Fixed: digits only, checked before anything is read, and empty uploads are refused. A test covers it. |
 | I-1 | Info | `NaN` and `Infinity` were accepted as JSON. | Fixed. |
 | I-2 | Info | A few ignored settings return success quietly. | Open, cosmetic. |
 | D-1 | Doc | The installer did not warn about missing Java or `acl`. | Fixed. |
