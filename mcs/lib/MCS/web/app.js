@@ -249,7 +249,7 @@ function route() {
   renderServer();
 }
 
-const TABS = [["console", "Console"], ["settings", "Settings"], ["mods", "Mods & jar"], ["files", "Files"], ["backups", "Backups"]];
+const TABS = [["console", "Console"], ["settings", "Settings"], ["mods", "Mods & jar"], ["files", "Files"], ["backups", "Backups"], ["logs", "Logs"]];
 
 function renderServer() {
   const main = document.getElementById("main");
@@ -262,7 +262,7 @@ function renderServer() {
       h("button", { class: "tab", role: "tab", "aria-selected": String(id === state.tab), onclick: () => { location.hash = `#/s/${s.name}/${id}`; } }, label))),
     body);
   updateHeader(s);
-  ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups }[state.tab] || tabConsole)(body, s);
+  ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
 }
 
 function updateHeader(s) {
@@ -552,6 +552,12 @@ async function tabMods(body, s) {
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,
       h("button", { class: "btn small danger", onclick: () => confirm(`Remove ${m.title}? Dependencies nothing else needs are removed too.`) && okToChange(s.name, `Removing ${m.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key, prune: true }), changed(`${m.title} removed`)) }, "Remove"))))
       : h("p", { class: "muted" }, `No ${noun}s installed through Magrathea yet.`)));
+}
+
+/* ---------- logs: a placeholder. Reading old logs and crash reports needs server-side work first. ---------- */
+function tabLogs(body) {
+  body.append(h("div", { class: "note" }, h("strong", {}, "Under construction. "),
+    "This tab will show the server's past logs and crash reports. For now, the Console tab shows the live log."));
 }
 
 /* ---------- files ---------- */
