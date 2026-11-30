@@ -18,6 +18,22 @@ function h(tag, attrs, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
   return el;
 }
+/* Small line icons for the header, drawn here (no icon font, nothing fetched). Each is a list of SVG path outlines on a
+   24 x 24 grid, drawn in the button's text colour. The button always carries the name too, for screen readers. */
+const ICONS = {
+  settings: ["M4 6h9", "M17 6h3", "M13 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 12h3", "M11 12h9", "M7 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 18h11", "M19 18h1", "M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"],
+  signout: ["M14 4H6v16h8", "M10 12h10", "M16 8l4 4-4 4"],
+  bell: ["M6 17V11a6 6 0 0 1 12 0v6", "M4 17h16", "M10 20h4"],
+};
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "18", height: "18", fill: "none", stroke: "currentColor",
+    "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" })) svg.setAttribute(k, v);
+  for (const d of ICONS[name]) { const p = document.createElementNS(ns, "path"); p.setAttribute("d", d); svg.append(p); }
+  return svg;
+}
+/* A header button: icon plus a label that hides on narrow screens. aria-label keeps the name when the label is hidden. */
+const iconBtn = (name, label, attrs) => h("button", { class: "btn small icon-btn", "aria-label": label, title: label, ...attrs }, icon(name), h("span", { class: "lbl" }, label));
 const fmtBytes = (n) => n == null ? "–" : n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? (n / 1e3).toFixed(0) + " KB" : n + " B";
 const fmtNum = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "k" : String(n);
 
@@ -112,8 +128,8 @@ function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "Magrathea"), h("span", { class: "spacer" }),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
-      h("button", { class: "btn small", onclick: openSettings }, "Settings"),
-      h("button", { class: "btn small", onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } }, "Sign out")),
+      iconBtn("settings", "Settings", { onclick: openSettings }),
+      iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
     h("nav", { class: "side", id: "side", "aria-label": "Servers" }),
     h("main", { class: "main", id: "main" }),
     h("div", { class: "notices", id: "notices", role: "status", hidden: true }),
@@ -193,9 +209,10 @@ function renderNotices() {
   const list = [...pendingNotices(), ...noticeUi.list];
   const worst = list.some((n) => n.level === "bad") ? "bad" : list.some((n) => n.level === "warn") ? "warn" : "info";
   btn.hidden = !list.length;
-  btn.className = "btn small notice-btn " + worst;
+  btn.className = "btn small icon-btn notice-btn " + worst;
+  btn.setAttribute("aria-label", `Notices: ${list.length}`);
   btn.setAttribute("aria-expanded", String(noticeUi.open && list.length > 0));
-  btn.replaceChildren(h("span", { class: "lbl" }, "Notices "), h("b", {}, String(list.length)));
+  btn.replaceChildren(icon("bell"), h("span", { class: "lbl" }, "Notices"), h("b", {}, String(list.length)));
   box.hidden = !(noticeUi.open && list.length > 0);
   box.replaceChildren(...list.map((n) => h("div", { class: "notice " + n.level },
     h("div", { class: "grow" }, n.text),
@@ -220,11 +237,11 @@ function renderSide() {
   const sig = JSON.stringify([state.current, state.servers.map((x) => [x.name, x.state, x.type, x.mc])]);
   if (side.dataset.sig === sig) return;
   side.dataset.sig = sig;
-  side.replaceChildren(h("h3", {}, "Servers"),
+  side.replaceChildren(h("div", { class: "side-in" }, h("h3", {}, "Servers"),
     ...state.servers.map((s) => h("button", { class: "srv", "aria-current": s.name === state.current ? "page" : false, onclick: () => { location.hash = `#/s/${s.name}/${state.tab}`; } },
       h("span", { class: "dot " + s.state }),
       h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet")))),
-    h("button", { class: "btn small", onclick: openCreate }, "+ New server"));
+    h("button", { class: "btn small", onclick: openCreate }, "+ New server")));
 }
 
 /* ---------- routing ---------- */
