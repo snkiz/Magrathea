@@ -160,7 +160,7 @@ function pendingNotices() {
     action: { label: "Restart now", fn: () => { if (confirm(`Restart ${name} now? Players are warned first and disconnected for a minute or two.`)) serverAction(name, "restart"); } },
   }));
 }
-const RUNNING_NOTE = "This server is running. Mods, plugins, the jar and most settings are only read when it starts, so changes wait for a restart. MCS will remind you with a Restart now button.";
+const RUNNING_NOTE = "This server is running. Mods, plugins, the jar and most settings are only read when it starts, so changes wait for a restart. Magrathea will remind you with a Restart now button.";
 
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
@@ -488,7 +488,7 @@ async function tabMods(body, s) {
   const guess = [found.type ? `${found.type} (from the server jar)` : "", found.mc ? `Minecraft ${found.mc} (from ${found.mc_from})` : ""].filter(Boolean).join(", ");
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
     recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""))
-      : carried ? h("div", { class: "note warn" }, "MCS has no record of what this server runs. " + (guess ? `Its files suggest: ${guess}. Check it, change it if it is wrong, then press Use this.` : "Its files do not say. Choose what it actually runs, then press Use this.") + " That only writes it down: nothing is downloaded.")
+      : carried ? h("div", { class: "note warn" }, "Magrathea has no record of what this server runs. " + (guess ? `Its files suggest: ${guess}. Check it, change it if it is wrong, then press Use this.` : "Its files do not say. Choose what it actually runs, then press Use this.") + " That only writes it down: nothing is downloaded.")
         : h("div", { class: "note" }, "No server jar yet. Pick a type and version, then download. The right Java version is chosen for you."),
     h("div", { class: "row" }, h("div", { class: "grow" }, typeSel), h("div", { class: "grow" }, verSel),
       carried ? h("button", { class: "btn primary", onclick: () => {
@@ -503,7 +503,7 @@ async function tabMods(body, s) {
     h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."));
   body.append(jarCard);
 
-  if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods) or Paper (plugins) above." : `Mod search appears once MCS knows what this server runs.`)); return; }
+  if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods) or Paper (plugins) above." : `Mod search appears once Magrathea knows what this server runs.`)); return; }
 
   /* search */
   const q = h("input", { type: "text", placeholder: `Search ${noun}s for ${info.mc}…`, "aria-label": `Search ${noun}s`, maxlength: "100" });
@@ -551,7 +551,7 @@ async function tabMods(body, s) {
       h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.explicit ? null : h("span", { class: "tag" }, "dependency"), h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,
       h("button", { class: "btn small danger", onclick: () => confirm(`Remove ${m.title}? Dependencies nothing else needs are removed too.`) && okToChange(s.name, `Removing ${m.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key, prune: true }), changed(`${m.title} removed`)) }, "Remove"))))
-      : h("p", { class: "muted" }, `No ${noun}s installed through MCS yet.`)));
+      : h("p", { class: "muted" }, `No ${noun}s installed through Magrathea yet.`)));
 }
 
 /* ---------- files ---------- */
@@ -731,7 +731,7 @@ async function openSettings() {
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
     h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
-    h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the owner can add a key on the server with sudo MCScred set curseforge."),
+    h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
 }
