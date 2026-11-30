@@ -22,7 +22,7 @@ jobs:
       - name: No Windows line endings
         # A carriage return after "#!/bin/bash" makes a script fail on Linux.
         run: |
-          if git grep -lI $'\r' -- . ':!*.ttf' ':!Archive-v1'; then
+          if git grep -lI $'\r' -- . ':!*.ttf' ':!*.woff2' ':!Archive-v1'; then
             echo "These files have CRLF line endings." >&2
             exit 1
           fi
@@ -38,7 +38,7 @@ jobs:
         run: |
           status=0
           for f in $(git ls-files -- . ':!Archive-v1'); do
-            case "$f" in *.ttf) continue;; esac
+            case "$f" in *.ttf|*.woff2) continue;; esac
             if head -n1 "$f" | grep -qE '^#!.*(bash|/sh)'; then
               bash -n "$f" || { echo "syntax error in $f" >&2; status=1; }
             fi
@@ -50,7 +50,7 @@ jobs:
         # Only real errors fail the build for now. Warnings are shown in the log, not enforced.
         run: |
           files=$(for f in $(git ls-files -- . ':!Archive-v1'); do
-            case "$f" in *.ttf) continue;; esac
+            case "$f" in *.ttf|*.woff2) continue;; esac
             head -n1 "$f" | grep -qE '^#!.*(bash|/sh)' && echo "$f"
           done)
           shellcheck -s bash -S error $files mcs/lib/MCS/MCS.lib

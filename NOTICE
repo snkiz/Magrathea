@@ -9,7 +9,7 @@ Fonts
 -----
 
 Shantell Sans
-  Files:     mcs/lib/MCS/web/fonts/ShantellSans.ttf
+  Files:     mcs/lib/MCS/web/fonts/ShantellSans.woff2 (a cut-down copy, see the details)
   Copyright: 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)
   Licence:   SIL Open Font License, Version 1.1 (mcs/lib/MCS/web/fonts/OFL.txt)
   Details:   mcs/lib/MCS/web/fonts/NOTICE.txt

@@ -20,7 +20,7 @@
   }
 }
 /* Shantell Sans (SIL Open Font License 1.1, see fonts/NOTICE.txt), served from this machine: no request leaves the page. */
-@font-face { font-family: "Shantell Sans"; src: url("/fonts/ShantellSans.ttf") format("truetype"); font-weight: 300 800; font-style: normal; font-display: swap; }
+@font-face { font-family: "Shantell Sans"; src: url("/fonts/ShantellSans.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 html { scroll-padding-top: calc(var(--top-h) + 8px); }  /* keyboard focus and in-page links stop below the fixed header */
