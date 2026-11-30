@@ -6,7 +6,10 @@
 
 # Left out of release downloads (GitHub builds them from these rules). The tests delete real servers,
 # so they stay in the repository for people who go looking.
-/tests export-ignore
 /Archive-v1 export-ignore
+/docs export-ignore
+/tests export-ignore
 /.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
 /CLAUDE.md export-ignore
