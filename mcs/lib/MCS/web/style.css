@@ -1,11 +1,13 @@
 /* Palette. Dark mode is the designed one, from FoxMica: base #333333, surface #3c3836, steel blue #325c78, its
    lighter blue-grey #627988, white text. #325c78 is too dim to read as text on grey, so it only fills buttons (white
    on top); links, outlines and underlines use a lighter blue. Warnings are gold, green means "running", red means
-   trouble. Light mode is a PLACEHOLDER (plain cool greys). Text pairs are checked for 4.5:1. */
+   trouble. Light mode follows the same rules the other way round: neutral greys (no blue tint, no cream), the steel blue
+   for buttons and links (dark enough to read on white), and the blue-grey edge on solid buttons. Text pairs are checked
+   for 4.5:1 in both modes (light: text 14+, muted 5.8+, links 5.9+, red 4.5+, gold 4.9+, green 5.2+). */
 :root {
-  --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f0f2f5; --line: #dfe2e8; --text: #1b1f27; --muted: #5d6675;
-  --accent: #325c78; --accent-fill: #325c78; --accent-edge: #325c78; --accent-ink: #ffffff; --accent-soft: #e2ebf1; --danger: #c0392b; --warn: #7a6200;
-  --ok: #2b6e2f; --idle: #8a93a2; --console-bg: #11151b; --console-text: #d6dde8; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.05);
+  --bg: #f2f2f2; --panel: #ffffff; --panel-2: #ebebeb; --line: #d9d9d9; --text: #1c1c1c; --muted: #595959;
+  --accent: #325c78; --accent-fill: #325c78; --accent-edge: #627988; --accent-ink: #ffffff; --accent-soft: #e2ebf1; --danger: #c0392b; --warn: #7a6200;
+  --ok: #2b6e2f; --idle: #8a8a8a; --console-bg: #1c1c1c; --console-text: #e8e8e8; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.05);
   --con-err: #ff7a66; --con-warn: #e8cf4a; --con-chat: #8fbcda; --con-join: #78c07c; --con-dim: #8f8f8f;  /* the console is dark in both modes */
   --top-h: 52px;  /* header height: the header stays put, and things below it allow for it */
   --radius: 10px; --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
