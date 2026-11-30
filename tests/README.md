@@ -22,6 +22,9 @@ The scripts are in folders by what they test and what they need:
 - `backup/`: backups, restore and the off-box copy.
 - `keys/`: the key broker.
 
+`lib.sh` holds the helpers the scripts share (PASS and FAIL lines, the count at the end, running as `minecraft`,
+calling the web API). It is loaded by the scripts, not run on its own.
+
 ## Order
 
 ```
@@ -44,7 +47,9 @@ sudo SUDO_USER=$USER bash tests/install/full.sh teardown      # remove everythin
 The scripts in `safe/` need only Python (and `fetch-smoke.sh` a network connection) and are safe to run anywhere:
 `python3 -I tests/safe/remote-control.py`.
 
-The scripts print `PASS` and `FAIL` lines and end with a count; read the `FAIL` lines first.
+The scripts print `PASS` and `FAIL` lines and end with `passed: N  failed: N`; read the `FAIL` lines first.
+Some checks run inside Python and print their own PASS and FAIL lines; those are not in the count, but any
+FAIL among them still counts as one failure.
 
 ## Status
 
