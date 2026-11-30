@@ -2,7 +2,7 @@
 /* MCS web UI. No dependencies. All text goes in via textContent, never innerHTML. */
 
 const $app = document.getElementById("app");
-const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {} };
+const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {}, jobs: [] };
 
 /* ---------- helpers ---------- */
 function h(tag, attrs, ...kids) {
@@ -61,6 +61,7 @@ function showLogin() {
   clearInterval(state.poll);  // or each refresh gets "login required" and redraws this page, wiping what is being typed
   /* Pop-ups, job output and messages sit outside the app's own box: take them down too, or they stay readable here. */
   document.querySelectorAll(".modal-bg, .dock").forEach((el) => el.remove());
+  state.jobs = [];
   document.getElementById("toasts").replaceChildren();
   const err = h("div", { class: "err", role: "alert" });
   const input = h("input", { type: "password", id: "tok", autocomplete: "current-password", placeholder: "paste your key", required: true });
@@ -126,7 +127,9 @@ const footer = () => h("footer", { class: "foot" },
 
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
-    h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "Magrathea"), h("span", { class: "spacer" }),
+    h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "Magrathea"),
+      h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
+      h("span", { class: "spacer" }),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       iconBtn("settings", "Settings", { onclick: openSettings }),
       iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
@@ -139,6 +142,9 @@ function buildShell() {
     /* Ask where the click started, not where its target is now: the button redraws its own label, which detaches what was clicked. */
     document.addEventListener("click", (e) => { if (noticeUi.open && !e.composedPath().some((el) => el.id === "notices" || el.id === "noticebtn")) { noticeUi.open = false; renderNotices(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && noticeUi.open) { noticeUi.open = false; renderNotices(); } });
+    /* the phone server list closes the same ways */
+    document.addEventListener("click", (e) => { if (sideOpen() && !e.composedPath().some((el) => el.id === "side" || el.id === "homebtn")) toggleSide(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen()) toggleSide(false, true); });
   }
 }
 
@@ -189,6 +195,18 @@ function fillRunNote(el = document.getElementById("runnote")) {
     h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
 }
 
+/* ---------- phones: the server list is a panel that opens from the home button ----------
+   Wide screens keep the list at the side and never see the button (style.css hides it). */
+const sideOpen = () => !!document.querySelector(".shell.side-open");
+function toggleSide(open = !sideOpen(), refocus = false) {
+  const shell = document.querySelector(".shell"), btn = document.getElementById("homebtn");
+  if (!shell || !btn) return;
+  shell.classList.toggle("side-open", open);
+  btn.setAttribute("aria-expanded", String(open));
+  if (open) { const first = document.querySelector('#side .srv[aria-current="page"], #side .srv, #side button'); if (first) first.focus(); }
+  else if (refocus) btn.focus();
+}
+
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
 const SNOOZE_MS = 7 * 24 * 3600 * 1000;  // a dismissed nudge comes back after a week: it is there for a reason
@@ -218,7 +236,7 @@ function renderNotices() {
   const btn = document.getElementById("noticebtn"), box = document.getElementById("notices");
   if (!btn || !box) return;
   fillRunNote();
-  const list = [...pendingNotices(), ...noticeUi.list];
+  const list = [...jobNotices(), ...pendingNotices(), ...noticeUi.list];
   const worst = list.some((n) => n.level === "bad") ? "bad" : list.some((n) => n.level === "warn") ? "warn" : "info";
   btn.hidden = !list.length;
   btn.className = "btn small icon-btn notice-btn " + worst;
@@ -229,7 +247,9 @@ function renderNotices() {
   box.replaceChildren(...list.map((n) => h("div", { class: "notice " + n.level },
     h("div", { class: "grow" }, n.text),
     h("div", { class: "row end" },
-      n.level === "info" ? h("button", { class: "btn small", title: "Hide for a week", onclick: () => { dismiss(n.id); refreshNotices(); } }, "Remind me later") : null,
+      n.level === "info" && !n.job ? h("button", { class: "btn small", title: "Hide for a week", onclick: () => { dismiss(n.id); refreshNotices(); } }, "Remind me later") : null,
+      n.job ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; n.job.unfold(); } }, "Show the log") : null,
+      n.job && n.job.state !== "running" ? h("button", { class: "btn small", onclick: () => n.job.close() }, "Close") : null,
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
       n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null))));
@@ -263,6 +283,7 @@ function route() {
   const main = document.getElementById("main");
   if (!main) return;
   stopStreams();
+  if (sideOpen()) toggleSide(false);  // a server was picked from the phone list
   const m = location.hash.match(/^#\/s\/([^/]+)(?:\/([a-z]+))?/);
   if (!m) {
     state.current = null; renderSide();
@@ -443,16 +464,35 @@ async function tabSettings(body, s) {
 }
 
 /* ---------- jobs ---------- */
+/* A job's box sits at the bottom of the page. On a phone it covers too much, so after a moment it folds into the
+   notices button (it fades towards it) and shows there as a line with "Show the log". A failed job unfolds again. */
+const narrowScreen = () => window.matchMedia("(max-width: 800px)").matches;
+function jobNotices() {
+  return state.jobs.filter((r) => r.folded).map((r) => ({ id: "job:" + r.id, job: r,
+    level: r.state === "failed" ? "bad" : r.state === "running" ? "warn" : "info",
+    text: `${r.title || "Job"}: ${r.state === "running" ? "working…" : r.state}.` }));
+}
 function runJob(job, onDone) {
   const dock = h("div", { class: "dock", role: "status" });
   document.body.append(dock);
+  const rec = { id: job.id, title: "", state: "running", folded: false };
+  rec.fold = () => { rec.folded = true; dock.classList.add("folded"); renderNotices(); };
+  rec.unfold = () => { rec.folded = false; dock.classList.remove("folded"); renderNotices(); };
+  rec.close = () => { dock.remove(); state.jobs = state.jobs.filter((r) => r !== rec); renderNotices(); };
+  state.jobs.push(rec);
   const title = h("strong", {}), stateEl = h("span", { class: "badge" }), log = h("div", { class: "joblog" });
-  const close = h("button", { class: "btn small", onclick: () => dock.remove() }, "Close");
-  dock.append(h("div", { class: "card" }, h("div", { class: "row" }, title, stateEl, h("span", { class: "spacer" }), close), log));
+  const close = h("button", { class: "btn small", onclick: rec.close }, "Close");
+  const hide = h("button", { class: "btn small narrow-only", onclick: rec.fold }, "Hide");
+  dock.append(h("div", { class: "card" }, h("div", { class: "row" }, title, stateEl, h("span", { class: "spacer" }), hide, close), log));
+  if (narrowScreen()) setTimeout(() => { if (rec.state === "running" && dock.isConnected) rec.fold(); }, 2500);
   async function tick() {
-    let j; try { j = await api("GET", `/api/jobs/${job.id}`); } catch (e) { return e.message === "login required" ? dock.remove() : setTimeout(tick, 2000); }
+    let j; try { j = await api("GET", `/api/jobs/${job.id}`); } catch (e) { return e.message === "login required" ? rec.close() : setTimeout(tick, 2000); }
     title.textContent = j.title; stateEl.textContent = j.state; stateEl.className = "badge " + (j.state === "done" ? "active" : j.state === "failed" ? "failed" : "activating");
     log.textContent = j.lines.join("\n"); log.scrollTop = log.scrollHeight;
+    const changed = rec.title !== j.title || rec.state !== j.state;
+    rec.title = j.title; rec.state = j.state;
+    if (j.state === "failed" && rec.folded) rec.unfold();
+    else if (changed && rec.folded) renderNotices();
     if (j.state === "running") return setTimeout(tick, 900);
     if (onDone) onDone(j);
     refreshServers();

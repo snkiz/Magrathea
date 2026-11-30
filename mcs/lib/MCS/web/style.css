@@ -114,6 +114,12 @@ label { display: block; font-weight: 600; font-size: .85rem; margin-bottom: 4px;
 
 /* job dock + toasts + modal */
 .dock { position: fixed; left: 280px; right: 20px; bottom: 16px; z-index: 20; }
+.dock { transition: opacity .4s, transform .4s; }
+/* folding into the notices button: fade and shrink towards the top right, then leave the page's reading order */
+.dock.folded { opacity: 0; transform: translate(25%, -70vh) scale(.15); pointer-events: none; visibility: hidden; transition: opacity .4s, transform .4s, visibility 0s .4s; }
+.narrow-only { display: none; }
+.home-btn { display: none; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+@media (prefers-reduced-motion: reduce) { .dock, .dock.folded, .side, .shell.side-open .side { transition: none; } }
 .dock .card { margin: 0; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
 #toasts { position: fixed; top: calc(var(--top-h) + 12px); right: 16px; display: grid; gap: 8px; z-index: 40; max-width: min(92vw, 380px); }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -126,11 +132,15 @@ progress { width: 100%; height: 8px; }
 
 /* phones: sidebar becomes a strip of chips, job dock spans the width */
 @media (max-width: 800px) {
-  .shell { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; }
-  .side-in { display: contents; }  /* on phones the list is a sideways strip, as before */
-  .side { border-right: 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; align-items: center; }
-  .side h3 { display: none; }
-  .srv { width: auto; flex: none; border: 1px solid var(--line); }
+  .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  /* the server list is a panel that slides in from the left when the home button is pressed */
+  .topbar a.brand { display: none; }
+  .home-btn { display: flex; }
+  .side { position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(300px, 85vw); z-index: 32; overflow-y: auto; box-shadow: var(--shadow);
+    visibility: hidden; transform: translateX(-100%); transition: transform .2s, visibility 0s .2s; }
+  .shell.side-open .side { visibility: visible; transform: none; transition: transform .2s; }
+  .side-in { position: static; max-height: none; }
+  .narrow-only { display: inline-block; }
   .main { padding: 14px 12px 90px; }
   .dock { left: 8px; right: 8px; bottom: 8px; }
   .cmd { flex-wrap: wrap; }
