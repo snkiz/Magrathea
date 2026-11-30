@@ -27,6 +27,8 @@ from pathlib import Path
 MAX_JSON = 1 << 20
 MAX_NESTED = 80
 BUILTIN = {"minecraft", "java", "fabricloader", "fabric-loader"}
+# Fabric Loader itself, and what it carries inside its own jar: never in mods/, never missing.
+FROM_LOADER = {"fabricloader", "fabric-loader", "mixinextras", "com_github_llamalad7_mixinextras"}
 # Dependency ids people actually hit, with what to search for (id -> (name, search words)).
 KNOWN = {
     "fabric": ("Fabric API", "Fabric API"), "fabric-api": ("Fabric API", "Fabric API"),
@@ -277,8 +279,8 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
                 if java_ver and not satisfies(java_ver, spec):
                     add("bad", "java", jar, info, f"{info['name']} needs Java {_spec_text(spec)}, but this server uses Java {java_ver}.",
                         "Choose a newer Java in Settings if one is installed, or remove the mod.")
-            elif dep in ("fabricloader", "fabric-loader"):
-                continue  # the loader's version is not known here
+            elif dep in FROM_LOADER and dep not in provided:
+                continue  # the loader's version, and so what it carries, is not known here
             elif dep not in provided:
                 nice = _nice(dep)
                 hint = KNOWN.get(dep, (dep, dep))[1]
