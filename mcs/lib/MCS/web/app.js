@@ -52,7 +52,7 @@ function showLogin() {
     e.preventDefault(); err.textContent = "";
     try { await api("POST", "/api/login", { key: input.value }); boot(); } catch (x) { err.textContent = x.message; }
   } },
-    h("div", { class: "brand" }, h("i"), "MCS"),
+    h("div", { class: "brand" }, h("i"), "Magrathea"),
     h("p", { class: "muted" }, "Paste your access key. Keys are made only in a terminal on the server, one per person, and shown once. Ask whoever runs this server, or if that is you, run:"),
     h("p", {}, h("code", { class: "mono" }, "sudo MCSkey add <your name>")),
     h("div", { class: "field" }, h("label", { for: "tok" }, "Access key"), input),
@@ -105,12 +105,12 @@ const footer = () => h("footer", { class: "foot" },
     outLink("https://github.com/snkiz/Magrathea/security", "Report a security problem (privately)"), " · ",
     outLink("https://ko-fi.com/snkiz", "Support Magrathea")),
   h("p", {}, h("strong", {}, "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.")),
-  h("p", {}, "MCS is an independent community tool. It is not affiliated with or endorsed by Mojang, Microsoft, Modrinth or CurseForge. Minecraft is a trademark of Mojang Synergies AB."),
+  h("p", {}, "Magrathea is an independent community tool. It is not affiliated with or endorsed by Mojang, Microsoft, Modrinth or CurseForge. Minecraft is a trademark of Mojang Synergies AB."),
   h("p", {}, "Typeface: Shantell Sans, SIL Open Font License."));
 
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
-    h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "MCS"), h("span", { class: "spacer" }),
+    h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "Magrathea"), h("span", { class: "spacer" }),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       h("button", { class: "btn small", onclick: openSettings }, "Settings"),
       h("button", { class: "btn small", onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } }, "Sign out")),
