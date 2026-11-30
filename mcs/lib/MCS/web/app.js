@@ -176,7 +176,18 @@ function pendingNotices() {
     action: { label: "Restart now", fn: () => { if (confirm(`Restart ${name} now? Players are warned first and disconnected for a minute or two.`)) serverAction(name, "restart"); } },
   }));
 }
-const RUNNING_NOTE = "This server is running. Mods, plugins, the jar and most settings are only read when it starts, so changes wait for a restart. Magrathea will remind you with a Restart now button.";
+/* The note at the top of the Settings, Mods and Files tabs of a running server. Before any change it is one quiet line;
+   once a change is waiting for a restart it turns into the yellow note, with the same Restart now button as the notice.
+   renderNotices() refreshes it, so it changes as soon as something is saved. */
+function runNote(name) { const el = h("div", { id: "runnote", "data-server": name }); fillRunNote(el); return el; }
+function fillRunNote(el = document.getElementById("runnote")) {
+  if (!el) return;
+  const name = el.dataset.server, p = state.pending[name];
+  if (!isUp(liveServer(name))) el.replaceChildren();
+  else if (!p) el.replaceChildren(h("p", { class: "muted small" }, "This server is running. Mods, plugins, the jar and most settings are only read when it starts."));
+  else el.replaceChildren(h("div", { class: "note warn row" }, h("span", { class: "grow" }, `Waiting for a restart: ${p.reasons.join(", ")}.`),
+    h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
+}
 
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
@@ -206,6 +217,7 @@ async function refreshNotices() {
 function renderNotices() {
   const btn = document.getElementById("noticebtn"), box = document.getElementById("notices");
   if (!btn || !box) return;
+  fillRunNote();
   const list = [...pendingNotices(), ...noticeUi.list];
   const worst = list.some((n) => n.level === "bad") ? "bad" : list.some((n) => n.level === "warn") ? "warn" : "info";
   btn.hidden = !list.length;
@@ -364,8 +376,6 @@ const PROP_SELECT = { difficulty: ["peaceful", "easy", "normal", "hard"], gamemo
 async function tabSettings(body, s) {
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
-  const running = ["active", "activating"].includes(s.state);
-  const note = running ? h("div", { class: "note warn" }, "The server is running. Changes apply after a restart.") : null;
   const c = info.conf;
   const f = {};
   const jarOpts = info.jars.length ? info.jars : [c.SERVER || ""];
@@ -429,7 +439,7 @@ async function tabSettings(body, s) {
   } }, h("h2", {}, "Players"),
     h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
     h("div", { class: "row" }, h("div", { class: "grow" }, pname), h("label", { for: "pop", style: "margin:0" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
-  body.append(...[note, onlineNote, svcCard, playerCard, propCard].filter(Boolean));
+  body.append(...[runNote(s.name), onlineNote, svcCard, playerCard, propCard].filter(Boolean));
 }
 
 /* ---------- jobs ---------- */
@@ -460,7 +470,7 @@ async function tabMods(body, s) {
   const isPlugin = info.loader === "paper";
   const noun = isPlugin ? "plugin" : "mod";
   const changed = (reason) => (j) => { if (j && j.state === "done") markPending(s.name, reason); refresh(); };
-  if (isUp(liveServer(s.name))) body.append(h("div", { class: "note warn" }, RUNNING_NOTE));
+  body.append(runNote(s.name));
 
   try {
     const probs = await api("GET", `/api/instances/${s.name}/modcheck`);
@@ -605,7 +615,7 @@ async function tabFiles(body, s) {
     prog.classList.add("hidden"); refresh(); refreshServers();
   } }, h("h2", {}, "Upload"), h("div", { class: "row" }, h("div", {}, dest), h("div", { class: "grow" }, pick), h("button", { class: "btn primary", type: "submit" }, "Upload")), prog,
     h("p", { class: "muted small" }, "Jars are code that runs on your server. Only upload files from sources you trust. Uploaded jars are not tracked for updates."));
-  if (isUp(liveServer(s.name))) body.append(h("div", { class: "note warn" }, RUNNING_NOTE));
+  body.append(runNote(s.name));
   body.append(form);
   const group = (key, title, canDelete) => h("div", { class: "card" }, h("h2", {}, title),
     files[key].length ? h("div", { class: "list" }, files[key].map((f) => h("div", { class: "item" }, h("div", { class: "grow" }, f.name, " ", f.managed ? h("span", { class: "tag" }, "managed") : null), h("span", { class: "muted small" }, fmtBytes(f.size)),
