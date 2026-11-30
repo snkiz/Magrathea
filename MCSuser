@@ -36,7 +36,7 @@ if ! id -u "$mcuser" >/dev/null 2>&1; then
 else
   echo "${mcuser} user found."
 fi
-mkdir -p "$mchome"/{instance,import/mods,import/config,backups/mods,backups/PlayerData,backups/instance,.config/MCS}
+mkdir -p "$mchome"   # only the top folder: /opt is root's. The folders inside are made further down.
 
 # Install the program as root-owned files, replacing the old copy in one step.
 echo -e "\ninstalling the Magrathea program into ${prefix} (owned by root)..."
@@ -144,10 +144,15 @@ done
 # Fix PERMS on the data folder (the program folder stays root-owned).
 echo -e "\nSetting ${mcuser} folder permissions and adding $SUDO_USER to the $mcuser group."
 chown -hR "$mcuser:$mcuser" "$mchome"
-chmod -R g+rwX,o-rwx "$mchome"
-find "$mchome" -type d -exec chmod g+s {} +
+# Everything else inside runs as $mcuser, not root. A mod can swap a folder here for a link while
+# this runs, and root would follow it to anywhere on the machine; $mcuser can only change its own.
+# From /, because $mcuser may not be able to look into the folder you started this in.
+as_mc () { (cd / && runuser -u "$mcuser" -- "$@"); }
+as_mc mkdir -p "$mchome"/{instance,import/mods,import/config,backups/mods,backups/PlayerData,backups/instance,.config/MCS}
+as_mc chmod -R g+rwX,o-rwx "$mchome"
+as_mc find "$mchome" -type d -exec chmod g+s {} +
 if command -v setfacl >/dev/null; then
-  setfacl -Rdm u::rwX,g:"$mcuser":rwX,o::- "$mchome"
+  as_mc setfacl -Rdm u::rwX,g:"$mcuser":rwX,o::- "$mchome"
 fi
 usermod -aG "$mcuser" "$SUDO_USER"
 

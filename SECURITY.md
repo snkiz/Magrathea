@@ -26,7 +26,7 @@ Some things are powerful on purpose, and the review treated them that way:
 
 The line the review defended: a keyholder, a bad mod or a helper must not reach root, other users on the
 machine, or the off-box copy, and the owner must keep a trustworthy record and working key revocation.
-That line held in the first review, except as F-6, found later, describes.
+That line held in the first review, except as F-6 and F-7, found later, describe.
 
 ## What held up
 
@@ -55,7 +55,7 @@ That line held in the first review, except as F-6, found later, describes.
 
 ## Findings and where they stand
 
-No critical or high findings. One medium, one design finding, a few low ones.
+No critical or high findings. One medium (F-6), one low to medium (F-7), one design finding (F-1), a few low ones.
 
 | | Severity | What | Status |
 |---|---|---|---|
@@ -65,6 +65,7 @@ No critical or high findings. One medium, one design finding, a few low ones.
 | F-4 | Low | Possible secrets in the audit record. | Not reproduced: the record keeps only the console command text or the action name, never request bodies. A test guards it. A secret typed into the console would be recorded, on purpose. |
 | F-5 | Low | The session cookie has no `Secure` flag. | Open: harmless over localhost HTTP; it will be set when HTTPS support lands. |
 | F-6 | Medium | The polkit rule did not check which operation was asked for, so `minecraft`, and so any mod, could also `set-property`, `kill` and `bind` on server units. `bind` mounts a host folder into a running server, which got past locked parent folders and the unit's own blocked paths. No root access. | Fixed: the rule allows only start, stop, restart and reset-failed. Run `MCSuser` again to get it. A test guards it, and the install check looks for it. |
+| F-7 | Low to medium | The installer set permissions inside the data folder as root. A mod that swapped a folder there for a link, timed against an install or update, could have root change something elsewhere on the machine, such as setting the set-group-ID bit on a root program; a link planted beforehand made root create folders outside. | Fixed: those steps run as `minecraft`. A test covers a link planted beforehand; the timed swap has no automated test. |
 | I-1 | Info | `NaN` and `Infinity` were accepted as JSON. | Fixed. |
 | I-2 | Info | A few ignored settings return success quietly. | Open, cosmetic. |
 | D-1 | Doc | The installer did not warn about missing Java or `acl`. | Fixed. |
