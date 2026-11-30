@@ -4,21 +4,10 @@
 # minecraft group:  bash tests/web/web.sh
 # Starts and stops the 'smoke' server (about 1-2 minutes).
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 B=http://localhost:8080
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
 MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
-fail=0
-pass () { echo "PASS  $1"; }
-bad () { echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "        $2"; fail=1; }
-# req METHOD PATH [json] -> sets CODE and BODY
-req () {
-  local m="$1" p="$2" d="${3:-}"; local args=(-s -o "$J.body" -w '%{http_code}' -b "$J" -c "$J" -X "$m" -H 'X-MCS: 1' "$B$p")
-  [[ -n "$d" ]] && args+=(-H 'Content-Type: application/json' --data "$d")
-  CODE=$(curl "${args[@]}"); BODY=$(cat "$J.body")
-}
-want () {  # want "desc" code [substring]
-  if [[ "$CODE" == "$2" ]] && { [[ -z "${3:-}" ]] || grep -q -- "$3" <<<"$BODY"; }; then pass "$1"; else bad "$1 (got $CODE, wanted $2 ${3:-})" "$BODY"; fi
-}
 
 echo "-- auth & request hygiene"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' $B/api/instances); [[ $CODE == 401 ]] && pass "API closed without login" || bad "unauthenticated API call returned $CODE"
@@ -239,5 +228,4 @@ echo "-- font and footer"
 H=$(curl -sI $B/fonts/ShantellSans.ttf); grep -qi "content-type: font/ttf" <<<"$H" && grep -qi "max-age=604800" <<<"$H" && pass "the font is served from this machine, cacheable" || bad "font not served right" "$H"
 grep -q "not affiliated" /opt/mcs/lib/MCS/web/app.js && pass "the not-affiliated footer is in the page" || bad "footer missing"
 
-echo; [[ $fail -eq 0 ]] && echo "ALL PASSED" || echo "SOME FAILED"
-exit $fail
+finish
