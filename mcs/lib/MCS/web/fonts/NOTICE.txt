@@ -8,4 +8,4 @@ The full license text is in OFL.txt next to this file (taken from the project re
 It is also available with a FAQ at https://openfontlicense.org
 
 ShantellSans.ttf is the unmodified variable font, renamed only to drop the axis list from its file name.
-MCS serves it from this machine so the page never asks another site for a font.
+Magrathea serves it from this machine so the page never asks another site for a font.
