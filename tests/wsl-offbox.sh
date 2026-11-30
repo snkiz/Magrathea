@@ -58,6 +58,18 @@ test -f $DEST/ob1-20260101-010101.tar.gz && pass "deleting a backup at the sourc
 echo "different" > $DEST/ob1-20260102-010101.tar.gz; MCSoffbox run >/dev/null 2>&1
 grep -q different $DEST/ob1-20260102-010101.tar.gz && pass "an existing copy is never overwritten" || bad "overwrote an existing copy"
 
+echo "-- only one copy at a time (the timer and a person can arrive together)"
+as_mc "head -c 100000 /dev/urandom > $SRC/ob1-20260106-010101.tar.gz"
+flock /run/MCSoffbox.lock sleep 6 & holder=$!; sleep 1
+MCSoffbox run >/tmp/ob.out 2>&1 & second=$!; sleep 2
+test ! -e $DEST/ob1-20260106-010101.tar.gz && grep -q "already running" /tmp/ob.out && pass "a second copy waits while one is running" || bad "did not wait" "$(cat /tmp/ob.out)"
+wait $holder $second; test -f $DEST/ob1-20260106-010101.tar.gz && pass "and copies once the first is done" || bad "never copied" "$(cat /tmp/ob.out)"
+as_mc "head -c 40000000 /dev/urandom > $SRC/ob1-20260109-010101.tar.gz"
+MCSoffbox run >/tmp/ob.out 2>&1 & first=$!; MCSoffbox run >/tmp/ob2.out 2>&1; rc=$?; wait $first; rc1=$?
+[[ $rc == 0 && $rc1 == 0 ]] && ! grep -q ^problem /tmp/ob.out /tmp/ob2.out && cmp -s $SRC/ob1-20260109-010101.tar.gz $DEST/ob1-20260109-010101.tar.gz && pass "two started together: no errors, one good copy" || bad "two at once" "$(cat /tmp/ob.out /tmp/ob2.out)"
+rm -f /tmp/ob2.out
+as_mc "flock -n /run/MCSoffbox.lock true" 2>/dev/null && bad "the minecraft user can hold the lock" || pass "the minecraft user cannot hold the lock"
+
 echo "-- a new backup is picked up by the timer's service"
 as_mc "head -c 100000 /dev/urandom > $SRC/ob1-20260107-010101.tar.gz"
 systemctl start MCSoffbox.service; sleep 1

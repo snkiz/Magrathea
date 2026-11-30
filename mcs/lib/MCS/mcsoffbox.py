@@ -26,6 +26,7 @@ Python 3 standard library only.
 """
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -44,6 +45,7 @@ CONF_DIR = Path("/etc/MCS")
 CONF = CONF_DIR / "offbox.json"
 STATUS = CONF_DIR / "offbox-status.json"
 SHIM = "/usr/local/bin/MCSoffbox"
+LOCK = Path("/run/MCSoffbox.lock")
 NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*-\d{8}-\d{6}(-prerestore)?\.tar\.gz")
 MARGIN = 100 * 2**20  # keep this much free on the destination
 
@@ -173,6 +175,20 @@ def copy_one(name: str, dest: Path) -> str:
 
 
 def run() -> int:
+    """Copy now. Only one copy runs at a time: two would remove and replace each other's part-files."""
+    # The timer, 'set' and 'run' can all arrive together. The lock is dropped when this process ends,
+    # however it ends. Root-only (0600): anyone who can open the file could hold it and stop all copies.
+    with os.fdopen(os.open(LOCK, os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
+        os.fchmod(lock.fileno(), 0o600)  # also if the file was already there with looser permissions
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Another copy is already running; waiting for it to finish.", flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        return _copy_new()
+
+
+def _copy_new() -> int:
     conf = load_conf()
     if not conf:
         print("Nothing is set up. Use: sudo MCSoffbox set <folder>")

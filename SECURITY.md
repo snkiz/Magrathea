@@ -31,7 +31,7 @@ That line held in the first review, except as F-6 and F-7, found later, describe
 ## What held up
 
 - **Login:** keys are 192-bit random secrets and only a hash is stored; no user lookup is possible;
-  five wrong keys lock the source out for ten minutes (behind the socket address, so a forged
+  ten wrong keys lock the source out for ten minutes (behind the socket address, so a forged
   `X-Forwarded-For` does nothing); sessions are opaque random values, ended on the server when a key is
   revoked.
 - **The web server:** a strict content-security policy, no inline scripts, host-header checks against
