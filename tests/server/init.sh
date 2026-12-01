@@ -2,13 +2,9 @@
 # server.properties: MCS writes its own choices, then the server jar completes the file before
 # the world is made. Needs the full install, Java 21 and network. Creates and removes its own
 # servers (init1, init2).
-# Run as root:  sudo bash tests/wsl-init.sh
+# Run as root:  sudo bash tests/server/init.sh
 set -u
-fail=0
-ok ()  { echo "PASS  $*"; }
-bad () { echo "FAIL  $*"; fail=$((fail+1)); }
-chk () { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 I=/opt/minecraft/instance
 clean () { rm -rf $I/init1 $I/init2; }
 trap clean EXIT
@@ -53,5 +49,4 @@ for l in User=minecraft ProtectSystem=strict NoNewPrivileges=true 'ReadWritePath
 done
 chk "polkit does not allow other units" bash -c '! su minecraft -s /bin/bash -c "systemctl start MCSbackup.service" >/dev/null 2>&1'
 
-echo
-echo "failures: $fail"; exit $fail
+finish

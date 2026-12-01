@@ -2,13 +2,9 @@
 # The key broker, installed for real: who can reach it, who can read the owner's key, and
 # what gets logged. Uses a made-up key, so CurseForge answers with an error; that proves
 # the request went out. Needs the full install and network. REMOVES any key set with MCScred.
-# Run as root:  sudo bash tests/wsl-cred.sh
+# Run as root:  sudo bash tests/keys/cred.sh
 set -u
-fail=0
-ok ()  { echo "PASS  $*"; }
-bad () { echo "FAIL  $*"; fail=$((fail+1)); }
-chk () { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 KEY="made-up-test-key-0123456789"
 since="$(date '+%Y-%m-%d %H:%M:%S')"
 
@@ -43,5 +39,4 @@ chk "the key is not in the journal" bash -c "! journalctl --since '$since' -o ca
 chk "owner can remove it" bash -c "MCScred remove curseforge >/dev/null"
 chk "and CurseForge is off again" bash -c "MCScred status | grep -q 'not available'"
 
-echo
-echo "failures: $fail"; exit $fail
+finish

@@ -1,8 +1,8 @@
 name: Lint
 
 # Cheap checks that catch typo-level mistakes before anyone installs the thing.
-# This does NOT run the test suite in tests/: those need a disposable systemd machine
-# with a real "minecraft" user, which a normal CI runner is not (see tests/README.md).
+# Of the tests in tests/ it runs only the safe Python ones. The rest need a throwaway systemd machine
+# with a real "minecraft" user; tests.yml tries them on one of GitHub's (see tests/README.md).
 # Archive-v1/ is skipped by every check: it is kept as it was, mistakes included.
 
 on:
@@ -63,3 +63,13 @@ jobs:
 
       - name: JavaScript parses
         run: node --check mcs/lib/MCS/web/app.js
+
+      - name: Safe tests (Python only)
+        # The checks in tests/safe/ that need only Python and touch nothing on the machine.
+        # fetch-smoke.sh is left out here: it downloads from the internet, so it runs with the full suite.
+        run: |
+          status=0
+          for f in tests/safe/*.py; do
+            echo "== $f"; python3 -I "$f" || status=1
+          done
+          exit $status

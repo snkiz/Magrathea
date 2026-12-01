@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks how mcsrcon reads and rewrites server.properties. Touches only a temporary folder.
 
-Safe to run anywhere:  python3 -I tests/remote-control.py
+Safe to run anywhere:  python3 -I tests/safe/remote-control.py
 """
 import contextlib
 import io
@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # leave no __pycache__ in the source tree
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mcs" / "lib" / "MCS"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent / "mcs" / "lib" / "MCS"))
 import mcsrcon as r  # noqa: E402
 
 failures = 0
