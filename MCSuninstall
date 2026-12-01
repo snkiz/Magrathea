@@ -261,6 +261,14 @@ main () {
   # Each server's own stop command saves the world (MCS-stop); it can take up to 2 minutes.
   systemctl stop 'MCS@*.service' 'MCS@*.socket' 'MCSinit@*.service' 2>/dev/null
   systemctl stop MCSbackup.service MCSoffbox.service 2>/dev/null
+  # systemd starts a small helper for a user the first time anything logs in as it (su, runuser): the
+  # 'systemd --user' manager and '(sd-pam)'. It is not Magrathea's and does no work, but it keeps running and
+  # stops userdel, so it is stopped here. Your own shells as minecraft are left alone and reported below.
+  local uid
+  if uid="$(id -u "$mcuser" 2>/dev/null)"; then
+    systemctl stop "user@$uid.service" 2>/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -u "$mcuser" >/dev/null || break; sleep 1; done
+  fi
   # Anything still running as minecraft (a shell, a stuck server) would keep files open and stop userdel.
   if pgrep -u "$mcuser" >/dev/null; then
     echo "These are still running as $mcuser, so nothing was removed:" >&2
