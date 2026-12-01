@@ -77,6 +77,8 @@ run_stage () {
 }
 
 teardown_stage () {
+  # run.sh teardown runs install/uninstall.sh (the real uninstaller) first. This removes by hand whatever is left,
+  # so a test box is clean even when the uninstaller failed.
   hr "teardown"
   systemctl stop "MCS@$INST" 2>/dev/null
   systemctl disable "MCS@$INST" 2>/dev/null

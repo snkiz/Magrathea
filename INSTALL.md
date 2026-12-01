@@ -177,7 +177,7 @@ game an empty `/srv` (or `/var`) with only that server's own folder in it. MCSus
 `minecraft`: the systemd units and the polkit rule name it.
 
 Run MCSuser with the same options every time you update. Moving an existing install to new folders is not supported
-yet, and the steps under "There is no uninstaller yet" assume the defaults.
+yet.
 
 ## Who can do what (so you know what to trust)
 
@@ -195,40 +195,37 @@ Pull the new files and run `./MCSuser` again (with the same options, if you chos
 `/opt/mcs`; servers and backups are left alone. If the web page is running it is restarted so it uses the new version,
 which stops any job running in it (a download, for example) and signs everyone out; Minecraft servers keep running.
 
-## There is no uninstaller yet
+## Uninstalling
 
-An uninstaller is planned ([issue #46](https://github.com/snkiz/Magrathea/issues/46)). Until then, removing
-Magrathea by hand **deletes your servers, worlds and backups**. Copy anything you want to keep first,
-including the off-box copy's folder if you want to keep using it elsewhere.
+Run `./MCSuninstall` from the download, or `/opt/mcs/MCSuninstall` if you deleted the download. Like MCSuser, run
+it as your normal user; it asks for sudo itself. Start with a dry run, which lists everything and changes nothing:
 
-1. Stop and switch off everything Magrathea runs. For each server that starts at boot, also run
-   `sudo systemctl disable MCS@<server>`.
+```
+./MCSuninstall --dry-run
+```
 
-   ```
-   sudo systemctl stop 'MCS@*' MCScred.service
-   sudo systemctl disable --now MCSweb MCSbackup.timer MCSoffbox.timer MCScred.socket
-   ```
+There are two ways to remove Magrathea:
 
-2. Remove the unit files, the polkit rule, the PATH setting and the commands, then tell systemd:
+- `./MCSuninstall` removes the program, the systemd units (and any changes you made to them with
+  `systemctl edit`), the polkit rule, the PATH setting and the MCS commands. It **keeps** your servers, worlds and
+  backups in `/opt/minecraft`, your settings and login keys in `/etc/MCS`, and the `minecraft` user that owns them.
+  Running `./MCSuser` again later picks up where you left off. You type `uninstall` to confirm.
+- `./MCSuninstall --purge` also **deletes** `/opt/minecraft`, `/etc/MCS` and the `minecraft` user and group. First
+  it offers a final, checked backup of each server into a `magrathea-final-<date>` folder in your own home folder,
+  owned by you, with a README.txt that says how to unpack each one and run it without Magrathea. Only the servers as
+  they are now are saved, not the older backups; copy `/opt/minecraft/backups` first if you want those. You type the
+  data folder's path (`/opt/minecraft`) to confirm.
 
-   ```
-   sudo rm -f /etc/systemd/system/{MCS@.service,MCS@.socket,MCSinit@.service,MCSweb.service} \
-     /etc/systemd/system/{MCSbackup.service,MCSbackup.timer,MCSoffbox.service,MCSoffbox.timer} \
-     /etc/systemd/system/{MCScred.socket,MCScred.service} \
-     /etc/polkit-1/rules.d/50-mcs.rules /etc/profile.d/mcs.sh
-   sudo rm -f /usr/local/bin/MCS{import,create,browse,conf,fetch,web,key,rcon,cred,offbox,backup,delete,help}
-   sudo systemctl daemon-reload
-   ```
+Why plain mode keeps the `minecraft` user: your kept files are owned by it. If the user is deleted, the files belong
+to a bare number, and the next system user created on the machine can get that number, and your worlds with it.
 
-3. Take yourself out of the `minecraft` group, delete the `minecraft` user and group, and delete the program,
-   the data and the root settings:
+Both stop every server first, with no countdown for players, so warn them in game. If something still runs as
+`minecraft` afterwards (a shell you left open, say), or a final backup fails, nothing is removed. Once removing
+starts there is no undo, but if it stops halfway, running it again finishes the job. The off-box copy's folder
+(MCSoffbox) is never touched.
 
-   ```
-   sudo gpasswd -d "$USER" minecraft
-   sudo userdel -r minecraft
-   getent group minecraft >/dev/null && sudo groupdel minecraft
-   sudo rm -rf /opt/mcs /opt/minecraft /etc/MCS
-   ```
+If you installed into your own folders, MCSuninstall reads them from the installed `paths.conf`. Running the copy
+inside the program folder finds them by itself; from the download, add `--prefix <your program folder>`.
 
 ## Known rough edges
 
