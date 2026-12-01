@@ -757,13 +757,24 @@ async function tabMods(body, s) {
   const mods = Object.entries(info.mods || {}).sort((a, b) => a[1].title.localeCompare(b[1].title));
   const pageUrl = (m) => m.source === "modrinth" ? `https://modrinth.com/project/${m.slug}` : (m.slug ? `https://www.curseforge.com/minecraft/mc-mods/${m.slug}` : null);
   body.append(h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow" }, `Installed ${noun}s`),
-    h("button", { class: "btn small", onclick: () => startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: false, allow_beta: beta.checked })) }, "Check for updates"),
+    h("button", { class: "btn small", onclick: () => startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: false, allow_beta: beta.checked }), refresh) }, "Check for updates"),
     h("button", { class: "btn small", onclick: () => confirm(beta.checked ? "Install all available updates, including test builds where there is no release?" : "Install all available updates?") && okToChange(s.name, "Updating mods") && startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: true, allow_beta: beta.checked }), changed("mods updated")) }, "Update all")),
     mods.length ? h("div", { class: "list" }, mods.map(([key, m]) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.explicit ? null : h("span", { class: "tag" }, "dependency"), h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
+      h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.explicit ? null : h("span", { class: "tag" }, "dependency"), m.uploaded ? h("span", { class: "tag", title: "Put in by hand; recognised by its contents, so it is checked for updates" }, "uploaded") : null, h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,
       h("button", { class: "btn small danger", onclick: () => confirm(`Remove ${m.title}? Dependencies nothing else needs are removed too.`) && okToChange(s.name, `Removing ${m.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key, prune: true }), changed(`${m.title} removed`)) }, "Remove"))))
-      : h("p", { class: "muted" }, `No ${noun}s installed through Magrathea yet.`)));
+      : h("p", { class: "muted" }, `No ${noun}s installed through Magrathea yet.`),
+    untrackedList(info.untracked)));
+}
+
+/* Jars put in by hand that the last update check could not match to a download site. Calm on purpose: a jar the
+   operator built or changed themselves is a normal thing to have; it just can't be checked for updates. */
+function untrackedList(untracked) {
+  const rows = Object.entries(untracked || {}).sort((a, b) => a[0].localeCompare(b[0]));
+  if (!rows.length) return null;
+  return h("div", {}, h("h3", { class: "group" }, "Not tracked for updates"),
+    h("div", { class: "list" }, rows.map(([file, u]) => h("div", { class: "item" },
+      h("div", { class: "grow" }, h("span", { class: "mono" }, file), h("div", { class: "muted small" }, u.note))))));
 }
 
 /* ---------- logs: a placeholder. Reading old logs and crash reports needs server-side work first. ---------- */
@@ -799,7 +810,7 @@ async function tabFiles(body, s) {
     markPending(s.name, FILE_REASON[dest.value]);
     prog.classList.add("hidden"); refresh(); refreshServers();
   } }, h("h2", {}, "Upload"), h("div", { class: "row" }, h("div", {}, dest), h("div", { class: "grow" }, pick), h("button", { class: "btn primary", type: "submit" }, "Upload")), prog,
-    h("p", { class: "muted small" }, "Jars are code that runs on your server. Only upload files from sources you trust. Uploaded jars are not tracked for updates."));
+    h("p", { class: "muted small" }, "Jars are code that runs on your server. Only upload files from sources you trust. “Check for updates” on the Mods & jar tab looks uploaded jars up by their contents and tracks the ones it recognises."));
   body.append(runNote(s.name));
   body.append(form);
   const group = (key, title, canDelete) => h("div", { class: "card" }, h("h2", {}, title),
