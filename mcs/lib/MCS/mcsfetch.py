@@ -1045,6 +1045,9 @@ def adopt(d: Path, meta: dict) -> int:
             rec = None
         if not rec:
             untracked[jar.name] = {"sha256": hashes["sha256"], "note": note or "Not found on any site Magrathea checks."}
+            links = (mcsmodcheck.read_jar(jar) or {}).get("links")
+            if links:  # where the jar itself says it comes from: often the quickest way to find out what it is
+                untracked[jar.name]["links"] = links
             continue
         mods[key] = {**rec, "file": jar.name, "sha256": hashes["sha256"], "explicit": True, "required_by": [],
                      "uploaded": True}

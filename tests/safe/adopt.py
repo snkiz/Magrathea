@@ -26,10 +26,10 @@ def check(what: str, ok: bool) -> None:
     print(("PASS  " if ok else "FAIL  ") + what)
 
 
-def jar(path: Path, mod_id: str, name: str, extra: str = "") -> str:
+def jar(path: Path, mod_id: str, name: str, extra: str = "", contact: dict | None = None) -> str:
     """Write a small Fabric mod jar and return its sha1, the checksum the pretend Modrinth knows files by."""
     with zipfile.ZipFile(path, "w") as z:
-        z.writestr("fabric.mod.json", json.dumps({"id": mod_id, "name": name, "version": "1.0"}))
+        z.writestr("fabric.mod.json", json.dumps({"id": mod_id, "name": name, "version": "1.0", "contact": contact or {}}))
         z.writestr("filler.txt", extra)  # different contents, so a different checksum
     return hashlib.sha1(path.read_bytes()).hexdigest()
 
@@ -89,7 +89,9 @@ check("mcs.json on disk has it", "modrinth:AAAA" in json.loads((d / "mcs.json").
 
 print("-- jars it does not recognise")
 jar(mods / "coolmod-rebuilt.jar", "coolmod", "Cool Mod")
-jar(mods / "homemade.jar", "homemade", "Homemade")
+jar(mods / "homemade.jar", "homemade", "Homemade", contact={
+    "homepage": "https://example.com/homemade", "sources": "javascript:alert(1)", "issues": "https://x.test/a b",
+    "email": "someone@example.com"})
 sha_forge = jar(mods / "forge-thing.jar", "forgething", "Forge Thing")
 FILES[sha_forge] = {"id": "VER2", "project_id": "AAAA", "version_number": "9", "loaders": ["forge"]}
 sha_copy = jar(mods / "lithium-copy.jar", "lithium", "Lithium", "second copy")
@@ -100,6 +102,10 @@ run()
 u = meta.get("untracked", {})
 check("a rebuilt copy of a known mod gets the calm note", "built or changed it yourself" in u.get("coolmod-rebuilt.jar", {}).get("note", ""))
 check("an unknown jar is listed as not found", "Not found" in u.get("homemade.jar", {}).get("note", ""))
+check("an unknown jar shows the homepage it names for itself",
+      u.get("homemade.jar", {}).get("links") == {"homepage": "https://example.com/homemade"})
+check("...but never a script link, a link with a space in it, or an email",
+      "javascript" not in json.dumps(u) and "x.test" not in json.dumps(u) and "someone@" not in json.dumps(u))
 check("a jar made for another loader is not tracked", "made for forge" in u.get("forge-thing.jar", {}).get("note", ""))
 check("a second copy of a tracked mod is not tracked twice", "Another copy" in u.get("lithium-copy.jar", {}).get("note", ""))
 check("a name remove/update can't handle is not tracked", "Rename it" in u.get("odd name!.jar", {}).get("note", ""))

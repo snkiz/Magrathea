@@ -769,12 +769,15 @@ async function tabMods(body, s) {
 
 /* Jars put in by hand that the last update check could not match to a download site. Calm on purpose: a jar the
    operator built or changed themselves is a normal thing to have; it just can't be checked for updates. */
+const LINK_LABEL = { homepage: "Homepage", sources: "Source", issues: "Issues" };
 function untrackedList(untracked) {
   const rows = Object.entries(untracked || {}).sort((a, b) => a[0].localeCompare(b[0]));
   if (!rows.length) return null;
   return h("div", {}, h("h3", { class: "group" }, "Not tracked for updates"),
     h("div", { class: "list" }, rows.map(([file, u]) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("span", { class: "mono" }, file), h("div", { class: "muted small" }, u.note))))));
+      h("div", { class: "grow" }, h("span", { class: "mono" }, file), h("div", { class: "muted small" }, u.note)),
+      ...Object.entries(u.links || {}).filter(([, url]) => /^https?:\/\//.test(url)).map(([kind, url]) =>
+        h("a", { class: "small", href: url, target: "_blank", rel: "noopener noreferrer", title: `${url} (from inside the jar)` }, `${LINK_LABEL[kind] || kind} ↗`))))));
 }
 
 /* ---------- logs: a placeholder. Reading old logs and crash reports needs server-side work first. ---------- */
