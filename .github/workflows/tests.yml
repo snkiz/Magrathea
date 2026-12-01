@@ -1,0 +1,43 @@
+name: Tests (hosted runner trial)
+
+# The full suite on one of GitHub's own runners: a fresh virtual machine, thrown away after the job,
+# with systemd and sudo. This is a trial (issue #45) to find out what works there. For now it only runs
+# when started by hand: Actions tab > "Tests (hosted runner trial)" > Run workflow.
+# The play/ group is never run here: it needs a real person with a game client.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time; a second one waits instead of running alongside.
+concurrency:
+  group: tests
+  cancel-in-progress: false
+
+jobs:
+  suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Packages from INSTALL.md
+        # Java 21 runs the Minecraft version the tests download (1.21.11).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3 polkitd acl openjdk-21-jre-headless
+          python3 --version; systemctl --version | head -n 1
+
+      - name: Full suite (run.sh all)
+        # "runner" is the runner's normal user; run.sh needs one for the installer and the web tests.
+        shell: bash
+        run: sudo SUDO_USER=runner bash tests/run.sh all 2>&1 | tee suite.log
+
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: suite-log
+          path: suite.log
