@@ -6,7 +6,7 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
-MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
+MCW="sudo ${BIN_DIR}/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
 
 echo "-- auth & request hygiene"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' $B/api/instances); [[ $CODE == 401 ]] && pass "API closed without login" || bad "unauthenticated API call returned $CODE"
@@ -21,11 +21,11 @@ curl -s -i -X POST -H 'X-MCS: 1' -H 'Content-Type: application/json' --data "{\"
 curl -s -I $B/ | grep -qi 'Content-Security-Policy' && pass "CSP header present" || bad "no CSP"
 
 echo "-- personal keys and the audit log"
-test "$(sudo -u minecraft grep -c "$TOKEN" /etc/MCS/keys.json)" = 0 && pass "key is not stored in plain text" || bad "plain key found in keys.json"
-sudo -u minecraft test ! -e /opt/minecraft/.config/MCS/web.token && pass "old shared web.token is gone" || bad "web.token still exists"
-sudo -u minecraft sh -c "echo x >> /etc/MCS/keys.json" 2>/dev/null && bad "minecraft user can write the keys file" || pass "minecraft user cannot write the keys file"
-sudo -u minecraft sh -c "rm -f /etc/MCS/keys.json" 2>/dev/null; test -s /etc/MCS/keys.json && pass "minecraft user cannot delete the keys file" || bad "keys file deleted by minecraft"
-sudo -u minecraft python3 -I /opt/mcs/lib/MCS/mcskey.py revoke "$KEYNAME" </dev/null >/dev/null 2>&1; sudo -u minecraft grep -q "$KEYNAME" /etc/MCS/keys.json && pass "minecraft user cannot revoke a key" || bad "minecraft user revoked a key"
+test "$(sudo -u minecraft grep -c "$TOKEN" ${CONF_DIR}/keys.json)" = 0 && pass "key is not stored in plain text" || bad "plain key found in keys.json"
+sudo -u minecraft test ! -e ${DATA_DIR}/.config/MCS/web.token && pass "old shared web.token is gone" || bad "web.token still exists"
+sudo -u minecraft sh -c "echo x >> ${CONF_DIR}/keys.json" 2>/dev/null && bad "minecraft user can write the keys file" || pass "minecraft user cannot write the keys file"
+sudo -u minecraft sh -c "rm -f ${CONF_DIR}/keys.json" 2>/dev/null; test -s ${CONF_DIR}/keys.json && pass "minecraft user cannot delete the keys file" || bad "keys file deleted by minecraft"
+sudo -u minecraft python3 -I ${PROG_DIR}/lib/MCS/mcskey.py revoke "$KEYNAME" </dev/null >/dev/null 2>&1; sudo -u minecraft grep -q "$KEYNAME" ${CONF_DIR}/keys.json && pass "minecraft user cannot revoke a key" || bad "minecraft user revoked a key"
 req GET /api/auth; want "auth reports who is signed in" 200 "\"who\": \"$KEYNAME\""
 $MCW add "$KEYNAME" >/dev/null 2>&1 && bad "duplicate key name accepted" || pass "duplicate key name refused"
 OTHER="$($MCW add "$KEYNAME-2" --quiet)"
@@ -50,7 +50,7 @@ req GET /api/eula; want "eula status" 200 '"agreed": true'
 
 echo "-- settings"
 req PUT /api/instances/smoke/properties '{"values":{"motd":"hello from test","max-players":"7"}}'; want "save properties" 200
-grep -q '^motd=hello from test' /opt/minecraft/instance/smoke/server.properties && grep -q '^max-players=7' /opt/minecraft/instance/smoke/server.properties && pass "properties written to disk" || bad "properties not on disk"
+grep -q '^motd=hello from test' ${DATA_DIR}/instance/smoke/server.properties && grep -q '^max-players=7' ${DATA_DIR}/instance/smoke/server.properties && pass "properties written to disk" || bad "properties not on disk"
 req PUT /api/instances/smoke/properties '{"values":{"bad key":"x"}}'; want "bad property key rejected" 400
 req PUT /api/instances/smoke/properties '{"values":{"motd":"a\nb"}}'; want "newline in value rejected" 400
 req PUT /api/instances/smoke/service '{"values":{"TIMER":"3","RAM":"-Xmx1G -Xms1G","SIGNOFF":"going down in @TIMER@s"}}'; want "save service.conf" 200
@@ -70,19 +70,19 @@ req PUT /api/instances/smoke/properties '{"values":{"motd":"AUDITMARK-9f3c"}}'
 $MCW audit -n 80 | grep -q "AUDITMARK-9f3c" && bad "a changed setting's value appeared in the audit log" || pass "settings values are not written to the audit log"
 req PUT /api/instances/smoke/service '{"values":{"JAVA_HOME":"/tmp"}}'; want "JAVA_HOME without java rejected" 400
 req PUT /api/instances/smoke/service '{"values":{"EVIL":"x"}}'; want "unknown service key rejected" 400
-grep -q '^TIMER=3' /opt/minecraft/instance/smoke/service.conf && pass "service.conf written" || bad "service.conf not updated"
+grep -q '^TIMER=3' ${DATA_DIR}/instance/smoke/service.conf && pass "service.conf written" || bad "service.conf not updated"
 
 echo "-- uploads"
 printf 'PK\x03\x04fake-jar-body' > "$J.jar"
 CODE=$(curl -s -o "$J.body" -w '%{http_code}' -b "$J" -X PUT -H 'X-MCS: 1' --data-binary @"$J.jar" "$B/api/instances/smoke/upload?dir=mods&name=test-upload.jar"); BODY=$(cat "$J.body"); want "upload a jar" 200
-test -f /opt/minecraft/instance/smoke/mods/test-upload.jar && pass "jar landed in mods/" || bad "jar missing"
+test -f ${DATA_DIR}/instance/smoke/mods/test-upload.jar && pass "jar landed in mods/" || bad "jar missing"
 printf 'not a jar' > "$J.txt"
 CODE=$(curl -s -o "$J.body" -w '%{http_code}' -b "$J" -X PUT -H 'X-MCS: 1' --data-binary @"$J.txt" "$B/api/instances/smoke/upload?dir=mods&name=fake.jar"); BODY=$(cat "$J.body"); want "non-jar content refused" 400 'does not look like a jar'
 CODE=$(curl -s -o "$J.body" -w '%{http_code}' -b "$J" -X PUT -H 'X-MCS: 1' --data-binary @"$J.txt" "$B/api/instances/smoke/upload?dir=mods&name=..%2F..%2Fevil.jar"); BODY=$(cat "$J.body"); want "traversal in upload name refused" 400
 CODE=$(curl -s -o "$J.body" -w '%{http_code}' -b "$J" -X PUT -H 'X-MCS: 1' --data-binary @"$J.txt" "$B/api/instances/smoke/upload?dir=mods&name=run.sh"); BODY=$(cat "$J.body"); want "wrong extension refused" 400
 req GET /api/instances/smoke/files; want "file listing shows upload" 200 'test-upload.jar'
 req DELETE "/api/instances/smoke/files?dir=mods&name=test-upload.jar"; want "delete upload" 200
-test ! -f /opt/minecraft/instance/smoke/mods/test-upload.jar && pass "upload removed from disk" || bad "file still there"
+test ! -f ${DATA_DIR}/instance/smoke/mods/test-upload.jar && pass "upload removed from disk" || bad "file still there"
 
 echo "-- a bad Content-Length is answered before any body is read"
 # rawlen METHOD PATH LENGTH: sends only the headers, claiming LENGTH, and sets CODE and BODY. curl will not lie.
@@ -114,8 +114,8 @@ rawlen PUT "$UP" -1; want "upload: a negative length is refused" 400
 rawlen PUT "$UP" abc; want "upload: a length that is not a number is refused" 400
 rawlen PUT "$UP" 0; want "upload: an empty file is refused" 400 '1 byte'
 rawlen PUT "$UP" 2000000000; want "upload: over 1 GiB is refused" 413
-test ! -e /opt/minecraft/instance/smoke/mods/length-test.jar && pass "none of those left a file" || bad "a file was written"
-rm -f /opt/minecraft/instance/smoke/mods/length-test.jar   # or an empty jar would stop the server starting below
+test ! -e ${DATA_DIR}/instance/smoke/mods/length-test.jar && pass "none of those left a file" || bad "a file was written"
+rm -f ${DATA_DIR}/instance/smoke/mods/length-test.jar   # or an empty jar would stop the server starting below
 
 echo "-- a sender that goes quiet is dropped (waits about a minute)"
 # claim a body, then send nothing: the login should be closed, the upload answered, both after 60 seconds
@@ -138,7 +138,7 @@ ok = a == b"" and b" 408 " in b and 50 < time.monotonic() - start < 85
 sys.exit(0 if ok else f"login: {a[:40]!r} upload: {b[:40]!r} after {time.monotonic() - start:.0f}s")
 EOF
 then pass "stalled login and upload are dropped"; else bad "a stalled request was not dropped"; fi
-[[ -z "$(find /opt/minecraft/instance/smoke/mods -name '.mcs-*.part' -o -name stall-test.jar)" ]] && pass "the stalled upload left nothing" || bad "a partial upload was left"
+[[ -z "$(find ${DATA_DIR}/instance/smoke/mods -name '.mcs-*.part' -o -name stall-test.jar)" ]] && pass "the stalled upload left nothing" || bad "a partial upload was left"
 
 echo "-- start through polkit, console, stop"
 req POST /api/instances/smoke/command '{"command":"list"}'; want "console refused while stopped" 409
@@ -189,7 +189,7 @@ grep -q '"state": "done"' <<<"$BODY" && pass "mod installed via job" || bad "ins
 req POST /api/instances/smoke/mods '{"specs":["x; rm -rf /"]}'; want "shell metacharacters in mod spec refused" 400
 
 echo "-- remote control settings are the owner's (MCSrcon)"
-RP=/opt/minecraft/instance/smoke/server.properties
+RP=${DATA_DIR}/instance/smoke/server.properties
 su minecraft -s /bin/bash -c "sed -i '/^rcon.password=/d' $RP; echo 'rcon.password=s3cretvalue' >> $RP"
 req GET /api/instances/smoke; want "instance details load" 200
 grep -q 's3cretvalue' <<<"$BODY" && bad "RCON password reaches the web page" || pass "RCON password is hidden"
@@ -204,29 +204,29 @@ req PUT /api/settings '{"curseforge_key":"abcdefghij1234"}'; want "the web page 
 req POST /api/instances '{"name":"../x","agree":true}'; want "bad new-server name refused" 400
 req POST /api/instances '{"name":"smoke","agree":true}'; want "duplicate name refused" 409
 req POST /api/instances '{"name":"webmade","agree":true,"op_name":"Notch","port":25590}'; want "create server" 200
-grep -q '^eula=true' /opt/minecraft/instance/webmade/eula.txt && pass "new server has eula=true" || bad "eula not set"
-grep -q "^level-seed=$" /opt/minecraft/instance/webmade/server.properties && pass "no seed given: left blank (random world)" || bad "level-seed not blank by default"
-W=/opt/minecraft/instance/webmade/server.properties
+grep -q '^eula=true' ${DATA_DIR}/instance/webmade/eula.txt && pass "new server has eula=true" || bad "eula not set"
+grep -q "^level-seed=$" ${DATA_DIR}/instance/webmade/server.properties && pass "no seed given: left blank (random world)" || bad "level-seed not blank by default"
+W=${DATA_DIR}/instance/webmade/server.properties
 req POST /api/instances/webmade/jar '{"type":"fabric","mc":"1.21.11"}'; want "jar download job starts" 200
 JOB=$(grep -o '"id": "[0-9a-f]*"' <<<"$BODY" | head -1 | cut -d'"' -f4)
 for i in $(seq 1 120); do sleep 2; req GET /api/jobs/$JOB; grep -q '"state": "running"' <<<"$BODY" || break; done
 grep -q '"state": "done"' <<<"$BODY" && pass "jar download job finished" || bad "jar job" "$BODY"
 [[ $(grep -vc '^#' $W) -gt 50 ]] && grep -qx white-list=true $W && grep -qx server-port=25590 $W \
   && pass "the web download completed server.properties and kept MCS's choices" || bad "server.properties not completed: $(grep -vc '^#' $W) settings"
-test ! -e /opt/minecraft/instance/webmade/webmade && pass "and made no world" || bad "a world was made"
-rm -rf /opt/minecraft/instance/webmade
+test ! -e ${DATA_DIR}/instance/webmade/webmade && pass "and made no world" || bad "a world was made"
+rm -rf ${DATA_DIR}/instance/webmade
 req POST /api/instances '{"name":"webseed","agree":true,"op_name":"Notch","port":25591,"seed":"diamond sword 42"}'; want "create server with a seed" 200
-grep -q "^level-seed=diamond sword 42$" /opt/minecraft/instance/webseed/server.properties && pass "the seed is written to server.properties" || bad "seed missing: $(grep level-seed /opt/minecraft/instance/webseed/server.properties)"
-rm -rf /opt/minecraft/instance/webseed
+grep -q "^level-seed=diamond sword 42$" ${DATA_DIR}/instance/webseed/server.properties && pass "the seed is written to server.properties" || bad "seed missing: $(grep level-seed ${DATA_DIR}/instance/webseed/server.properties)"
+rm -rf ${DATA_DIR}/instance/webseed
 req POST /api/instances '{"name":"webseed2","agree":true,"op_name":"Notch","port":25592,"seed":"line\nbreak"}'; want "a seed with a line break is refused" 400
 req POST /api/instances "{\"name\":\"webseed3\",\"agree\":true,\"op_name\":\"Notch\",\"port\":25593,\"seed\":\"$(printf 'x%.0s' $(seq 1 200))\"}"; want "an over-long seed is refused" 400
-test ! -d /opt/minecraft/instance/webseed2 && test ! -d /opt/minecraft/instance/webseed3 && pass "nothing was created for the refused seeds" || bad "refused seed still created a folder"
-sudo -n rm -rf /opt/minecraft/instance/webmade 2>/dev/null || rm -rf /opt/minecraft/instance/webmade
+test ! -d ${DATA_DIR}/instance/webseed2 && test ! -d ${DATA_DIR}/instance/webseed3 && pass "nothing was created for the refused seeds" || bad "refused seed still created a folder"
+sudo -n rm -rf ${DATA_DIR}/instance/webmade 2>/dev/null || rm -rf ${DATA_DIR}/instance/webmade
 
 echo "-- font and footer"
 H=$(curl -sI $B/fonts/ShantellSans.woff2); grep -qi "content-type: font/woff2" <<<"$H" && grep -qi "max-age=604800" <<<"$H" && pass "the font is served from this machine, cacheable" || bad "font not served right" "$H"
 H=$(curl -sI $B/fonts/SeriousShanns.woff2); grep -qi "content-type: font/woff2" <<<"$H" && pass "the console font is served from this machine" || bad "console font not served right" "$H"
-grep -q "not affiliated" /opt/mcs/lib/MCS/web/app.js && pass "the not-affiliated footer is in the page" || bad "footer missing"
+grep -q "not affiliated" ${PROG_DIR}/lib/MCS/web/app.js && pass "the not-affiliated footer is in the page" || bad "footer missing"
 # the project links, read from the page as a browser gets it (app.js is public: the login page needs it)
 JS=$(curl -s $B/app.js); R=https://github.com/snkiz/Magrathea
 for url in "$R\"" "$R/issues\"" "$R/security\"" "https://ko-fi.com/snkiz\""; do

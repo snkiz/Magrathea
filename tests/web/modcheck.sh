@@ -5,9 +5,9 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 J="$(mktemp)"
-LIBDIR=/opt/mcs/lib/MCS
+LIBDIR=${PROG_DIR}/lib/MCS
 T=$(mktemp -d)
-cleanup () { /usr/local/bin/MCSkey revoke "mc$$" >/dev/null 2>&1; rm -rf "$T" "$J" "$J".*; }
+cleanup () { ${BIN_DIR}/MCSkey revoke "mc$$" >/dev/null 2>&1; rm -rf "$T" "$J" "$J".*; }
 trap cleanup EXIT
 
 echo "-- version ranges and each kind of problem"
@@ -83,14 +83,14 @@ EOF
 python3 -I $T/t.py $LIBDIR $T/srv 2>&1 | sed -n '1,60p' | tally
 
 echo "-- the real mods in the smoke server"
-if [[ -d /opt/minecraft/instance/smoke/mods ]] && ls /opt/minecraft/instance/smoke/mods | grep -qi travel; then
-  JH=$(grep '^JAVA_HOME=' /opt/minecraft/instance/smoke/service.conf | cut -d= -f2-)
+if [[ -d ${DATA_DIR}/instance/smoke/mods ]] && ls ${DATA_DIR}/instance/smoke/mods | grep -qi travel; then
+  JH=$(grep '^JAVA_HOME=' ${DATA_DIR}/instance/smoke/service.conf | cut -d= -f2-)
   cat > $T/real.py <<'EOF'
-import sys
+import os, sys
 sys.path.insert(0, sys.argv[1])
 import mcsmodcheck as c
 from pathlib import Path
-p = c.check(Path("/opt/minecraft/instance/smoke"), "1.21.11", sys.argv[2], "fabric")
+p = c.check(Path(os.environ["DATA_DIR"]) / "instance" / "smoke", "1.21.11", sys.argv[2], "fabric")
 for x in p: print("   found:", x["file"], "|", x["text"])
 ok = [x["file"] for x in p if x["level"] == "bad"] == ["TrustedTravelFabric-1.1+1.21.11.jar"]
 print(("PASS  " if ok else "FAIL  ") + "only Trusted Travel is flagged (it needs Fabric API); C2ME, Lithium and FerriteCore are fine")
@@ -101,11 +101,11 @@ else
 fi
 
 echo "-- web API"
-KEY="$(/usr/local/bin/MCSkey add "mc$$" --quiet)"
+KEY="$(${BIN_DIR}/MCSkey add "mc$$" --quiet)"
 curl -s -o /dev/null -b "$J" -c "$J" -H 'X-MCS: 1' -H 'Content-Type: application/json' --data "{\"key\":\"$KEY\"}" $B/api/login
 CODE=$(curl -s -o "$J.b" -w '%{http_code}' -b "$J" -H 'X-MCS: 1' $B/api/instances/smoke/modcheck); [[ $CODE == 200 ]] && pass "modcheck endpoint answers" || bad "modcheck $CODE" "$(cat $J.b)"
 CODE=$(curl -s -o "$J.b" -w '%{http_code}' -b "$J" -H 'X-MCS: 1' $B/api/instances/nope/modcheck); [[ $CODE == 404 ]] && pass "unknown server is a 404" || bad "unknown server gave $CODE"
-if ls /opt/minecraft/instance/smoke/mods | grep -qi travel; then
+if ls ${DATA_DIR}/instance/smoke/mods | grep -qi travel; then
   curl -s -b "$J" -H 'X-MCS: 1' $B/api/notices | grep -q '"id": "mods:smoke:missing-dep' && pass "the problem reaches the Notices list" || bad "no mod notice" "$(curl -s -b $J -H 'X-MCS: 1' $B/api/notices | head -c 400)"
 fi
 

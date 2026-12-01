@@ -5,10 +5,10 @@
 # server can start, one real safe backup that stops and restarts it (about 2 minutes).
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-J="$(mktemp)"; trap 'rm -f "$J" "$J".*; /usr/local/bin/MCSkey revoke "bk$$" >/dev/null 2>&1; as_mc "rm -rf $I/bk1 $I/bk2 $I/bk3 $BK/bk1-* $BK/bk2-* $BK/bk3-*"; rm -f /opt/minecraft/.config/MCS/backup/bk[123].json' EXIT
-LIBDIR=/opt/mcs/lib/MCS
-I=/opt/minecraft/instance; BK=/opt/minecraft/backups/instance
-mcb () { as_mc "/opt/mcs/bin/MCSbackup $*"; }
+J="$(mktemp)"; trap 'rm -f "$J" "$J".*; ${BIN_DIR}/MCSkey revoke "bk$$" >/dev/null 2>&1; as_mc "rm -rf $I/bk1 $I/bk2 $I/bk3 $BK/bk1-* $BK/bk2-* $BK/bk3-*"; rm -f ${DATA_DIR}/.config/MCS/backup/bk[123].json' EXIT
+LIBDIR=${PROG_DIR}/lib/MCS
+I=${DATA_DIR}/instance; BK=${DATA_DIR}/backups/instance
+mcb () { as_mc "${PROG_DIR}/bin/MCSbackup $*"; }
 waitjob () { local id; id=$(grep -o '"id": "[0-9a-f]*"' <<<"$BODY" | grep -o '[0-9a-f]\{12\}'); for _ in $(seq 1 150); do sleep 2; req GET /api/jobs/$id; grep -q '"state": "running"' <<<"$BODY" || break; done; }
 
 as_mc "rm -rf $I/bk1 $BK/bk1-*"
@@ -91,13 +91,13 @@ test "$(ls $BK | grep -cE '^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$')" = 3 && pass "only
 test -f $BK/bk1-20210101-000001-live.tar.gz && pass "quick (live) copy left alone" || bad "live copy pruned"
 
 echo "-- a server seen for the first time is not reported as missed"
-as_mc "rm -f /opt/minecraft/.config/MCS/backup/bk1.json"
-mcb schedule bk1 --on --time 00:00 >/dev/null; as_mc "rm -f /opt/minecraft/.config/MCS/backup/bk1.json"
+as_mc "rm -f ${DATA_DIR}/.config/MCS/backup/bk1.json"
+mcb schedule bk1 --on --time 00:00 >/dev/null; as_mc "rm -f ${DATA_DIR}/.config/MCS/backup/bk1.json"
 systemctl start MCSbackup.service; sleep 1
 mcb schedule bk1 | grep -q '"last_status"' && bad "first sight reported a status" || pass "first sight records the slot quietly, no false 'missed'"
 echo "-- the timer path: due now, run through systemd"
 NOW=$(date +%H:%M); EARLIER=$(date -d '-2 minutes' +%H:%M)
-as_mc "rm -f /opt/minecraft/.config/MCS/backup/bk1.json"
+as_mc "rm -f ${DATA_DIR}/.config/MCS/backup/bk1.json"
 mcb schedule bk1 --on --time "$EARLIER" --days 0,1,2,3,4,5,6 --keep 20 >/dev/null
 su minecraft -s /bin/bash -c "python3 -I -c 'import sys; sys.path.insert(0, \"$LIBDIR\"); import mcsbackup as mb; mb.set_state(\"bk1\", last_sched=\"2000-01-01T00:00:00\")'"  # as if this server had been seen long ago
 BEFORE=$(ls $BK | grep -c '^bk1-')
@@ -219,7 +219,7 @@ t("deleting a file counts as a change", mb.newest_change(d) > mark)
 EOF
 chmod 644 /tmp/bkx.py
 as_mc "python3 -I /tmp/bkx.py $LIBDIR $F" 2>&1 | tally; rm -f /tmp/bkx.py
-as_mc "rm -rf $I/bk2 /opt/minecraft/.config/MCS/backup/bk2.json"
+as_mc "rm -rf $I/bk2 ${DATA_DIR}/.config/MCS/backup/bk2.json"
 as_mc "rm -f $BK/bk2-*"
 
 echo "-- players, links, backup tests and notices"
@@ -385,10 +385,10 @@ mb.shutil.rmtree(d, ignore_errors=True); mb.shutil.rmtree(mb.STAGING / "somethin
 EOF
 chmod 644 /tmp/bkx3.py
 as_mc "python3 -I /tmp/bkx3.py $LIBDIR" 2>&1 | grep -E '^(PASS|FAIL)|Traceback|Error' | tally; rm -f /tmp/bkx3.py
-as_mc "rm -f $BK/bk4-* /opt/minecraft/.config/MCS/backup/bk4.json"
+as_mc "rm -f $BK/bk4-* ${DATA_DIR}/.config/MCS/backup/bk4.json"
 
 echo "-- web page API"
-KEY="$(/usr/local/bin/MCSkey add "bk$$" --quiet)"
+KEY="$(${BIN_DIR}/MCSkey add "bk$$" --quiet)"
 req POST /api/login "{\"key\":\"$KEY\"}"; want "login" 200
 req GET /api/instances/bk1/backup-schedule; want "schedule readable" 200 '"config"'
 req PUT /api/instances/bk1/backup-schedule '{"time":"05:30","keep":30,"warn_minutes":1,"days":[0,2,4]}'; want "schedule saved" 200 '"05:30"'

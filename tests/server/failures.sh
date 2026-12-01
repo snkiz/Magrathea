@@ -17,13 +17,13 @@ journalctl -u "$S" -n 12 --no-pager -o cat | grep -E "SIGKILL|killed|Main proces
 timeout 200 systemctl stop "$S"
 
 hr "misconfigured: SERVER=NULL must fail fast with a clear message and not loop forever"
-cp /opt/minecraft/instance/$INST/service.conf /tmp/service.conf.bak
-sed -i 's/^SERVER=.*/SERVER=NULL/' /opt/minecraft/instance/$INST/service.conf
+cp ${DATA_DIR}/instance/$INST/service.conf /tmp/service.conf.bak
+sed -i 's/^SERVER=.*/SERVER=NULL/' ${DATA_DIR}/instance/$INST/service.conf
 systemctl reset-failed "$S" 2>/dev/null
 timeout 60 systemctl start "$S" 2>&1 | head -n 2; echo "start rc=${PIPESTATUS[0]}"
 sleep 25
 systemctl is-active "$S"; systemctl show "$S" -p NRestarts -p Result --value | tr '\n' ' '; echo
 journalctl -u "$S" -n 20 --no-pager -o cat | grep -E "MCS:|start request repeated|Failed|Scheduled" | tail -n 5
 systemctl stop "$S" 2>/dev/null; systemctl reset-failed "$S" 2>/dev/null
-cp /tmp/service.conf.bak /opt/minecraft/instance/$INST/service.conf; chown minecraft:minecraft /opt/minecraft/instance/$INST/service.conf
+cp /tmp/service.conf.bak ${DATA_DIR}/instance/$INST/service.conf; chown minecraft:minecraft ${DATA_DIR}/instance/$INST/service.conf
 systemctl is-active "$S" "$S.socket"
