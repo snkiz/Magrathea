@@ -270,6 +270,7 @@ function renderNotices() {
       rule && rule.label ? h("button", { class: "btn small", title: rule.title, onclick: () => { dismiss(n.id); refreshNotices(); } }, rule.label) : null,
       n.job ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; n.job.unfold(); } }, "Show the log") : null,
       n.job && n.job.state !== "running" ? h("button", { class: "btn small", onclick: () => n.job.close() }, "Close") : null,
+      n.link ? h("a", { class: "btn small", href: n.link, target: "_blank", rel: "noopener noreferrer" }, "Release notes") : null,
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
       n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
@@ -942,9 +943,18 @@ async function openCreate() {
 async function openSettings() {
   try { state.settings = await api("GET", "/api/settings"); } catch (e) { if (e.message === "login required") return; /* else show what is known */ }
   const season = h("input", { type: "checkbox", checked: !seasonOff, onchange: () => setSeasonOff(!season.checked) });
+  /* #52: saved on the server for everyone, not in this browser. Turning it off stops the request to GitHub altogether. */
+  const releases = h("input", { type: "checkbox", checked: state.settings.release_check !== false, onchange: async () => {
+    releases.disabled = true;
+    try { state.settings = await api("PUT", "/api/settings", { release_check: releases.checked }); refreshNotices(); }
+    catch (e) { releases.checked = !releases.checked; toast(e.message, true); }
+    releases.disabled = false;
+  } });
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
     h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
+    h("div", { class: "field" }, h("label", { class: "chip" }, releases, " Tell me when a new Magrathea is out"),
+      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. Once a day the server asks GitHub (api.github.com) for the list of releases. Nothing is downloaded or installed. This setting is for everyone who uses this page.`)),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),

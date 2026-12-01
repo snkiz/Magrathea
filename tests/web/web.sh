@@ -200,7 +200,12 @@ req PUT /api/instances/smoke/properties '{"values":{"motd":"a enable-rcon=true
 su minecraft -s /bin/bash -c "sed -i 's/^rcon.password=.*/rcon.password=/' $RP"
 
 echo "-- settings & create"
-req PUT /api/settings '{"curseforge_key":"abcdefghij1234"}'; want "the web page cannot store a CurseForge key" 405
+# Web settings (#52) only take names they know, so a key is refused and never written down.
+req PUT /api/settings '{"curseforge_key":"abcdefghij1234"}'; want "the web page cannot store a CurseForge key" 400 'curseforge_key'
+grep -qs abcdefghij1234 /opt/minecraft/.config/MCS/web.json && bad "a refused key reached web.json" || pass "a refused key is not saved"
+req PUT /api/settings '{"release_check":false}'; want "the release check can be turned off" 200 '"release_check": false'
+req PUT /api/settings '{"release_check":"no"}'; want "a yes/no setting refuses text" 400
+req PUT /api/settings '{"release_check":true}'; want "and turned back on" 200 '"release_check": true'
 req POST /api/instances '{"name":"../x","agree":true}'; want "bad new-server name refused" 400
 req POST /api/instances '{"name":"smoke","agree":true}'; want "duplicate name refused" 409
 req POST /api/instances '{"name":"webmade","agree":true,"op_name":"Notch","port":25590}'; want "create server" 200
