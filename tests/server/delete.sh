@@ -53,7 +53,7 @@ keep="$(find "$DATA_DIR/backups/deleted" -maxdepth 1 -name "$S-*" -type d | head
 chk "a folder in backups/deleted" test -n "$keep"
 chk "it holds one final backup" test "$(find "$keep" -name "$S-*.tar.gz" | wc -l)" -eq 1
 chk "owned by minecraft" test "$(stat -c %U "$keep")" = minecraft
-chk "the final backup reads back whole" tar -tzf "$(find "$keep" -name "$S-*.tar.gz" | head -n 1)" >/dev/null
+chk "the final backup reads back whole" bash -c 'tar -tzf "$1" >/dev/null' _ "$(find "$keep" -name "$S-*.tar.gz" | head -n 1)"
 chk "smoke is untouched" test -d "$DATA_DIR/instance/smoke"
 
 ### Step two
