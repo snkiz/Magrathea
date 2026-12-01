@@ -51,6 +51,29 @@ fi
 check_dir "--prefix" "$prefix"; check_dir "--home" "$mchome"
 check_dir "--conf" "$confdir"; check_dir "--bin" "$bindir"
 prefix="${prefix%/}"; mchome="${mchome%/}"; confdir="${confdir%/}"; bindir="${bindir%/}"
+# The services' sandboxes hide some folders on purpose. ProtectHome= in every unit hides /home, /root and
+# /run/user; the servers (MCS@ and MCSinit@) also hide /srv, /var and /media with InaccessiblePaths=,
+# so a mod cannot look at other services' data there.
+in_hidden () {  # in_hidden <folder> <hidden...>: prints the hidden folder <folder> is inside, if any
+  local d="$1" h; shift
+  for h in "$@"; do [[ "$d" == "$h" || "$d" == "$h"/* ]] && { echo "$h"; return 0; }; done
+  return 1
+}
+if h="$(in_hidden "$prefix" /home /root /run/user /srv /var /media /lost+found)"; then
+  echo "$prefix is inside $h, which the servers' sandbox hides, so a server could not start." >&2
+  echo "Choose a program folder outside /home, /root, /srv, /var and /media (for example /usr/lib/magrathea)." >&2
+  exit 1
+fi
+for d in "$mchome" "$confdir"; do
+  if h="$(in_hidden "$d" /home /root /run/user /lost+found)"; then
+    echo "$d is inside $h, which every Magrathea service's sandbox hides, so it could not be used." >&2
+    echo "Choose a folder outside /home and /root." >&2; exit 1
+  fi
+done
+# /srv and /var/lib are the standard places for a service's data, so those are allowed for the data folder.
+# The servers' sandbox then swaps that hidden folder for an empty one and puts back only the one server's
+# own folder (see render below), so the rest of /srv or /var stays out of the game's sight.
+datahide="$(in_hidden "$mchome" /srv /var /media || true)"
 # The user name is also written into the systemd units and the polkit rule, which do not read
 # paths.conf yet, so it cannot be changed.
 [[ "$mcuser" == minecraft ]] || { echo "MCUSER in paths.conf must be minecraft for now." >&2; exit 1; }
@@ -110,6 +133,13 @@ render () {  # render <file> <destination>: the units are written for /opt/mcs, 
   # another default (say /opt/mcs-data) is not changed a second time.
   sed -e "s|/opt/mcs|@PREFIX@|g" -e "s|/opt/minecraft|@HOME@|g" -e "s|/etc/MCS|@CONF@|g" \
       -e "s|@PREFIX@|$prefix|g" -e "s|@HOME@|$mchome|g" -e "s|@CONF@|$confdir|g" "$1" > "$t"
+  # Data folder inside a folder the servers' sandbox hides (say /srv/minecraft): instead of hiding all
+  # of /srv, the server gets an empty, read-only /srv with only its own folder put back into it.
+  # Set here by root, in a root-owned unit; the minecraft user cannot change it.
+  if [[ -n "$datahide" ]] && grep -q '^InaccessiblePaths=' "$t" && grep -q '^ReadWritePaths=.*/instance/%i$' "$t"; then
+    sed -i -E -e "/^InaccessiblePaths=/ s# -?$datahide( |\$)#\1#" \
+      -e "/^InaccessiblePaths=/ a TemporaryFileSystem=$datahide:ro\nBindPaths=$mchome/instance/%i" "$t"
+  fi
   install -m 644 -o root -g root "$t" "$2"; rm -f "$t"
 }
 for u in MCS@.service MCS@.socket MCSinit@.service MCScred.socket MCScred.service MCSweb.service MCSbackup.service MCSbackup.timer MCSoffbox.service MCSoffbox.timer; do

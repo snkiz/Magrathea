@@ -156,9 +156,12 @@ Give MCSuser the folders you want. Leave out any you are happy with:
 | `--conf` | `/etc/MCS` | login keys and other root-only settings |
 | `--bin` | `/usr/local/bin` | the `MCS...` commands |
 
-Folders must be full paths made of letters, numbers, `.`, `_`, `-` and `/`. MCSuser writes your choice into the
-installed `paths.conf` and into the systemd units. Editing that file by hand afterwards does not move anything.
-The user stays `minecraft`: the systemd units and the polkit rule name it.
+Folders must be full paths made of letters, numbers, `.`, `_`, `-` and `/`. Nothing may go inside `/home` or `/root`
+(every Magrathea service's sandbox hides them), and the program folder not inside `/srv`, `/var` or `/media` either. The
+data folder may go in `/srv` or `/var/lib`, the usual places for a service's data: the servers' sandbox then shows the
+game an empty `/srv` (or `/var`) with only that server's own folder in it. MCSuser writes your choice into the installed
+`paths.conf` and into the systemd units. Editing that file by hand afterwards does not move anything. The user stays
+`minecraft`: the systemd units and the polkit rule name it.
 
 Run MCSuser with the same options every time you update. Moving an existing install to new folders is not supported
 yet, and the steps under "There is no uninstaller yet" assume the defaults.
