@@ -10,7 +10,9 @@ command line tool, and importable by the web front end.
   search    search Modrinth / CurseForge
   add       install mods (or Paper plugins) plus their required dependencies
   list      show what MCSfetch installed in an instance
-  update    check for newer versions of installed mods (--apply to install)
+  update    check for newer versions of installed mods (--apply to install);
+            jars put in by hand are adopted first
+  adopt     start tracking jars that were put in by hand, if a site recognises them
   remove    remove a mod (--prune also removes orphaned dependencies)
 
 Safety: HTTPS only, downloads are limited to a short list of known hosts
@@ -40,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcspaths  # noqa: E402  the install folders and version, from paths.conf and VERSION
+import mcsmodcheck  # noqa: E402  reads what a jar says about itself (only its metadata, never its code)
 
 VERSION = mcspaths.VERSION
 # Sent with every request so the services can tell who is calling and where to complain.
@@ -94,6 +97,10 @@ class McsError(Exception):
 
 class Manual(McsError):
     """A file the author does not allow third-party tools to download."""
+
+
+class NotFound(McsError):
+    """The service answered, and said it has no such thing (HTTP 404)."""
 
 
 def say(msg: str = "") -> None:
@@ -178,6 +185,8 @@ def _fetch(platform: str, url: str, headers: dict) -> bytes:
                 told = e.headers.get("Retry-After") or e.headers.get("X-Ratelimit-Reset")
                 time.sleep(_seconds(told, 2 * (attempt + 1)))
                 continue
+            if e.code == 404:
+                raise NotFound(f"HTTP 404 from {url.split('?')[0]}") from None
             raise McsError(f"HTTP {e.code} from {url.split('?')[0]}") from None
         except (urllib.error.URLError, TimeoutError) as e:
             last = e
@@ -856,6 +865,9 @@ def cmd_add(a) -> int:
 
 def cmd_update(a) -> int:
     d = inst_dir(a.instance)
+    # Jars put in by hand join the check when their source can be found. This uses the record as saved, so a
+    # --mc or --loader given for this one run is never written into mcs.json.
+    adopt(d, load_meta(d))
     meta = need_ctx(d, a)
     mods = meta.get("mods", {})
     if not mods:
@@ -889,9 +901,12 @@ def cmd_list(a) -> int:
         return 0
     say(f"{a.instance}: {meta.get('type', '?')} {meta.get('mc', '?')}  loader={meta.get('loader', '-')}")
     for k, m in sorted(mods.items(), key=lambda kv: kv[1]["title"].lower()):
-        say(f"  {m['title']:<32} {m['version']:<24} {'' if m.get('explicit') else '(dependency) '}[{k}]")
+        tag = "(dependency) " if not m.get("explicit") else "(put in by hand) " if m.get("uploaded") else ""
+        say(f"  {m['title']:<32} {m['version']:<24} {tag}[{k}]")
     if not mods:
         say("  no mods tracked by MCSfetch")
+    for name, u in sorted(meta.get("untracked", {}).items()):
+        say(f"  not tracked: {name}: {u.get('note', '')}")
     return 0
 
 
@@ -928,6 +943,135 @@ def cmd_remove(a) -> int:
         m["required_by"] = [r for r in m.get("required_by", []) if r not in removed]
     if not a.dry_run:
         save_meta(d, meta)
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Jars put in by hand (uploaded on the web page, or copied in): find out where each one came from,
+# so that "update" covers it like a mod Magrathea installed itself.
+# --------------------------------------------------------------------------
+def file_hashes(path: Path) -> dict[str, str]:
+    """The checksums of a file that the download sites use to look files up, read in one pass."""
+    hs = {"sha1": hashlib.sha1(), "sha512": hashlib.sha512(), "sha256": hashlib.sha256()}
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            for h in hs.values():
+                h.update(chunk)
+    return {k: h.hexdigest() for k, h in hs.items()}
+
+
+def _same_name(a: str, b: str) -> bool:
+    """Do two mod names match, ignoring case, spaces and punctuation? ('Fabric API' and 'fabric-api')"""
+    def squash(x: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(x).lower())
+    return bool(squash(a)) and squash(a) == squash(b)
+
+
+def identify_modrinth(jar: Path, hashes: dict, meta: dict) -> dict:
+    """Ask Modrinth which published file this is. -> {"found": record} or {"note": why not} or {}."""
+    try:
+        v = api_get("modrinth", f"/version_file/{hashes['sha1']}", {"algorithm": "sha1"})
+    except NotFound:
+        v = None
+    if isinstance(v, dict) and v.get("project_id") and v.get("id"):
+        proj = api_get("modrinth", f"/project/{urllib.parse.quote(str(v['project_id']))}")
+        loaders = v.get("loaders") or []
+        if loaders and not set(loaders) & set(MR_LOADERS.get(meta.get("loader", ""), [])):
+            return {"note": f"{proj['title']} {v['version_number']} is made for {', '.join(loaders)}, "
+                            f"not for this server, so it is not tracked."}
+        return {"found": {"source": "modrinth", "project": proj["id"], "slug": proj["slug"], "title": proj["title"],
+                          "version_id": v["id"], "version": v["version_number"]}}
+    # No published file has these contents. If the jar names a mod that Modrinth has, it was probably
+    # rebuilt or changed, which the operator may well have done on purpose: say so plainly, without alarm.
+    own = mcsmodcheck.read_jar(jar) or {}
+    if own.get("id"):
+        try:
+            proj = api_get("modrinth", f"/project/{urllib.parse.quote(own['id'])}")
+        except NotFound:
+            proj = None
+        if isinstance(proj, dict) and (_same_name(proj.get("title", ""), own.get("name", ""))
+                                       or _same_name(proj.get("slug", ""), own["id"])):
+            return {"note": f"Does not match any file published for {proj['title']} on Modrinth. If you built or "
+                            f"changed it yourself, that is expected; it just can't be checked for updates."}
+    return {}
+
+
+# Where to look a jar up, in order; the first that recognises it wins. Modrinth stays last, as the fallback:
+# it is the most open of the sites. CurseForge (its lookup needs the key broker) and Hangar (Paper plugins)
+# go in front of it when they are added (issue #80). Each takes (jar, its checksums, mcs.json) and answers like
+# identify_modrinth.
+IDENTIFY = [("Modrinth", identify_modrinth)]
+
+
+def adopt(d: Path, meta: dict) -> int:
+    """Record the jars in mods/ (plugins/ on Paper) that mcs.json does not know yet. Returns how many were adopted.
+
+    A jar a site recognises is recorded like an installed mod ("uploaded": true marks where it came from).
+    The rest are listed under "untracked" with the reason, so the web page can show them. Only mcs.json is
+    written; no jar is moved, renamed or deleted.
+    """
+    if not meta.get("loader"):
+        return 0
+    dest = target_dir(d, meta)
+    mods = meta.setdefault("mods", {})
+    known = {m["file"] for m in mods.values()}
+    jars = sorted(p for p in dest.glob("*.jar") if p.is_file() and not p.name.startswith(".")) if dest.is_dir() else []
+    untracked: dict[str, dict] = {}
+    adopted = 0
+    for jar in jars:
+        if jar.name in known:
+            continue
+        hashes = file_hashes(jar)
+        try:
+            safe_name(jar.name)  # remove and update only ever touch names that pass this
+        except McsError:
+            untracked[jar.name] = {"sha256": hashes["sha256"],
+                                   "note": "Its file name has characters Magrathea does not handle. Rename it to track it."}
+            continue
+        answer, note = {}, ""
+        for site, ask in IDENTIFY:
+            try:
+                answer = ask(jar, hashes, meta)
+            except (McsError, KeyError, TypeError) as e:  # one site down or odd must not stop the rest, or the update check
+                warn(f"{jar.name}: could not ask {site} ({e})")
+                answer = {}
+            note = note or answer.get("note", "")
+            if answer.get("found"):
+                break
+        rec = answer.get("found")
+        key = f"{rec['source']}:{rec['project']}" if rec else ""
+        if rec and key in mods:
+            note = f"Another copy of {rec['title']} is already tracked ({mods[key]['file']})."
+            rec = None
+        if not rec:
+            untracked[jar.name] = {"sha256": hashes["sha256"], "note": note or "Not found on any site Magrathea checks."}
+            links = (mcsmodcheck.read_jar(jar) or {}).get("links")
+            if links:  # where the jar itself says it comes from: often the quickest way to find out what it is
+                untracked[jar.name]["links"] = links
+            continue
+        mods[key] = {**rec, "file": jar.name, "sha256": hashes["sha256"], "explicit": True, "required_by": [],
+                     "uploaded": True}
+        known.add(jar.name)
+        adopted += 1
+        say(f"tracking: {rec['title']} {rec['version']}  ({jar.name}, put in by hand)")
+    for name, u in untracked.items():
+        say(f"not tracked: {name}: {u['note']}")
+    if adopted or untracked != meta.get("untracked", {}):
+        if untracked:
+            meta["untracked"] = untracked
+        else:
+            meta.pop("untracked", None)
+        save_meta(d, meta)
+    return adopted
+
+
+def cmd_adopt(a) -> int:
+    d = inst_dir(a.instance)
+    meta = load_meta(d)
+    if not meta.get("loader"):
+        raise McsError(f"{a.instance} has no mod loader recorded; download a Fabric or Paper jar first")
+    if not adopt(d, meta) and not meta.get("untracked"):
+        say("nothing new: every jar is already tracked.")
     return 0
 
 
@@ -1178,6 +1322,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--apply", action="store_true", help="install the updates (default: just show them)")
     s.add_argument("--allow-beta", action="store_true")
     s.set_defaults(fn=cmd_update)
+
+    s = sub.add_parser("adopt", help="start tracking jars that were put in by hand, if a site recognises them")
+    s.add_argument("instance")
+    s.set_defaults(fn=cmd_adopt)
 
     s = sub.add_parser("list", help="show tracked mods")
     s.add_argument("instance")

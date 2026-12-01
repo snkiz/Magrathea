@@ -648,8 +648,17 @@ def api_instance(h, m, q, body):
     name = m.group(1)
     d = inst(name)
     info = describe(name)
-    info.update(conf=read_conf(d), jars=[f["name"] for f in list_files(name)["root"]], jdks=list_jdks(),
-                properties=read_props(d), mods=mf.load_meta(d).get("mods", {}))
+    meta = mf.load_meta(d)
+    files = list_files(name)
+    # Jars put in by hand that the last update check could not match to a site, with the reason. Only the ones
+    # still in the folder: a file deleted since then is no longer worth a line.
+    here = {f["name"] for f in files["plugins" if meta.get("loader") == "paper" else "mods"]}
+    info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"]], jdks=list_jdks(),
+                properties=read_props(d), mods=meta.get("mods", {}),
+                untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here})
+    for u in info["untracked"].values():  # the links come from inside a jar: checked again before the page gets them
+        if isinstance(u, dict):
+            u["links"] = modcheck.web_links(u.get("links") if isinstance(u.get("links"), dict) else {})
     recorded = bool(info["type"] and info["mc"])  # if not, offer what the files suggest; the world's version is always useful
     info["detected"] = {"world_mc": mf.world_version(d)} if recorded else mf.detect(d, info["jar"])
     return info

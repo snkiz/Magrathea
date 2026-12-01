@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 M="python3 -I $HERE/mcs/lib/MCS/mcsfetch.py"
 export MCS_HOME="$(mktemp -d)"
 trap 'rm -rf "$MCS_HOME"' EXIT
-mkdir -p "$MCS_HOME"/instance/{fab,pap}
+mkdir -p "$MCS_HOME"/instance/{fab,pap,hand}
 fail=0
 check () {  # check "description" expected_rc command...
   local d="$1" want="$2"; shift 2
@@ -22,6 +22,14 @@ check "bad instance name rejected"        1 $M jar '../x' --type paper
 check "missing instance rejected"         1 $M jar nope --type paper
 check "install mod + required dep"        0 $M add fab owo-lib
 check "dep tracked as dependency"         0 grep -q '"explicit": false' "$MCS_HOME/instance/fab/mcs.json"
+echo "-- a jar put in by hand (#21): copied from fab under another name, then looked up by its contents"
+check "record a fabric server, no download" 0 $M record hand --type fabric --mc 1.21.11
+mkdir -p "$MCS_HOME/instance/hand/mods"
+cp "$(ls "$MCS_HOME"/instance/fab/mods/owo-lib*.jar | head -n1)" "$MCS_HOME/instance/hand/mods/by-hand.jar"
+check "adopt finds it on Modrinth"        0 $M adopt hand
+has "tracking: oωo"
+check "recorded as put in by hand"        0 grep -q '"uploaded": true' "$MCS_HOME/instance/hand/mcs.json"
+check "under the file's own name"         0 grep -q '"file": "by-hand.jar"' "$MCS_HOME/instance/hand/mcs.json"
 check "removing a needed dep is refused"  1 $M remove fab fabric-api
 $M remove fab fabric-api >"$MCS_HOME/out" 2>&1; has "required by: oωo"
 check "client-only mod refused"           1 $M add fab sodium

@@ -135,12 +135,23 @@ def _json(z: zipfile.ZipFile, name: str) -> dict | None:
         return None
 
 
+LINK_RE = re.compile(r"https?://[^\s<>\"'`\\]{1,200}")
+LINK_KINDS = ("homepage", "sources", "issues")  # the fabric.mod.json "contact" entries worth showing; emails are left out
+
+
+def web_links(found: dict) -> dict:
+    """Only the plain web addresses a jar names for itself ({"homepage": "https://..."}); anything else is dropped.
+    They are shown on the web page as links, so nothing but http(s) gets through."""
+    return {k: v.strip() for k, v in found.items() if k in LINK_KINDS and isinstance(v, str) and LINK_RE.fullmatch(v.strip())}
+
+
 def _mod_info(d: dict) -> dict:
     deps = d.get("depends") if isinstance(d.get("depends"), dict) else {}
     brk = d.get("breaks") if isinstance(d.get("breaks"), dict) else {}
     prov = d.get("provides") if isinstance(d.get("provides"), list) else []
     return {"id": str(d.get("id", "")), "name": str(d.get("name") or d.get("id", "")), "version": str(d.get("version", "")),
-            "depends": deps, "breaks": brk, "provides": [str(p) for p in prov if isinstance(p, (str, int))], "env": d.get("environment", "*")}
+            "depends": deps, "breaks": brk, "provides": [str(p) for p in prov if isinstance(p, (str, int))], "env": d.get("environment", "*"),
+            "links": web_links(d.get("contact") if isinstance(d.get("contact"), dict) else {})}
 
 
 def _nested(z: zipfile.ZipFile, d: dict, depth: int, budget: list[int]) -> list[dict]:
@@ -206,7 +217,8 @@ def _plugin_info(text: str) -> dict:
         if m:
             deps = [x.strip(" -'\"\t") for x in m.group(1).splitlines() if x.strip(" -'\"\t")]
     name = field("name")
-    return {"id": name, "name": name, "version": field("version"), "depends": {d: "*" for d in deps}, "breaks": {}, "provides": [], "nested": []}
+    return {"id": name, "name": name, "version": field("version"), "depends": {d: "*" for d in deps}, "breaks": {}, "provides": [], "nested": [],
+            "links": web_links({"homepage": field("website")})}
 
 
 LOADER_LIB = Path("libraries/net/fabricmc/fabric-loader")
