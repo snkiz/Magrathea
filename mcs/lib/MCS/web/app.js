@@ -386,17 +386,35 @@ function tabConsole(body, s) {
 }
 
 /* ---------- settings ---------- */
-/* The settings people actually look for, in this order, ahead of the long alphabetical list. */
-const PROP_TOP = ["level-seed", "motd", "difficulty", "gamemode", "max-players", "pvp", "view-distance", "white-list", "hardcore"];
+/* server.properties is split by what a setting is for. Each group shows only the keys this server's file has (they
+   change between Minecraft versions); everything else is under "All settings". */
+const PROP_GROUPS = {
+  identity: ["motd", "level-name"],
+  network: ["online-mode", "white-list", "enforce-whitelist", "enforce-secure-profile", "hide-online-players", "enable-status"],
+  performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold"],
+  /* These three move to the per-server side panel (#64) when it is built. */
+  players: ["max-players", "pvp", "player-idle-timeout"],
+  world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "op-permission-level"],
+  /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
+  newworld: ["level-seed", "level-type", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
+  pack: ["resource-pack", "resource-pack-sha1", "require-resource-pack", "resource-pack-prompt"],
+};
+/* accepts-transfers stays under "All settings" on purpose: it belongs with proxies (#50), done the careful way. */
+/* Housekeeping: the safe choice for a private server. Shown next to the setting when it differs; never forced. */
+const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true", "hide-online-players": "true", "enable-status": "true" };
 const PROP_HINT = {
   "level-seed": "Only used when a NEW world is made. Changing it does not change a world that already exists. To use it, make a backup, then delete the world folder in Files and start the server. Blank = random.",
   "white-list": "Only listed players can join. Leave this on unless you know why.",
+  "hide-online-players": "Hides who is online from the server list, so strangers cannot see names.",
+  "resource-pack": "A web address the game downloads the pack from. Uploading a pack here is not supported yet.",
+  "initial-enabled-packs": "Data packs and experiments to switch on in a new world, separated by commas (for example vanilla,trade_rebalance). A list to pick from is coming (#33, #53).",
+  "accepts-transfers": "Lets other servers send players here. Part of running behind a proxy: leave it off unless you are setting one up.",
 };
 const PROP_SELECT = { difficulty: ["peaceful", "easy", "normal", "hard"], gamemode: ["survival", "creative", "adventure", "spectator"] };
 
-async function tabSettings(body, s) {
-  let info;
-  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
+/* The service settings (the instance's conf file), shared by the Settings and Mods & jar tabs.
+   Each form saves only its own keys: the server accepts a partial update. */
+function serviceFields(info) {
   const c = info.conf;
   const f = {};
   const jarOpts = info.jars.length ? info.jars : [c.SERVER || ""];
@@ -408,59 +426,95 @@ async function tabSettings(body, s) {
   f.SIGNOFF = h("input", { type: "text", id: "f-SIGNOFF", value: c.SIGNOFF || "" });
   f.SAVEnX = h("input", { type: "text", id: "f-SAVEnX", value: c.SAVEnX || "" });
   f.ARGS = h("textarea", { id: "f-ARGS", spellcheck: "false" }, c.ARGS || "");
-  const fld = (k, label, hint) => h("div", { class: "field" }, h("label", { for: "f-" + k }, label), f[k], hint ? h("div", { class: "muted small" }, hint) : null);
-  const svcCard = h("form", { class: "card", onsubmit: async (e) => {
+  Object.defineProperty(f, "fld", { value: (k, label, hint) => h("div", { class: "field" }, h("label", { for: "f-" + k }, label), f[k], hint ? h("div", { class: "muted small" }, hint) : null) });
+  return f;
+}
+function serviceForm(s, f, keys, label, ...kids) {
+  return h("form", { onsubmit: async (e) => {
     e.preventDefault();
-    const values = {}; for (const k of Object.keys(f)) values[k] = f[k].value;
+    const values = {}; for (const k of keys) values[k] = f[k].value;
     try { await api("PUT", `/api/instances/${s.name}/service`, { values }); markPending(s.name, "server settings changed"); toast("Saved. Restart the server to apply."); refreshServers(); } catch (x) { toast(x.message, true); }
-  } }, h("h2", {}, "Server"),
-    h("div", { class: "grid" }, fld("SERVER", "Server jar", info.jars.length ? null : "No jar yet. Use the Mods & jar tab."), fld("JAVA_HOME", "Java", "Newer Minecraft needs newer Java."),
-      fld("RAM", "Memory", "Keep -Xmx and -Xms equal, e.g. -Xmx4G -Xms4G"), fld("TIMER", "Shutdown warning (seconds)")),
-    h("div", { class: "grid" }, fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), fld("SAVEnX", "Goodbye message")),
-    h("details", {}, h("summary", {}, "Advanced: Java arguments"), fld("ARGS", "Java arguments", "Leave alone unless you know why.")),
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save server settings")));
+  } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
+}
 
-  const inputs = {};
-  const filter = h("input", { type: "text", placeholder: "Filter settings…", "aria-label": "Filter settings" });
-  const grid = h("div", { class: "grid" });
-  const ordered = [...info.properties].sort((a, b) => {
-    const ia = PROP_TOP.indexOf(a.key), ib = PROP_TOP.indexOf(b.key);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);  // stable: the rest keep their order
-  });
-  for (const { key, value, locked } of ordered) {
+async function tabSettings(body, s) {
+  let info;
+  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
+  const f = serviceFields(info);
+  /* Shutdown messages sit with the players for now; they move to the players panel (#64) when it is built. */
+  const shutCard = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
+    h("h3", { class: "group" }, "When the server shuts down"),
+    h("div", { class: "grid" }, f.fld("TIMER", "Warning (seconds)"), f.fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), f.fld("SAVEnX", "Goodbye message")));
+
+  /* One small form per group, each saving only its own settings. */
+  const byKey = Object.fromEntries(info.properties.map((p) => [p.key, p]));
+  const grouped = new Set(Object.values(PROP_GROUPS).flat());
+  function propField(key, inputs) {
+    const { value, locked } = byKey[key];
     let el;
     if (locked) el = h("input", { type: "text", value, disabled: true });
     else if (PROP_SELECT[key]) el = h("select", {}, PROP_SELECT[key].map((o) => h("option", { value: o, selected: o === value }, o)));
     else if (value === "true" || value === "false") el = h("select", {}, ["true", "false"].map((o) => h("option", { value: o, selected: o === value }, o)));
     else el = h("input", { type: /^\d+$/.test(value) ? "number" : "text", value });
     el.dataset.orig = value; el.id = "p-" + key; inputs[key] = el;
-    grid.append(h("div", { class: "field", "data-key": key }, h("label", { for: "p-" + key }, key), el, locked ? h("div", { class: "muted small" }, "Set on the server with MCSrcon.") : PROP_HINT[key] ? h("div", { class: "muted small" }, PROP_HINT[key]) : null));
+    const suggest = PROP_SUGGEST[key] && PROP_SUGGEST[key] !== value ? h("div", { class: "small warn-text" }, `Suggested: ${PROP_SUGGEST[key]}`) : null;
+    return h("div", { class: "field", "data-key": key }, h("label", { for: "p-" + key }, key), el, suggest,
+      locked ? h("div", { class: "muted small" }, "Set on the server with MCSrcon.") : PROP_HINT[key] ? h("div", { class: "muted small" }, PROP_HINT[key]) : null);
   }
+  const grid = (keys, inputs) => h("div", { class: "grid" }, keys.filter((k) => byKey[k]).map((k) => propField(k, inputs)));
+  function propForm(label, inputs, ...kids) {
+    return h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const values = {};
+      for (const [k, el] of Object.entries(inputs)) if (el.value !== el.dataset.orig) values[k] = el.value;
+      if (!Object.keys(values).length) return toast("Nothing changed");
+      try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply.");
+        /* redraw only when a warning or suggestion depends on what changed, so edits in the other cards are kept */
+        if (Object.keys(values).some((k) => k === "online-mode" || PROP_SUGGEST[k])) setTimeout(() => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } }, 300); } catch (x) { toast(x.message, true); }
+    } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
+  }
+  const has = (g) => PROP_GROUPS[g].some((k) => byKey[k]);
+  const section = (g, title, inputs) => has(g) ? [h("h3", { class: "group" }, title), grid(PROP_GROUPS[g], inputs)] : [];
+
+  const mainIn = {};
+  const mainCard = info.properties.length
+    ? h("div", { class: "card" }, h("h2", {}, "Game server"), propForm("Save game server settings", mainIn,
+        ...section("identity", "Identity", mainIn),
+        h("p", { class: "muted small" }, "The picture in the players' server list is server-icon.png (64 × 64) in the server's folder."),
+        ...section("network", "Network and whitelist", mainIn),
+        ...section("performance", "Performance", mainIn)))
+    : h("div", { class: "card" }, h("h2", {}, "Game server"), h("p", { class: "muted" }, "No server.properties yet. It is created on first run."));
+  const playIn = {};
+  const playProps = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
+  const worldIn = {};
+  const worldCard = has("world") || has("newworld") ? h("div", { class: "card" }, h("h2", {}, "World"), propForm("Save world settings", worldIn,
+    ...section("world", "World rules", worldIn),
+    ...section("newworld", "New world only", worldIn),
+    has("newworld") ? h("p", { class: "muted small" }, "These are read only when a world is made. Changing them does not change a world that already exists.") : null)) : null;
+  const packIn = {};
+  const packCard = has("pack") ? h("div", { class: "card" }, h("h2", {}, "Resource pack"), propForm("Save resource pack settings", packIn, grid(PROP_GROUPS.pack, packIn))) : null;
+
+  const restIn = {};
+  const restKeys = info.properties.map((p) => p.key).filter((k) => !grouped.has(k));
+  const restGrid = grid(restKeys, restIn);
+  const filter = h("input", { type: "text", placeholder: "Filter settings…", "aria-label": "Filter settings" });
   filter.addEventListener("input", () => {
     const q = filter.value.toLowerCase();
-    for (const d of grid.children) d.classList.toggle("hidden", !d.dataset.key.includes(q));
+    for (const d of restGrid.children) d.classList.toggle("hidden", !d.dataset.key.includes(q));
   });
-  const propCard = h("form", { class: "card", onsubmit: async (e) => {
-    e.preventDefault();
-    const values = {};
-    for (const [k, el] of Object.entries(inputs)) if (el.value !== el.dataset.orig) values[k] = el.value;
-    if (!Object.keys(values).length) return toast("Nothing changed");
-    try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply."); if (values["online-mode"] !== undefined) setTimeout(() => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } }, 300); } catch (x) { toast(x.message, true); }
-  } }, h("h2", {}, "Game (server.properties)"),
-    info.properties.length ? null : h("p", { class: "muted" }, "No server.properties yet. It is created on first run."),
-    h("div", { class: "field" }, filter), grid,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save game settings")));
+  const restCard = restKeys.length ? h("div", { class: "card" }, h("details", {}, h("summary", {}, h("h2", { class: "inline" }, "All settings"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
+    propForm("Save these settings", restIn, h("div", { class: "field" }, filter), restGrid))) : null;
   const onlineOff = info.properties.some((p) => p.key === "online-mode" && p.value === "false");
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is false: the server does not check players against Mojang, so anyone can join as any name, including an operator's. Use this only on purpose, for example behind a trusted proxy.") : null;
   const pname = h("input", { type: "text", maxlength: "16", placeholder: "Minecraft name", "aria-label": "Minecraft name" });
   const pop = h("input", { type: "checkbox", id: "pop" });
-  const playerCard = h("form", { class: "card", onsubmit: async (e) => {
+  const addPlayer = h("form", { onsubmit: async (e) => {
     e.preventDefault(); if (!pname.value.trim()) return;
     try { const r = await api("POST", `/api/instances/${s.name}/players`, { name: pname.value.trim(), op: pop.checked }); toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`); pname.value = ""; pop.checked = false; } catch (x) { toast(x.message, true); }
-  } }, h("h2", {}, "Players"),
-    h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
+  } }, h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
     h("div", { class: "row" }, h("div", { class: "grow" }, pname), h("label", { for: "pop", style: "margin:0" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
-  body.append(...[runNote(s.name), onlineNote, svcCard, playerCard, propCard].filter(Boolean));
+  const playerCard = h("div", { class: "card" }, h("h2", {}, "Players"), addPlayer, playProps, shutCard);
+  body.append(...[runNote(s.name), onlineNote, mainCard, playerCard, worldCard, packCard, restCard].filter(Boolean));
 }
 
 /* ---------- jobs ---------- */
@@ -502,6 +556,15 @@ function runJob(job, onDone) {
 async function startJob(promise, onDone) { try { runJob(await promise, onDone); } catch (e) { toast(e.message, true); } }
 
 /* ---------- mods & jar ---------- */
+/* Which jar runs, on which Java, with how much memory. Lives with the jar because it changes with it. */
+function runtimeForm(s, info) {
+  const f = serviceFields(info);
+  return serviceForm(s, f, ["SERVER", "JAVA_HOME", "RAM", "ARGS"], "Save runtime settings",
+    h("h3", { class: "group" }, "Runtime"),
+    h("div", { class: "grid" }, f.fld("SERVER", "Server jar", info.jars.length ? null : "No jar yet. Download one above."), f.fld("JAVA_HOME", "Java", "Newer Minecraft needs newer Java."),
+      f.fld("RAM", "Memory", "Keep -Xmx and -Xms equal, e.g. -Xmx4G -Xms4G")),
+    h("details", {}, h("summary", {}, "Advanced: Java arguments"), f.fld("ARGS", "Java arguments", "Leave alone unless you know why.")));
+}
 async function tabMods(body, s) {
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
@@ -567,7 +630,8 @@ async function tabMods(body, s) {
         if (info.mods && Object.keys(info.mods).length && !confirm("Changing the Minecraft version can break installed mods. Continue?")) return;
         startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value }), refresh);
       } }, "Download")),
-    h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."));
+    h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."),
+    runtimeForm(s, info));
   body.append(jarCard);
 
   if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods) or Paper (plugins) above." : `Mod search appears once Magrathea knows what this server runs.`)); return; }
