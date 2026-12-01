@@ -111,10 +111,12 @@ echo -e "\ninstalling the Magrathea program into ${prefix} (owned by root)..."
 rm -rf "${prefix:?}.new"
 install -d -m 755 -o root -g root "$prefix.new"
 cp -r "$SKEL"/. "$prefix.new"/
+# The uninstaller goes in too, so it is still there after the download is deleted.
+cp "$(dirname "$SKEL")/MCSuninstall" "$prefix.new/MCSuninstall"
 chown -R root:root "$prefix.new"
 find "$prefix.new" -type d -exec chmod 755 {} +
 find "$prefix.new" -type f -exec chmod 644 {} +
-chmod 755 "$prefix.new"/bin/*
+chmod 755 "$prefix.new"/bin/* "$prefix.new/MCSuninstall"
 # Record the folders chosen for this install, so every MCS tool reads the same ones.
 sed -i -e "s|^PREFIX=.*|PREFIX=$prefix|" -e "s|^MCS_HOME=.*|MCS_HOME=$mchome|" \
   -e "s|^CONF_DIR=.*|CONF_DIR=$confdir|" -e "s|^BIN_DIR=.*|BIN_DIR=$bindir|" "$prefix.new/lib/MCS/paths.conf"
@@ -251,7 +253,8 @@ Log out and back in so your new '$mcuser' group membership takes effect.
 Check MCShelp, or INSTALL.md. The Magrathea program is in $prefix (owned by root)
 and your servers are in $mchome. The MCS commands are on your PATH and run as the
 $mcuser user by themselves: MCScreate makes a new server, and the other MCS
-commands work on a server you already have."
+commands work on a server you already have.
+To remove Magrathea later: $prefix/MCSuninstall --dry-run shows what would go."
 
 echo -e "\nPrefer a browser? Start the web interface (listens on 127.0.0.1 only):
   sudo systemctl enable --now MCSweb

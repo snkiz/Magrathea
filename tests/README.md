@@ -42,7 +42,7 @@ calling the web API). It is loaded by the scripts, not run on its own.
 bash tests/run.sh safe                                  # the safe group: no root, touches nothing
 sudo SUDO_USER=$USER bash tests/run.sh setup            # install Magrathea, make and fill the 'smoke' server
 sudo SUDO_USER=$USER bash tests/run.sh server           # one group: install, server, web, backup or keys
-sudo SUDO_USER=$USER bash tests/run.sh teardown         # remove everything again
+sudo SUDO_USER=$USER bash tests/run.sh teardown         # test MCSuninstall, which removes everything again
 sudo SUDO_USER=$USER bash tests/run.sh all              # all of the above, in order
 ```
 

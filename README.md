@@ -136,8 +136,8 @@ distrobox there.
 <details><summary><b>How do I remove it?</b></summary>
 <br>
 
-There is no uninstaller yet. [INSTALL.md](INSTALL.md#there-is-no-uninstaller-yet) has the steps. They delete your
-servers and backups, so copy anything you want to keep first.
+Run `./MCSuninstall --dry-run` to see what would go, then `./MCSuninstall`. It keeps your servers, backups and
+settings unless you add `--purge`. [INSTALL.md](INSTALL.md#uninstalling) has the details.
 </details>
 
 <details><summary><b>Is it free?</b></summary>

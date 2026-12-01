@@ -4,7 +4,7 @@
 #   bash tests/run.sh safe                     the safe group only (no root, touches nothing)
 #   sudo SUDO_USER=$USER bash tests/run.sh setup      install Magrathea and make the 'smoke' server
 #   sudo SUDO_USER=$USER bash tests/run.sh <group>    one group: install, server, web, backup, keys
-#   sudo SUDO_USER=$USER bash tests/run.sh teardown   remove everything again
+#   sudo SUDO_USER=$USER bash tests/run.sh teardown   remove everything again (tests MCSuninstall, then sweeps up)
 #   sudo SUDO_USER=$USER bash tests/run.sh all        setup, every group, teardown
 #
 # A group other than safe needs setup done first. Each script still runs on its own as before; this only
@@ -80,10 +80,10 @@ full () { local s; for s in "$@"; do run_one look install/full.sh "$s"; done; }
 case "${1:-}" in
   safe)     run_safe ;;
   setup)    need_root setup; full install create fetch ;;
-  teardown) need_root teardown; full teardown ;;
+  teardown) need_root teardown; run_one root install/uninstall.sh; full teardown ;;
   all)      need_root all; run_safe; full install create fetch
             for g in $ORDER; do run_group "$g"; done
-            full teardown ;;
+            run_one root install/uninstall.sh; full teardown ;;
   install|server|web|backup|keys) need_root "$1"; run_group "$1" ;;
   *) sed -n '2,11p' "$0"; exit 2 ;;
 esac

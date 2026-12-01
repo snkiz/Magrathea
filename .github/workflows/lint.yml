@@ -30,7 +30,7 @@ jobs:
       - name: The installer is executable
         # Git on Windows records new files as non-executable unless told otherwise.
         run: |
-          for f in MCSuser; do
+          for f in MCSuser MCSuninstall; do
             git ls-files -s -- "$f" | grep -q '^100755' || { echo "$f is not marked executable" >&2; exit 1; }
           done
 

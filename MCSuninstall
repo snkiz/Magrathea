@@ -1,0 +1,380 @@
+#!/bin/bash
+# MCSuninstall: remove Magrathea. Run as your normal user; it re-runs itself with sudo.
+#
+#   ./MCSuninstall --dry-run   list what would be stopped and removed, and change nothing
+#   ./MCSuninstall             remove the program; KEEP your servers, backups, settings and the minecraft user
+#   ./MCSuninstall --purge     also delete the data folder, the settings and the minecraft user, after an
+#                              optional final backup of each server into your own home folder
+#
+# Plain mode is like apt remove: running MCSuser again later picks up where you left off.
+# Why plain mode keeps the minecraft user: your kept files are owned by it. Without the user they belong to a
+# bare number, and the next system user made on this machine can get that number, and your worlds with it.
+#
+# The folders come from the INSTALLED paths.conf (<program folder>/lib/MCS/paths.conf), never hard-coded.
+# MCSuser also puts a copy of this script in the program folder, for when the download is gone.
+#
+# Everything below is one function, called on the very last line. Bash reads a script bit by bit as it runs
+# it, and this one deletes the folder a copy of it lives in; a function is read in full before it starts.
+
+USAGE="Usage: ./MCSuninstall [--dry-run] [--purge] [--prefix DIR]
+  --dry-run  list what would be stopped and removed, change nothing
+  --purge    also delete your servers, worlds, backups, settings and the minecraft user
+  --prefix   the program folder, if it is not the default and this is not the copy inside it"
+
+#############################################################################
+### Small helpers
+
+conf_get () {  # conf_get <file> <NAME>: the value of NAME= in a paths.conf (the last one wins)
+  sed -n "s/^$2=//p" "$1" | tail -n 1
+}
+
+check_dir () {  # check_dir <what> <value>: the same rule as MCSuser: a full path of plain characters, not /,
+  # no . or .. parts. Stops if not.
+  [[ "$2" =~ ^/[A-Za-z0-9._-][A-Za-z0-9._/-]*$ && "$2/" != */../* && "$2/" != */./* ]] && return 0
+  echo "$1 in paths.conf is not a usable folder: '$2'. Nothing was changed." >&2; exit 1
+}
+
+two_deep () {  # two_deep <folder>: true if it has at least two parts (/opt/mcs yes, /srv no).
+  # A folder this script deletes whole must be at least this deep, so a bad paths.conf can never make it
+  # delete /srv, /opt or /etc.
+  [[ "$1" == /*/* ]]
+}
+
+size_of () {  # size_of <folder>: its size for people to read (e.g. 3.1G), or ? if it can't be read
+  du -sh --one-file-system "$1" 2>/dev/null | cut -f1 || echo "?"
+}
+
+as_mc () {  # as_mc <command...>: run as the minecraft user, from / (it may not be able to see the current folder)
+  (cd / && runuser -u "$mcuser" -- "$@")
+}
+
+as_me () {  # as_me <command...>: run as the person who used sudo. Used for the final backups: they end up
+  # owned by you, and root never copies a file out of a folder the minecraft user (or a mod) controls.
+  (cd / && runuser -u "$SUDO_USER" -- "$@")
+}
+
+#############################################################################
+main () {
+  local dry="" purge="" opt_prefix="" here prefix=""
+  local args=("$@")  # kept for the sudo re-run below; reading the options uses them up
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dry-run) dry=1; shift ;;
+      --purge)   purge=1; shift ;;
+      --prefix)  [[ $# -ge 2 ]] || { echo "--prefix needs a folder after it." >&2; exit 1; }
+                 opt_prefix="${2%/}"; shift 2 ;;
+      -h|--help) echo "$USAGE"; exit 0 ;;
+      *) echo "Unknown option: $1" >&2; echo "$USAGE" >&2; exit 1 ;;
+    esac
+  done
+
+  ### Sudo check (the same as MCSuser)
+  if [[ $(id -u) -ne 0 ]]; then
+    echo "Hello ${USER}, you are not root. We will need that. Running with sudo (Ctrl+C to exit)." >&2
+    exec sudo "$(readlink -f "$0")" "${args[@]}"
+  fi
+  [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]] ||
+    { echo "Run this as a normal user via sudo, not as root directly." >&2; exit 1; }
+
+  #############################################################################
+  ### Find the install
+  # Where to look, first match wins:
+  #   1. --prefix, if you gave one;
+  #   2. the folder this script is in, when it is the copy MCSuser put in the program folder;
+  #   3. the default in the download's own paths.conf (mcs/lib/MCS/paths.conf next to this script);
+  #   4. the program folder named in /etc/profile.d/mcs.sh, which MCSuser writes.
+  here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+  if [[ -n "$opt_prefix" ]]; then
+    prefix="$opt_prefix"
+  elif [[ -f "$here/lib/MCS/paths.conf" && -d "$here/bin" ]]; then
+    prefix="$here"
+  elif [[ -f "$here/mcs/lib/MCS/paths.conf" ]]; then
+    prefix="$(conf_get "$here/mcs/lib/MCS/paths.conf" PREFIX)"
+  fi
+  if [[ ! -f "$prefix/lib/MCS/paths.conf" && -f /etc/profile.d/mcs.sh ]]; then
+    # The line looks like:  case ":$PATH:" in *:/opt/mcs/bin:*) ;; ...
+    prefix="$(sed -n 's|.*\*:\(/[^*]*\)/bin:\*).*|\1|p' /etc/profile.d/mcs.sh | head -n 1)"
+  fi
+  local pconf="$prefix/lib/MCS/paths.conf"
+  if [[ -z "$prefix" || ! -f "$pconf" ]]; then
+    echo "Cannot find an installed Magrathea (looked for <program folder>/lib/MCS/paths.conf)." >&2
+    echo "If you installed it somewhere else, say where: ./MCSuninstall --prefix /that/folder" >&2
+    exit 1
+  fi
+  # The installed paths.conf is root's (MCSuser makes it so). One anyone else could edit is not trusted.
+  if [[ "$(stat -c %u "$pconf")" != 0 || -L "$pconf" ]]; then
+    echo "$pconf is not owned by root, so it is not trusted. Nothing was changed." >&2; exit 1
+  fi
+
+  local mchome confdir bindir mcuser
+  check_dir PREFIX "$(conf_get "$pconf" PREFIX)"
+  [[ "$(conf_get "$pconf" PREFIX)" == "$prefix" ]] || {
+    echo "$pconf says the program folder is $(conf_get "$pconf" PREFIX), not $prefix. Nothing was changed." >&2
+    exit 1; }
+  mchome="$(conf_get "$pconf" MCS_HOME)"; check_dir MCS_HOME "$mchome"
+  confdir="$(conf_get "$pconf" CONF_DIR)"; check_dir CONF_DIR "$confdir"
+  bindir="$(conf_get "$pconf" BIN_DIR)";   check_dir BIN_DIR "$bindir"
+  mcuser="$(conf_get "$pconf" MCUSER)"
+  [[ "$mcuser" == minecraft ]] || { echo "MCUSER in $pconf is not minecraft. Nothing was changed." >&2; exit 1; }
+
+  #############################################################################
+  ### What is there (looked up once, shown, then removed)
+
+  # The unit files are the ones MCSuser copies in: their names come from the program folder's own copies.
+  local units=() u
+  for u in "$prefix"/lib/systemd/*.service "$prefix"/lib/systemd/*.socket "$prefix"/lib/systemd/*.timer; do
+    [[ -f "/etc/systemd/system/${u##*/}" ]] && units+=("${u##*/}")
+  done
+  # Drop-in folders: changes made with 'systemctl edit' (a web port, for example), for the main units and for
+  # single servers. They would be left pointing at nothing, so they go too.
+  local dropins=()
+  mapfile -t dropins < <(find /etc/systemd/system -maxdepth 1 -type d \
+    \( -name 'MCS*.service.d' -o -name 'MCS*.socket.d' -o -name 'MCS*.timer.d' \) | sort)
+  # Servers set to start at boot: the links 'systemctl enable' made.
+  local atboot=()
+  mapfile -t atboot < <(find /etc/systemd/system -path '*.wants/MCS*' -type l -printf '%f\n' | sort -u)
+  # Everything Magrathea has loaded right now that is running (servers, web page, timers, the key broker).
+  local running=()
+  mapfile -t running < <(systemctl list-units --plain --no-legend --state=active,activating,reloading \
+    'MCS*' 2>/dev/null | awk '{print $1}')
+  # The commands on the PATH: only files MCSuser wrote (they all carry its "# Added by MCSuser" line).
+  local shims=() f
+  for f in "$bindir"/MCS*; do
+    [[ -f "$f" && ! -L "$f" ]] && grep -q '^# Added by MCSuser' "$f" && shims+=("$f")
+  done
+  local others=()
+  [[ -f /etc/polkit-1/rules.d/50-mcs.rules ]] && others+=(/etc/polkit-1/rules.d/50-mcs.rules)
+  [[ -f /etc/profile.d/mcs.sh ]] && others+=(/etc/profile.d/mcs.sh)
+  local servers=()
+  [[ -d "$mchome/instance" ]] &&
+    mapfile -t servers < <(find "$mchome/instance" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort)
+  local offbox=""
+  [[ -f "$confdir/offbox.json" ]] && offbox="$(sed -n 's/.*"dest": *"\([^"]*\)".*/\1/p' "$confdir/offbox.json")"
+
+  #############################################################################
+  ### Checks that stop before anything changes
+
+  # Folders this script deletes whole must be what MCSuser made: deep enough, and holding what it put there.
+  two_deep "$prefix" && [[ -d "$prefix/bin" && ! -L "$prefix" ]] ||
+    { echo "$prefix does not look like a Magrathea program folder. Nothing was changed." >&2; exit 1; }
+  if [[ -n "$purge" ]]; then
+    if [[ -e "$mchome" ]]; then
+      two_deep "$mchome" && [[ -d "$mchome" && ! -L "$mchome" ]] &&
+        [[ "$(stat -c %U "$mchome")" == "$mcuser" ]] ||
+        { echo "$mchome is not a plain folder owned by $mcuser, two levels deep or more, so --purge will not" >&2
+          echo "delete it. Delete it by hand if you are sure. Nothing was changed." >&2; exit 1; }
+    fi
+    if [[ -e "$confdir" ]]; then
+      two_deep "$confdir" && [[ -d "$confdir" && ! -L "$confdir" && "$(stat -c %u "$confdir")" == 0 ]] ||
+        { echo "$confdir is not a plain root-owned folder two levels deep or more, so --purge will not" >&2
+          echo "delete it. Delete it by hand if you are sure. Nothing was changed." >&2; exit 1; }
+    fi
+  fi
+  # A backup or restore halfway through would be cut off. The backup code holds this lock while it works.
+  local lock="$mchome/.config/MCS/backup/.lock"
+  if [[ -f "$lock" ]] && id -u "$mcuser" >/dev/null 2>&1 && ! as_mc flock -n "$lock" true; then
+    echo "A backup or restore is running right now. Try again when it is done. Nothing was changed." >&2; exit 1
+  fi
+
+  #############################################################################
+  ### Show what will happen
+
+  echo
+  [[ -n "$dry" ]] && echo "DRY RUN: nothing is changed. This is what ./MCSuninstall${purge:+ --purge} would do."
+  echo "Magrathea's folders (from $pconf):"
+  echo "  program $prefix   data $mchome   settings $confdir   commands $bindir"
+  echo
+  echo "Stopped and switched off:"
+  if [[ ${#running[@]} -gt 0 ]]; then printf '  %s\n' "${running[@]}"; else echo "  (nothing is running)"; fi
+  [[ ${#atboot[@]} -gt 0 ]] && printf '  %s (no longer starts at boot)\n' "${atboot[@]}"
+  if printf '%s\n' "${running[@]}" | grep -q '^MCS@'; then
+    echo "  Running servers stop straight away, with no countdown for players. Say so in game first if needed."
+  fi
+  echo
+  echo "Removed:"
+  [[ ${#units[@]} -gt 0 ]] && printf '  /etc/systemd/system/%s\n' "${units[@]}"
+  [[ ${#dropins[@]} -gt 0 ]] && printf '  %s/   (your changes to a unit)\n' "${dropins[@]}"
+  [[ ${#others[@]} -gt 0 ]] && printf '  %s\n' "${others[@]}"
+  [[ ${#shims[@]} -gt 0 ]] && printf '  %s\n' "${shims[@]}"
+  echo "  $prefix   (the program)"
+  echo
+  if [[ -n "$purge" ]]; then
+    echo "DELETED FOR GOOD:"
+    [[ -e "$mchome" ]] &&
+      echo "  $mchome ($(size_of "$mchome")): ${#servers[@]} server(s), their worlds and ALL backups"
+    [[ ${#servers[@]} -gt 0 ]] && echo "    servers: ${servers[*]}"
+    [[ -e "$confdir" ]] && echo "  $confdir: web login keys, remote control settings, off-box settings, CurseForge key"
+    echo "  the $mcuser user and group (you are taken out of the group)"
+  else
+    echo "Kept, so running MCSuser again picks up where you left off:"
+    [[ -e "$mchome" ]] && echo "  $mchome ($(size_of "$mchome")): ${#servers[@]} server(s), worlds and backups"
+    [[ -e "$confdir" ]] && echo "  $confdir: web login keys and root's settings"
+    echo "  the $mcuser user and group, which own those files"
+    echo "  To delete these too, run: ./MCSuninstall --purge"
+  fi
+  [[ -n "$offbox" ]] && echo "Never touched: the off-box copies in $offbox. Those are yours to keep or delete."
+  echo
+  if [[ -n "$dry" ]]; then echo "DRY RUN: nothing was changed."; exit 0; fi
+
+  #############################################################################
+  ### Questions
+
+  local final=""
+  if [[ -n "$purge" && ${#servers[@]} -gt 0 ]]; then
+    local home_dir; home_dir="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    final="$home_dir/magrathea-final-$(date +%Y%m%d-%H%M%S)"
+    echo "Make a final, checked backup of each server first, into $final (owned by you)?"
+    echo "Only the servers as they are now; the older backups are not copied. Copy $mchome/backups"
+    echo "yourself first if you want those."
+    local yn=""; read -r -p "Make the final backups? [Y/n] " yn || yn=n
+    [[ "$yn" =~ ^[Nn] ]] && final=""
+    if [[ -z "$final" ]]; then
+      echo "No final backup. Your servers and worlds will be gone for good."
+    else
+      # A rough check: the servers' size unpacked. A backup is smaller, so if this fits, the backups fit.
+      local need have
+      need=$(du -sk --one-file-system "$mchome/instance" | cut -f1)
+      have=$(df -Pk "$home_dir" | awk 'NR==2 {print $4}')
+      if [[ "$need" -gt "$have" ]]; then
+        echo "Not enough room in $home_dir: the servers take $((need / 1024)) MB," \
+          "there is $((have / 1024)) MB free." >&2
+        echo "Free some space or copy the servers by hand. Nothing was changed." >&2; exit 1
+      fi
+    fi
+    echo
+  fi
+  local word="uninstall"
+  [[ -n "$purge" ]] && word="$mchome"
+  echo "Once removing starts there is no undo; if it stops halfway, run this again to finish."
+  local typed=""; read -r -p "Type $word to confirm, or press Enter to stop: " typed || typed=""
+  [[ "$typed" == "$word" ]] || { echo "Not confirmed. Nothing was changed."; exit 1; }
+
+  #############################################################################
+  ### Stop everything
+  # Stop only, not switch off, yet: if the final backups fail, what was running is started again.
+  echo -e "\nstopping Magrathea..."
+  local was_on=()  # the web page, timers and key broker that were running, to put back if a backup fails
+  for u in MCSweb.service MCSbackup.timer MCSoffbox.timer MCScred.socket; do
+    systemctl is-active --quiet "$u" && was_on+=("$u")
+  done
+  systemctl stop MCSbackup.timer MCSoffbox.timer MCSweb.service MCScred.socket MCScred.service 2>/dev/null
+  # Each server's own stop command saves the world (MCS-stop); it can take up to 2 minutes.
+  systemctl stop 'MCS@*.service' 'MCS@*.socket' 'MCSinit@*.service' 2>/dev/null
+  systemctl stop MCSbackup.service MCSoffbox.service 2>/dev/null
+  # Anything still running as minecraft (a shell, a stuck server) would keep files open and stop userdel.
+  if pgrep -u "$mcuser" >/dev/null; then
+    echo "These are still running as $mcuser, so nothing was removed:" >&2
+    ps -o pid=,args= -u "$mcuser" | sed 's/^/  /' >&2
+    [[ ${#was_on[@]} -gt 0 ]] && systemctl start "${was_on[@]}" 2>/dev/null
+    echo "Stop them and run this again. The web page and timers are back on; your servers are stopped." >&2; exit 1
+  fi
+
+  #############################################################################
+  ### Final backups (--purge, if you said yes)
+  if [[ -n "$final" ]]; then
+    local s file failed=""
+    as_me mkdir -p "$final" || { echo "Could not make $final. Nothing was removed." >&2; failed=1; }
+    for s in "${servers[@]}"; do
+      [[ -n "$failed" ]] && break
+      echo "final backup of $s (made and read back by the normal backup code)..."
+      if ! as_mc "$prefix/bin/MCSbackup" now "$s" --warn 0; then failed=1; break; fi
+      # The newest plain backup of this server: <server>-YYYYmmdd-HHMMSS.tar.gz
+      local pattern; pattern=".*/$(printf '%s' "$s" | sed 's/[.]/\\./g')-[0-9]{8}-[0-9]{6}\.tar\.gz"
+      file="$(find "$mchome/backups/instance" -maxdepth 1 -type f -regextype posix-extended -regex "$pattern" \
+        -printf '%f\n' | sort | tail -n 1)"
+      [[ -n "$file" ]] || { echo "  could not find the backup it just made" >&2; failed=1; break; }
+      # Copied as you, then checked again (gzip -t reads it end to end) now that it is in its new place.
+      as_me cp -- "$mchome/backups/instance/$file" "$final/$file" && as_me gzip -t "$final/$file" ||
+        { echo "  could not copy or check $file" >&2; failed=1; break; }
+      echo "  $final/$file"
+      write_start_lines "$s" "$file" | as_me tee -a "$final/README.txt.part" >/dev/null
+    done
+    if [[ -n "$failed" ]]; then
+      as_me rm -f "$final/README.txt.part"
+      [[ ${#was_on[@]} -gt 0 ]] && systemctl start "${was_on[@]}" 2>/dev/null
+      echo "A final backup failed, so nothing was removed. The web page and timers are back on; your" >&2
+      echo "servers are stopped (start them again from the web page or with systemctl start MCS@<server>)." >&2
+      exit 1
+    fi
+    # Written as you, like the backups: root never writes into a folder you own.
+    { write_readme_head; as_me cat "$final/README.txt.part"; } | as_me tee "$final/README.txt" >/dev/null
+    as_me rm -f "$final/README.txt.part"
+  fi
+
+  #############################################################################
+  ### Remove. Program folder last: it holds paths.conf, so if this stops halfway, running it again finishes.
+  echo -e "\nremoving Magrathea..."
+  [[ ${#atboot[@]} -gt 0 ]] && systemctl disable "${atboot[@]}" >/dev/null 2>&1
+  systemctl disable MCSweb.service MCSbackup.timer MCSoffbox.timer MCScred.socket >/dev/null 2>&1
+  for u in "${units[@]}"; do rm -f "/etc/systemd/system/$u"; done
+  for f in "${dropins[@]}"; do rm -rf "$f"; done
+  systemctl daemon-reload
+  systemctl reset-failed 'MCS*' 2>/dev/null
+  rm -f "${others[@]}" "${shims[@]}"
+
+  if [[ -n "$purge" ]]; then
+    rm -rf --one-file-system "$confdir"
+    # --one-file-system: never follow into another disk mounted inside the data folder.
+    rm -rf --one-file-system "$mchome"
+    # The user's home is the data folder, already gone, so no -r. userdel also removes its own group.
+    if id -u "$mcuser" >/dev/null 2>&1; then
+      # Its "group not removed, it has other members" note is expected (you are in it); groupdel below does that.
+      local out
+      out="$(userdel "$mcuser" 2>&1)" ||
+        echo -e "NOTE: could not delete the $mcuser user: $out\nRun: sudo userdel $mcuser" >&2
+    fi
+    if getent group "$mcuser" >/dev/null; then
+      groupdel "$mcuser" || echo "NOTE: could not delete the $mcuser group; run: sudo groupdel $mcuser" >&2
+    fi
+  fi
+  rm -rf --one-file-system "$prefix"
+
+  #############################################################################
+  ### Done
+  echo -e "\nMagrathea is removed."
+  if [[ -n "$purge" ]]; then
+    [[ -e "$mchome" ]] && echo "NOTE: part of $mchome was left (another disk mounted inside it?). Check it by hand."
+    [[ -n "$final" ]] && echo "Your final backups, and how to run them without Magrathea: $final/README.txt"
+    echo "Log out and back in so the $mcuser group drops off your login."
+  else
+    echo "Kept: $mchome, $confdir and the $mcuser user. Run ./MCSuser to install again,"
+    echo "or ./MCSuninstall --purge from the download to delete them too."
+  fi
+  [[ -n "$offbox" ]] && echo "The off-box copies in $offbox were not touched."
+  return 0
+}
+
+#############################################################################
+### The README that goes with the final backups
+
+write_readme_head () {  # write_readme_head: the top of README.txt. Needs: mchome
+  cat <<EOF
+Final backups made by MCSuninstall on $(date '+%Y-%m-%d %H:%M').
+Each file is one whole server folder (world, mods, settings), checked by reading it back.
+
+To run one as your normal user, without Magrathea, you need Java (Minecraft 26.1 and newer needs Java 25,
+1.20.5 to 1.21.x needs Java 21). Unpack it somewhere of your own, then start it from inside its folder.
+Stop it by typing  stop  in the window it runs in.
+
+To put one back into a new Magrathea install instead, unpack it into the servers folder as minecraft:
+  sudo -u minecraft tar -xzf <file> -C $mchome/instance
+
+EOF
+}
+
+write_start_lines () {  # write_start_lines <server> <file>: the lines to unpack and start one server.
+  # Reads the jar and memory from the server's own service.conf, which is inside the backup too. Read as
+  # minecraft, not root: a mod could swap that file for a link to a file only root may read.
+  local s="$1" file="$2" jar ram conf="$mchome/instance/$1/service.conf"
+  jar="$(as_mc sed -n 's/^SERVER=//p' "$conf" 2>/dev/null | tail -n 1 | tr -d "\"'")"
+  ram="$(as_mc sed -n 's/^RAM=//p' "$conf" 2>/dev/null | tail -n 1 | tr -d "\"'")"
+  [[ -z "$jar" || "$jar" == NULL ]] && jar="<the server .jar in that folder>"
+  cat <<EOF
+$s:
+  tar -xzf $file
+  cd $s && java ${ram:+$ram }-jar $jar nogui
+
+EOF
+}
+
+main "$@"; exit
