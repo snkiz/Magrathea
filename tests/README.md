@@ -25,7 +25,21 @@ The scripts are in folders by what they test and what they need:
 `lib.sh` holds the helpers the scripts share (PASS and FAIL lines, the count at the end, running as `minecraft`,
 calling the web API). It is loaded by the scripts, not run on its own.
 
-## Order
+## Running them
+
+`run.sh` runs a group, or everything in order, and lists the scripts that failed at the end:
+
+```
+bash tests/run.sh safe                                  # the safe group: no root, touches nothing
+sudo SUDO_USER=$USER bash tests/run.sh setup            # install Magrathea, make and fill the 'smoke' server
+sudo SUDO_USER=$USER bash tests/run.sh server           # one group: install, server, web, backup or keys
+sudo SUDO_USER=$USER bash tests/run.sh teardown         # remove everything again
+sudo SUDO_USER=$USER bash tests/run.sh all              # all of the above, in order
+```
+
+## By hand, one script at a time
+
+Any script can also run on its own. A known-good order for the main ones:
 
 ```
 sudo SUDO_USER=$USER bash tests/install/full.sh install       # install Magrathea the normal way
