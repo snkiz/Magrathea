@@ -24,6 +24,7 @@ const ICONS = {
   settings: ["M4 6h9", "M17 6h3", "M13 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 12h3", "M11 12h9", "M7 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 18h11", "M19 18h1", "M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"],
   signout: ["M14 4H6v16h8", "M10 12h10", "M16 8l4 4-4 4"],
   bell: ["M6 17V11a6 6 0 0 1 12 0v6", "M4 17h16", "M10 20h4"],
+  players: ["M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6", "M3 20a6 6 0 0 1 12 0", "M16 5a3 3 0 0 1 0 6", "M18 14a6 6 0 0 1 3 6"],
 };
 function icon(name) {
   const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
@@ -145,6 +146,9 @@ function buildShell() {
     /* the server list closes the same ways */
     document.addEventListener("click", (e) => { if (sideOpen() && !e.composedPath().some((el) => el.id === "side" || el.id === "homebtn")) toggleSide(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen()) toggleSide(false, true); });
+    /* and so does the players panel, where it is a panel (narrow screens) */
+    document.addEventListener("click", (e) => { if (playersOpen() && !e.composedPath().some((el) => el.id === "players" || el.id === "playersbtn")) togglePlayers(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && playersOpen()) togglePlayers(false, true); });
   }
 }
 
@@ -307,6 +311,7 @@ function route() {
   if (!main) return;
   stopStreams();
   if (sideOpen()) toggleSide(false);  // a server was picked from the list
+  if (playersOpen()) togglePlayers(false);
   const m = location.hash.match(/^#\/s\/([^/]+)(?:\/([a-z]+))?/);
   if (!m) {
     state.current = null; renderSide();
@@ -328,11 +333,16 @@ function renderServer() {
   const s = state.servers.find((x) => x.name === state.current);
   if (!s) { main.replaceChildren(h("div", { class: "empty" }, "That server does not exist.")); return; }
   const body = h("div", { id: "tabbody" });
-  main.replaceChildren(
+  /* The players panel is kept while switching tabs of the same server, so nothing typed in it is lost. */
+  const old = document.getElementById("players");
+  const keep = old && old.dataset.server === s.name;
+  const panel = keep ? old : h("aside", { class: "players", id: "players", "aria-label": "Players", "data-server": s.name });
+  main.replaceChildren(h("div", { class: "srv-layout" }, h("div", { class: "srv-main" },
     h("div", { class: "row", id: "head" }),
     h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) =>
       h("button", { class: "tab", role: "tab", "aria-selected": String(id === state.tab), onclick: () => { location.hash = `#/s/${s.name}/${id}`; } }, label))),
-    body);
+    body), panel));
+  if (!keep) fillPlayers(s);
   updateHeader(s);
   ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
 }
@@ -349,6 +359,7 @@ function updateHeader(s) {
   if (s.type) bits.unshift(`${s.type} ${s.mc}`);
   if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
   head.replaceChildren(h("h1", { class: "grow" }, s.name),
+    iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
     h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" && s.status_text ? s.status_text : s.state),
     h("span", { class: "muted small" }, bits.join(" · ")),
     h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
@@ -414,7 +425,7 @@ const PROP_GROUPS = {
   identity: ["motd", "level-name"],
   network: ["online-mode", "white-list", "enforce-whitelist", "enforce-secure-profile", "hide-online-players", "enable-status"],
   performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold"],
-  /* These three move to the per-server side panel (#64) when it is built. */
+  /* Shown in the players panel, not on the Settings tab. */
   players: ["max-players", "pvp", "player-idle-timeout"],
   world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "op-permission-level"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
@@ -459,18 +470,11 @@ function serviceForm(s, f, keys, label, ...kids) {
   } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
 }
 
-async function tabSettings(body, s) {
-  let info;
-  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
-  const f = serviceFields(info);
-  /* Shutdown messages sit with the players for now; they move to the players panel (#64) when it is built. */
-  const shutCard = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
-    h("h3", { class: "group" }, "When the server shuts down"),
-    h("div", { class: "grid" }, f.fld("TIMER", "Warning (seconds)"), f.fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), f.fld("SAVEnX", "Goodbye message")));
-
+/* server.properties fields: one small form per group, each saving only its own settings.
+   Shared by the Settings tab and the players panel. redraw is called when a change affects a warning or suggestion. */
+function propKit(s, info, redraw) {
   /* One small form per group, each saving only its own settings. */
   const byKey = Object.fromEntries(info.properties.map((p) => [p.key, p]));
-  const grouped = new Set(Object.values(PROP_GROUPS).flat());
   function propField(key, inputs) {
     const { value, locked } = byKey[key];
     let el;
@@ -492,11 +496,19 @@ async function tabSettings(body, s) {
       if (!Object.keys(values).length) return toast("Nothing changed");
       try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply.");
         /* redraw only when a warning or suggestion depends on what changed, so edits in the other cards are kept */
-        if (Object.keys(values).some((k) => k === "online-mode" || PROP_SUGGEST[k])) setTimeout(() => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } }, 300); } catch (x) { toast(x.message, true); }
+        if (redraw && Object.keys(values).some((k) => k === "online-mode" || PROP_SUGGEST[k])) setTimeout(redraw, 300); } catch (x) { toast(x.message, true); }
     } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
   }
   const has = (g) => PROP_GROUPS[g].some((k) => byKey[k]);
   const section = (g, title, inputs) => has(g) ? [h("h3", { class: "group" }, title), grid(PROP_GROUPS[g], inputs)] : [];
+  return { byKey, propField, grid, propForm, has, section };
+}
+
+async function tabSettings(body, s) {
+  let info;
+  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
+  const { byKey, grid, propForm, has, section } = propKit(s, info, () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } });
+  const grouped = new Set(Object.values(PROP_GROUPS).flat());
 
   const mainIn = {};
   const mainCard = info.properties.length
@@ -506,8 +518,6 @@ async function tabSettings(body, s) {
         ...section("network", "Network and whitelist", mainIn),
         ...section("performance", "Performance", mainIn)))
     : h("div", { class: "card" }, h("h2", {}, "Game server"), h("p", { class: "muted" }, "No server.properties yet. It is created on first run."));
-  const playIn = {};
-  const playProps = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
   const worldIn = {};
   const worldCard = has("world") || has("newworld") ? h("div", { class: "card" }, h("h2", {}, "World"), propForm("Save world settings", worldIn,
     ...section("world", "World rules", worldIn),
@@ -528,15 +538,44 @@ async function tabSettings(body, s) {
     propForm("Save these settings", restIn, h("div", { class: "field" }, filter), restGrid))) : null;
   const onlineOff = info.properties.some((p) => p.key === "online-mode" && p.value === "false");
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is false: the server does not check players against Mojang, so anyone can join as any name, including an operator's. Use this only on purpose, for example behind a trusted proxy.") : null;
+  body.append(...[runNote(s.name), onlineNote, mainCard, worldCard, packCard, restCard].filter(Boolean));
+}
+
+/* ---------- players panel: on the right of a server's page on wide screens, a panel from the players button on narrow ones ----------
+   For now it holds the whitelist, the player limits and the shutdown messages. Who is online and the tick rate come later (#54, #64). */
+async function fillPlayers(s) {
+  const panel = document.getElementById("players");
+  if (!panel) return;
+  const close = h("button", { class: "btn small players-close", onclick: () => togglePlayers(false, true) }, "Close");
+  const top = h("div", { class: "row" }, h("h2", { class: "grow" }, "Players"), close);
+  panel.replaceChildren(top, h("p", { class: "muted small" }, "Loading…"));
+  let info;
+  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { panel.replaceChildren(top, h("p", { class: "err" }, e.message)); return; }
+  if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
+  const { grid, propForm, has } = propKit(s, info);
   const pname = h("input", { type: "text", maxlength: "16", placeholder: "Minecraft name", "aria-label": "Minecraft name" });
   const pop = h("input", { type: "checkbox", id: "pop" });
   const addPlayer = h("form", { onsubmit: async (e) => {
     e.preventDefault(); if (!pname.value.trim()) return;
     try { const r = await api("POST", `/api/instances/${s.name}/players`, { name: pname.value.trim(), op: pop.checked }); toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`); pname.value = ""; pop.checked = false; } catch (x) { toast(x.message, true); }
   } }, h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
-    h("div", { class: "row" }, h("div", { class: "grow" }, pname), h("label", { for: "pop", style: "margin:0" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
-  const playerCard = h("div", { class: "card" }, h("h2", {}, "Players"), addPlayer, playProps, shutCard);
-  body.append(...[runNote(s.name), onlineNote, mainCard, playerCard, worldCard, packCard, restCard].filter(Boolean));
+    h("div", { class: "field" }, pname), h("div", { class: "row" }, h("label", { for: "pop", class: "grow" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
+  const playIn = {};
+  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
+  const f = serviceFields(info);
+  const shut = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
+    h("h3", { class: "group" }, "When the server shuts down"),
+    f.fld("TIMER", "Warning (seconds)"), f.fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), f.fld("SAVEnX", "Goodbye message"));
+  panel.replaceChildren(...[top, h("p", { class: "muted small" }, "Who is online will show here once the server can report it."), addPlayer, limits, shut].filter(Boolean));
+}
+const playersOpen = () => !!document.querySelector(".shell.players-open");
+function togglePlayers(open = !playersOpen(), refocus = false) {
+  const shell = document.querySelector(".shell"), btn = document.getElementById("playersbtn");
+  if (!shell) return;
+  shell.classList.toggle("players-open", open);
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+  if (open) { const first = document.querySelector("#players input") || document.querySelector("#players button"); if (first) first.focus(); }
+  else if (refocus && btn) btn.focus();
 }
 
 /* ---------- jobs ---------- */
