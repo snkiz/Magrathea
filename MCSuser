@@ -5,12 +5,14 @@
 #   $prefix  (/opt/mcs)       the Magrathea program. Owned by root, so nothing running as the
 #                             minecraft user (a mod, the web page) can change the code.
 #   $mchome  (/opt/minecraft) your servers, backups and settings. Owned by minecraft.
-# The folders come from mcs/lib/MCS/paths.conf. To install somewhere else, pass them in:
+# The folders come from mcs/lib/MCS/paths.conf. To install somewhere else (meant for packagers), pass them in:
 #   ./MCSuser --prefix /usr/lib/magrathea --home /srv/minecraft
 # The installed copy of paths.conf records what you chose, and every MCS tool reads it.
 SKEL="$(cd "$(dirname "$(readlink -f "$0")")/mcs" && pwd)"
 ARGS=("$@")  # kept for the sudo re-run below; reading the options uses them up
 USAGE="Usage: ./MCSuser [--prefix DIR] [--home DIR] [--conf DIR] [--bin DIR]
+Most people run plain ./MCSuser. The options are for packagers: leave them out unless you know
+exactly why you need other folders. The defaults are what Magrathea is tested with.
   --prefix  the Magrathea program        (default from paths.conf: /opt/mcs)
   --home    your servers and backups     (default: /opt/minecraft)
   --conf    keys and root-only settings  (default: /etc/MCS)
@@ -40,6 +42,12 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown option: $1" >&2; echo "$USAGE" >&2; exit 1 ;;
   esac
 done
+# Caution tape, not a stop sign: say so (once, after the sudo re-run) if a folder differs from paths.conf.
+if [[ $(id -u) -eq 0 ]] && [[ "$prefix" != "$(conf_get PREFIX)" || "$mchome" != "$(conf_get MCS_HOME)" ||
+      "$confdir" != "$(conf_get CONF_DIR)" || "$bindir" != "$(conf_get BIN_DIR)" ]]; then
+  echo "NOTE: installing to folders you chose. This is meant for packagers; the defaults are what"
+  echo "      Magrathea is tested with. Use the same options every time you update."
+fi
 check_dir "--prefix" "$prefix"; check_dir "--home" "$mchome"
 check_dir "--conf" "$confdir"; check_dir "--bin" "$bindir"
 prefix="${prefix%/}"; mchome="${mchome%/}"; confdir="${confdir%/}"; bindir="${bindir%/}"

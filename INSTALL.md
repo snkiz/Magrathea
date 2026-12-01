@@ -133,6 +133,36 @@ journalctl -u MCS@<server> -f      # the console
 | `/opt/minecraft/.config/MCS` | Magrathea's settings |
 | `/etc/MCS` | login keys and the off-box settings (root-owned) |
 
+These are the defaults. Every Magrathea tool reads its folders from one file, `lib/MCS/paths.conf` in the program
+folder, which records where this install put things.
+
+### Installing somewhere else (for packagers)
+
+**Most people should skip this.** The defaults above are what Magrathea is tested with, and there is no reason to
+change them unless you are building a package for a distribution or know exactly why you need other folders.
+A wrong choice here can leave the program somewhere the `minecraft` user can write, which undoes the protection
+described under "Who can do what".
+
+Give MCSuser the folders you want. Leave out any you are happy with:
+
+```
+./MCSuser --prefix /usr/lib/magrathea --home /srv/minecraft --conf /etc/magrathea --bin /usr/bin
+```
+
+| Option | Default | What goes there |
+| --- | --- | --- |
+| `--prefix` | `/opt/mcs` | the Magrathea program |
+| `--home` | `/opt/minecraft` | your servers, backups and settings |
+| `--conf` | `/etc/MCS` | login keys and other root-only settings |
+| `--bin` | `/usr/local/bin` | the `MCS...` commands |
+
+Folders must be full paths made of letters, numbers, `.`, `_`, `-` and `/`. MCSuser writes your choice into the
+installed `paths.conf` and into the systemd units. Editing that file by hand afterwards does not move anything.
+The user stays `minecraft`: the systemd units and the polkit rule name it.
+
+Run MCSuser with the same options every time you update. Moving an existing install to new folders is not supported
+yet, and the steps under "There is no uninstaller yet" assume the defaults.
+
 ## Who can do what (so you know what to trust)
 
 - Only root can make or revoke login keys and set up the off-box copy.
@@ -145,9 +175,9 @@ journalctl -u MCS@<server> -f      # the console
 
 ## Updating
 
-Pull the new files and run `./MCSuser` again. It replaces `/opt/mcs`; servers and backups are left
-alone. If the web page is running it is restarted so it uses the new version, which stops any job
-running in it (a download, for example) and signs everyone out; Minecraft servers keep running.
+Pull the new files and run `./MCSuser` again (with the same options, if you chose your own folders). It replaces
+`/opt/mcs`; servers and backups are left alone. If the web page is running it is restarted so it uses the new version,
+which stops any job running in it (a download, for example) and signs everyone out; Minecraft servers keep running.
 
 ## There is no uninstaller yet
 
