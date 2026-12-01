@@ -8,6 +8,7 @@ the same problems the loader would complain about at startup, minutes earlier an
   * a mod needs another mod that is not installed (for example Fabric API),
   * a mod needs a newer or older version of something than is installed,
   * a mod needs a newer Java, or a different Minecraft version, than this server has,
+  * a mod needs a newer (or older) Fabric Loader than the server jar carries,
   * two mods say they cannot be used together,
   * a Forge or NeoForge mod sitting on a Fabric server.
 
@@ -208,6 +209,47 @@ def _plugin_info(text: str) -> dict:
     return {"id": name, "name": name, "version": field("version"), "depends": {d: "*" for d in deps}, "breaks": {}, "provides": [], "nested": []}
 
 
+LOADER_LIB = Path("libraries/net/fabricmc/fabric-loader")
+
+
+def fabric_loader_version(server_dir: Path) -> str:
+    """The Fabric Loader version this server runs ('0.18.1'); '' if it cannot be told. Nothing is run.
+
+    Looks, in order, at: the install.properties file inside the server jar named in service.conf (the Fabric
+    server launcher carries one), the jar's file name (Magrathea saves it as
+    fabric-server-mc.X-loader.Y-launcher.Z.jar), and the loader the launcher downloaded into libraries/ on an
+    earlier start, if there is only one there.
+    """
+    jar_name = ""
+    try:
+        for line in (server_dir / "service.conf").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("SERVER="):
+                jar_name = line.split("=", 1)[1].strip().strip('"')
+                break
+    except OSError:
+        pass
+    # Only a plain file name in the server's own folder: this never opens a file elsewhere on the machine.
+    if jar_name and "/" not in jar_name and jar_name not in (".", ".."):
+        try:
+            with zipfile.ZipFile(server_dir / jar_name) as z:
+                info = z.getinfo("install.properties")
+                if info.file_size <= 4096:
+                    for line in z.read(info).decode("utf-8", "replace").splitlines():
+                        k, _, v = line.partition("=")
+                        if k.strip() == "fabric-loader-version" and parse_version(v.strip()):
+                            return v.strip()
+        except (OSError, KeyError, zipfile.BadZipFile, RuntimeError):
+            pass
+        m = re.search(r"-loader\.([0-9][0-9A-Za-z.+-]*?)-launcher\.", jar_name)
+        if m and parse_version(m.group(1)):
+            return m.group(1)
+    try:
+        found = [p.name for p in (server_dir / LOADER_LIB).iterdir() if p.is_dir() and parse_version(p.name)]
+    except OSError:
+        found = []
+    return found[0] if len(found) == 1 else ""  # two or more: cannot tell which one the jar uses
+
+
 def java_major(java_home: str) -> str:
     """The Java version string of a JDK folder ('21.0.8'), from its release file; '' if unknown."""
     try:
@@ -237,6 +279,7 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
     jars = sorted(folder.glob("*.jar")) if folder.is_dir() else []
     mods = [(j, read_jar(j)) for j in jars]
     java_ver = java_major(java_home)
+    loader_ver = fabric_loader_version(server_dir) if loader == "fabric" else ""
 
     def add(level, kind, jar, info, text, fix=""):
         problems.append({"level": level, "kind": kind, "mod": (info or {}).get("name") or jar.stem, "file": jar.name, "text": text, "fix": fix})
@@ -279,6 +322,12 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
                 if java_ver and not satisfies(java_ver, spec):
                     add("bad", "java", jar, info, f"{info['name']} needs Java {_spec_text(spec)}, but this server uses Java {java_ver}.",
                         "Choose a newer Java in Settings if one is installed, or remove the mod.")
+            elif dep in ("fabricloader", "fabric-loader"):
+                if loader_ver and not satisfies(loader_ver, spec):
+                    add("bad", "loader", jar, info,
+                        f"{info['name']} needs Fabric Loader {_spec_text(spec)}, but this server has {loader_ver}.",
+                        "Download the Fabric server jar again in the Mods tab (it picks the newest stable "
+                        "Fabric Loader), or use a version of this mod that works with the loader you have.")
             elif dep in FROM_LOADER and dep not in provided:
                 continue  # the loader's version, and so what it carries, is not known here
             elif dep not in provided:
