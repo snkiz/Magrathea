@@ -5,8 +5,8 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
-MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
-I=/opt/minecraft/instance
+MCW="sudo ${BIN_DIR}/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
+I=${DATA_DIR}/instance
 
 req POST /api/login "{\"key\":\"$TOKEN\"}"; want "login" 200
 rm -rf $I/wd1 $I/wd2 2>/dev/null

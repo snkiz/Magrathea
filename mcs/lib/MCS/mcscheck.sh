@@ -7,8 +7,14 @@
 # It looks at a few things MCS relies on. It is NOT a security audit.
 #
 # Exit: 0 as expected, 1 something is worth a look, 2 part of it could not be checked.
-mcuser=minecraft
 prefix="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
+conf_get () {  # conf_get <NAME> <default>: NAME= from the installed paths.conf, or the default
+  local v; v="$(sed -n "s/^$1=//p" "$prefix/lib/MCS/paths.conf" 2>/dev/null | tail -n 1)"
+  echo "${v:-$2}"
+}
+mcuser="$(conf_get MCUSER minecraft)"
+confdir="$(conf_get CONF_DIR /etc/MCS)"
+bindir="$(conf_get BIN_DIR /usr/local/bin)"
 owner="${1:-$SUDO_USER}"   # the person who runs the servers
 [[ $(id -u) -eq 0 ]] || { echo "Run this with sudo." >&2; exit 2; }
 
@@ -75,7 +81,7 @@ fi
 
 # The program, its units and its commands must belong to root and be writable by nobody else.
 paths=()
-for p in "$prefix" /etc/MCS /etc/systemd/system/MCS* /usr/local/bin/MCS* /etc/profile.d/mcs.sh /etc/polkit-1/rules.d/50-mcs.rules; do
+for p in "$prefix" "$confdir" /etc/systemd/system/MCS* "$bindir"/MCS* /etc/profile.d/mcs.sh /etc/polkit-1/rules.d/50-mcs.rules; do
   [[ -e "$p" ]] && paths+=("$p")
 done
 wrong="$(find "${paths[@]}" ! -type l \( ! -user root -o -perm /022 \) -print 2>/dev/null | head -n 5)"

@@ -25,9 +25,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-STATE_DIR = "/etc/MCS"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mcspaths  # noqa: E402  the install folders, from paths.conf (never from the environment)
+
+STATE_DIR = str(mcspaths.CONF_DIR)
 STATE_FILE = STATE_DIR + "/remote.json"
-INSTANCES = Path("/opt/minecraft/instance")
+INSTANCES = mcspaths.MCS_HOME / "instance"
 GROUP = "minecraft"
 NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 
@@ -183,7 +186,7 @@ def apply(name: str, path: Path = Path("server.properties")) -> int:
 def need_root() -> None:
     if os.geteuid() != 0:
         print("This needs sudo; asking for it (Ctrl+C to cancel).", file=sys.stderr)
-        os.execvp("sudo", ["sudo", "-H", "/usr/local/bin/MCSrcon", *sys.argv[1:]])
+        os.execvp("sudo", ["sudo", "-H", str(mcspaths.BIN_DIR / "MCSrcon"), *sys.argv[1:]])
 
 
 def server_exists(name: str) -> bool:

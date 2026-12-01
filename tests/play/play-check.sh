@@ -11,8 +11,8 @@ set -u
 T="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 INST=smoke
 S="MCS@$INST"
-D=/opt/minecraft/instance/$INST
-FETCH=/opt/mcs/bin/MCSfetch
+D=${DATA_DIR}/instance/$INST
+FETCH=${PROG_DIR}/bin/MCSfetch
 
 ### Who is playing
 # The variable wins, then local.conf (read as text, not run), then ask.

@@ -5,7 +5,7 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 [[ $(id -u) -eq 0 ]] || { echo "run as root"; exit 1; }
-CHECK=/opt/mcs/lib/MCS/mcscheck.sh
+CHECK=${PROG_DIR}/lib/MCS/mcscheck.sh
 RULE=/etc/polkit-1/rules.d/48-mcs-test.rules
 WHO=mcschecktest
 cleanup () { rm -f "$RULE"; chmod go-w "$CHECK" 2>/dev/null; id $WHO >/dev/null 2>&1 && userdel -r $WHO >/dev/null 2>&1; }

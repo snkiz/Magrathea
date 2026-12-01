@@ -26,6 +26,11 @@ The scripts are in folders by what they test and what they need:
   a `PLAYER=yourname` line in `tests/local.conf` (git ignores that file), or a question. Never put it in a script.
   The other groups use public stand-in names (Notch, jeb_) and need no account.
 
+The scripts take Magrathea's folders from `mcs/lib/MCS/paths.conf` (through `lib.sh`), so they follow the defaults.
+To test the packager options, set any of `MAGRATHEA_TEST_PREFIX`, `MAGRATHEA_TEST_HOME`, `MAGRATHEA_TEST_CONF` or
+`MAGRATHEA_TEST_BIN` when you start them, e.g. `sudo SUDO_USER=$USER MAGRATHEA_TEST_PREFIX=/usr/lib/magrathea bash
+tests/run.sh all`. The installs in the tests then pass the matching options to MCSuser.
+
 `lib.sh` holds the helpers the scripts share (PASS and FAIL lines, the count at the end, running as `minecraft`,
 calling the web API). It is loaded by the scripts, not run on its own.
 

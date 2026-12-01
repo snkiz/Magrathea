@@ -7,6 +7,13 @@ name: Tests (hosted runner trial)
 
 on:
   workflow_dispatch:
+    # Optional: install into other folders, to test the packager options (MCSuser --prefix and friends).
+    # Leave them empty for a normal default install.
+    inputs:
+      prefix: {description: "Program folder (empty = /opt/mcs)", required: false, default: ""}
+      home: {description: "Data folder (empty = /opt/minecraft)", required: false, default: ""}
+      conf: {description: "Config folder (empty = /etc/MCS)", required: false, default: ""}
+      bin: {description: "Command folder (empty = /usr/local/bin)", required: false, default: ""}
 
 permissions:
   contents: read
@@ -33,7 +40,15 @@ jobs:
       - name: Full suite (run.sh all)
         # "runner" is the runner's normal user; run.sh needs one for the installer and the web tests.
         shell: bash
-        run: sudo SUDO_USER=runner bash tests/run.sh all 2>&1 | tee suite.log
+        # The folders go in through env, not pasted into the command, so a typed value can't become a command.
+        env:
+          T_PREFIX: ${{ inputs.prefix }}
+          T_HOME: ${{ inputs.home }}
+          T_CONF: ${{ inputs.conf }}
+          T_BIN: ${{ inputs.bin }}
+        run: |
+          sudo SUDO_USER=runner MAGRATHEA_TEST_PREFIX="$T_PREFIX" MAGRATHEA_TEST_HOME="$T_HOME" \
+            MAGRATHEA_TEST_CONF="$T_CONF" MAGRATHEA_TEST_BIN="$T_BIN" bash tests/run.sh all 2>&1 | tee suite.log
 
       - name: Keep the log
         if: always()

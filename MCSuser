@@ -5,10 +5,78 @@
 #   $prefix  (/opt/mcs)       the Magrathea program. Owned by root, so nothing running as the
 #                             minecraft user (a mod, the web page) can change the code.
 #   $mchome  (/opt/minecraft) your servers, backups and settings. Owned by minecraft.
-mcuser=minecraft
-mchome="/opt/$mcuser"
-prefix="/opt/mcs"
+# The folders come from mcs/lib/MCS/paths.conf. To install somewhere else (meant for packagers), pass them in:
+#   ./MCSuser --prefix /usr/lib/magrathea --home /srv/minecraft
+# The installed copy of paths.conf records what you chose, and every MCS tool reads it.
 SKEL="$(cd "$(dirname "$(readlink -f "$0")")/mcs" && pwd)"
+ARGS=("$@")  # kept for the sudo re-run below; reading the options uses them up
+USAGE="Usage: ./MCSuser [--prefix DIR] [--home DIR] [--conf DIR] [--bin DIR]
+Most people run plain ./MCSuser. The options are for packagers: leave them out unless you know
+exactly why you need other folders. The defaults are what Magrathea is tested with.
+  --prefix  the Magrathea program        (default from paths.conf: /opt/mcs)
+  --home    your servers and backups     (default: /opt/minecraft)
+  --conf    keys and root-only settings  (default: /etc/MCS)
+  --bin     where the MCS commands go    (default: /usr/local/bin)
+Run it again with the same folders to update. Moving an existing install is not supported yet."
+#############################################################################
+### Folders
+conf_get () {  # conf_get <NAME>: the value of NAME= in the source paths.conf (the last one wins)
+  sed -n "s/^$1=//p" "$SKEL/lib/MCS/paths.conf" | tail -n 1
+}
+check_dir () {  # check_dir <what> <value>: a full path of plain characters, not / itself, no . or .. parts, or stop.
+  # Plain characters only: these values are written into unit files and paths.conf with sed.
+  [[ "$2" =~ ^/[A-Za-z0-9._-][A-Za-z0-9._/-]*$ && "$2/" != */../* && "$2/" != */./* ]] && return 0
+  echo "$1 must be a full path made of letters, numbers, . _ - and /: '$2'" >&2; exit 1
+}
+[[ -f "$SKEL/lib/MCS/paths.conf" ]] || { echo "Cannot find mcs/lib/MCS/paths.conf next to this script." >&2; exit 1; }
+prefix="$(conf_get PREFIX)"; mchome="$(conf_get MCS_HOME)"
+confdir="$(conf_get CONF_DIR)"; bindir="$(conf_get BIN_DIR)"; mcuser="$(conf_get MCUSER)"
+while [[ $# -gt 0 ]]; do
+  [[ "$1" == --* && "$1" != --help && $# -lt 2 ]] && { echo "$1 needs a folder after it." >&2; exit 1; }
+  case "$1" in
+    --prefix) prefix="${2:-}"; shift 2 ;;
+    --home)   mchome="${2:-}"; shift 2 ;;
+    --conf)   confdir="${2:-}"; shift 2 ;;
+    --bin)    bindir="${2:-}"; shift 2 ;;
+    -h|--help) echo "$USAGE"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; echo "$USAGE" >&2; exit 1 ;;
+  esac
+done
+# Caution tape, not a stop sign: say so (once, after the sudo re-run) if a folder differs from paths.conf.
+if [[ $(id -u) -eq 0 ]] && [[ "$prefix" != "$(conf_get PREFIX)" || "$mchome" != "$(conf_get MCS_HOME)" ||
+      "$confdir" != "$(conf_get CONF_DIR)" || "$bindir" != "$(conf_get BIN_DIR)" ]]; then
+  echo "NOTE: installing to folders you chose. This is meant for packagers; the defaults are what"
+  echo "      Magrathea is tested with. Use the same options every time you update."
+fi
+check_dir "--prefix" "$prefix"; check_dir "--home" "$mchome"
+check_dir "--conf" "$confdir"; check_dir "--bin" "$bindir"
+prefix="${prefix%/}"; mchome="${mchome%/}"; confdir="${confdir%/}"; bindir="${bindir%/}"
+# The services' sandboxes hide some folders on purpose. ProtectHome= in every unit hides /home, /root and
+# /run/user; the servers (MCS@ and MCSinit@) also hide /srv, /var and /media with InaccessiblePaths=,
+# so a mod cannot look at other services' data there.
+in_hidden () {  # in_hidden <folder> <hidden...>: prints the hidden folder <folder> is inside, if any
+  local d="$1" h; shift
+  for h in "$@"; do [[ "$d" == "$h" || "$d" == "$h"/* ]] && { echo "$h"; return 0; }; done
+  return 1
+}
+if h="$(in_hidden "$prefix" /home /root /run/user /srv /var /media /lost+found)"; then
+  echo "$prefix is inside $h, which the servers' sandbox hides, so a server could not start." >&2
+  echo "Choose a program folder outside /home, /root, /srv, /var and /media (for example /usr/lib/magrathea)." >&2
+  exit 1
+fi
+for d in "$mchome" "$confdir"; do
+  if h="$(in_hidden "$d" /home /root /run/user /lost+found)"; then
+    echo "$d is inside $h, which every Magrathea service's sandbox hides, so it could not be used." >&2
+    echo "Choose a folder outside /home and /root." >&2; exit 1
+  fi
+done
+# /srv and /var/lib are the standard places for a service's data, so those are allowed for the data folder.
+# The servers' sandbox then swaps that hidden folder for an empty one and puts back only the one server's
+# own folder (see render below), so the rest of /srv or /var stays out of the game's sight.
+datahide="$(in_hidden "$mchome" /srv /var /media || true)"
+# The user name is also written into the systemd units and the polkit rule, which do not read
+# paths.conf yet, so it cannot be changed.
+[[ "$mcuser" == minecraft ]] || { echo "MCUSER in paths.conf must be minecraft for now." >&2; exit 1; }
 GREET="NOT AN OFFICIAL MINECRAFT PRODUCT.
 NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
@@ -22,7 +90,7 @@ your data are reset, so you can run it again if you have permission issues."
 # Sudo check
 if [[ $(id -u) -ne 0 ]]; then
   echo "Hello ${USER}, you are not root. We will need that. Running with sudo (Ctrl+C to exit)." >&2
-  exec sudo "$0" "$@"
+  exec sudo "$0" "${ARGS[@]}"
 fi
 [[ -n "$SUDO_USER" && "$SUDO_USER" != root ]] || { echo "Run this as a normal user via sudo, not as root directly." >&2; exit 1; }
 [[ -d "$SKEL/bin" && -d "$SKEL/lib" ]] || { echo "Cannot find the Magrathea program files next to this script ($SKEL)." >&2; exit 1; }
@@ -47,6 +115,9 @@ chown -R root:root "$prefix.new"
 find "$prefix.new" -type d -exec chmod 755 {} +
 find "$prefix.new" -type f -exec chmod 644 {} +
 chmod 755 "$prefix.new"/bin/*
+# Record the folders chosen for this install, so every MCS tool reads the same ones.
+sed -i -e "s|^PREFIX=.*|PREFIX=$prefix|" -e "s|^MCS_HOME=.*|MCS_HOME=$mchome|" \
+  -e "s|^CONF_DIR=.*|CONF_DIR=$confdir|" -e "s|^BIN_DIR=.*|BIN_DIR=$bindir|" "$prefix.new/lib/MCS/paths.conf"
 [[ -d "$prefix" ]] && mv "$prefix" "$prefix.old"
 mv "$prefix.new" "$prefix"
 rm -rf "${prefix:?}.old"
@@ -56,9 +127,19 @@ rm -rf "${prefix:?}.old"
 # minecraft user can write.
 echo -e "
 installing the systemd services..."
-render () {  # render <file> <destination>: the units are written for /opt/mcs and /opt/minecraft
+render () {  # render <file> <destination>: the units are written for /opt/mcs, /opt/minecraft and /etc/MCS
   local t; t="$(mktemp)"
-  sed -e "s|/opt/mcs|$prefix|g" -e "s|/opt/minecraft|$mchome|g" "$1" > "$t"
+  # Each default is swapped for a marker first, so a chosen folder that happens to contain
+  # another default (say /opt/mcs-data) is not changed a second time.
+  sed -e "s|/opt/mcs|@PREFIX@|g" -e "s|/opt/minecraft|@HOME@|g" -e "s|/etc/MCS|@CONF@|g" \
+      -e "s|@PREFIX@|$prefix|g" -e "s|@HOME@|$mchome|g" -e "s|@CONF@|$confdir|g" "$1" > "$t"
+  # Data folder inside a folder the servers' sandbox hides (say /srv/minecraft): instead of hiding all
+  # of /srv, the server gets an empty, read-only /srv with only its own folder put back into it.
+  # Set here by root, in a root-owned unit; the minecraft user cannot change it.
+  if [[ -n "$datahide" ]] && grep -q '^InaccessiblePaths=' "$t" && grep -q '^ReadWritePaths=.*/instance/%i$' "$t"; then
+    sed -i -E -e "/^InaccessiblePaths=/ s# -?$datahide( |\$)#\1#" \
+      -e "/^InaccessiblePaths=/ a TemporaryFileSystem=$datahide:ro\nBindPaths=$mchome/instance/%i" "$t"
+  fi
   install -m 644 -o root -g root "$t" "$2"; rm -f "$t"
 }
 for u in MCS@.service MCS@.socket MCSinit@.service MCScred.socket MCScred.service MCSweb.service MCSbackup.service MCSbackup.timer MCSoffbox.service MCSoffbox.timer; do
@@ -92,39 +173,39 @@ if ! command -v setfacl >/dev/null; then
 fi
 
 # Web login keys. MCSkey and MCSoffbox run straight from the root-owned program folder, so the
-# minecraft user (and any mod) cannot change them. The keys live in /etc/MCS, readable by the
+# minecraft user (and any mod) cannot change them. The keys live in $confdir (/etc/MCS by default), readable by the
 # $mcuser group but writable only by root: the web service can check a key but not make or
 # revoke one, and neither can a mod or anyone who is only in the $mcuser group.
 printf '#!/bin/sh
 # Added by MCSuser: run the root-owned MCSkey tool (asks for sudo itself).
 exec python3 -I %s/lib/MCS/mcskey.py "$@"
-' "$prefix" > /usr/local/bin/MCSkey
-chmod 755 /usr/local/bin/MCSkey
+' "$prefix" > "$bindir/MCSkey"
+chmod 755 "$bindir/MCSkey"
 # The key broker: it makes the CurseForge requests. Only root can read an owner's own key.
 printf '#!/bin/sh
 # Added by MCSuser: run the root-owned MCScred tool (asks for sudo itself when it needs it).
 exec python3 -I -B %s/lib/MCS/mcscred.py "$@"
-' "$prefix" > /usr/local/bin/MCScred
-chmod 755 /usr/local/bin/MCScred
+' "$prefix" > "$bindir/MCScred"
+chmod 755 "$bindir/MCScred"
 # The owner's switch for RCON and the management server (asks for sudo itself).
 printf '#!/bin/sh
 # Added by MCSuser: run the root-owned MCSrcon tool (asks for sudo itself).
 exec python3 -I %s/lib/MCS/mcsrcon.py "$@"
-' "$prefix" > /usr/local/bin/MCSrcon
-chmod 755 /usr/local/bin/MCSrcon
+' "$prefix" > "$bindir/MCSrcon"
+chmod 755 "$bindir/MCSrcon"
 # The off-box backup copy: its timer is only enabled by `sudo MCSoffbox set <folder>`.
 printf '#!/bin/sh
 # Added by MCSuser: run the root-owned MCSoffbox tool (asks for sudo itself).
 exec python3 -I %s/lib/MCS/mcsoffbox.py "$@"
-' "$prefix" > /usr/local/bin/MCSoffbox
-chmod 755 /usr/local/bin/MCSoffbox
-install -d -m 750 -o root -g "$mcuser" /etc/MCS
-install -d -m 700 -o root -g root /etc/MCS/cred
+' "$prefix" > "$bindir/MCSoffbox"
+chmod 755 "$bindir/MCSoffbox"
+install -d -m 750 -o root -g "$mcuser" "$confdir"
+install -d -m 700 -o root -g root "$confdir/cred"
 # The project's CurseForge key goes here, root only, not into the program folder. Updating replaces it.
-install -m 600 -o root -g root "$(dirname "$SKEL")/curseforge-project" /etc/MCS/cred/curseforge-project
+install -m 600 -o root -g root "$(dirname "$SKEL")/curseforge-project" "$confdir/cred/curseforge-project"
 systemctl enable --now MCScred.socket >/dev/null 2>&1 || echo "NOTE: could not start the key broker; run: sudo systemctl enable --now MCScred.socket"
-[[ -f /etc/MCS/keys.json ]] && chown root:"$mcuser" /etc/MCS/keys.json && chmod 640 /etc/MCS/keys.json
-[[ -f /etc/MCS/remote.json ]] && chown root:"$mcuser" /etc/MCS/remote.json && chmod 640 /etc/MCS/remote.json
+[[ -f "$confdir/keys.json" ]] && chown root:"$mcuser" "$confdir/keys.json" && chmod 640 "$confdir/keys.json"
+[[ -f "$confdir/remote.json" ]] && chown root:"$mcuser" "$confdir/remote.json" && chmod 640 "$confdir/remote.json"
 
 # Commands on the PATH. The minecraft user gets the program's bin folder. Your own
 # user gets small root-owned shims that run each tool AS minecraft through sudo,
@@ -137,8 +218,8 @@ fi
 PROFILE
 chmod 644 /etc/profile.d/mcs.sh
 for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSbackup MCShelp; do
-  printf '#!/bin/sh\n# Added by MCSuser: runs the MCS tool as the %s user.\nexec sudo -u %s -H %s/bin/%s "$@"\n' "$mcuser" "$mcuser" "$prefix" "$t" > "/usr/local/bin/$t"
-  chmod 755 "/usr/local/bin/$t"
+  printf '#!/bin/sh\n# Added by MCSuser: runs the MCS tool as the %s user.\nexec sudo -u %s -H %s/bin/%s "$@"\n' "$mcuser" "$mcuser" "$prefix" "$t" > "$bindir/$t"
+  chmod 755 "$bindir/$t"
 done
 
 # Fix PERMS on the data folder (the program folder stays root-owned).

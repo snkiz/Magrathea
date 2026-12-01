@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcsfetch as mf  # noqa: E402
 
-KEY_DIR = "/etc/MCS/cred"
+KEY_DIR = str(mf.mcspaths.CONF_DIR / "cred")
 KEY_FILE = KEY_DIR + "/curseforge"
 KEY_RE = re.compile(r"[A-Za-z0-9$./+=_-]{10,200}")
 
@@ -215,7 +215,7 @@ def serve() -> int:
 def need_root() -> None:
     if os.geteuid() != 0:
         print("This needs sudo; asking for it (Ctrl+C to cancel).", file=sys.stderr)
-        os.execvp("sudo", ["sudo", "-H", "/usr/local/bin/MCScred", *sys.argv[1:]])
+        os.execvp("sudo", ["sudo", "-H", str(mf.mcspaths.BIN_DIR / "MCScred"), *sys.argv[1:]])
 
 
 def _reload() -> None:

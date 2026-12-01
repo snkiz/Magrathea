@@ -62,7 +62,7 @@ CONF_DIR = HOME / ".config" / "MCS"
 OLD_TOKEN_FILE = CONF_DIR / "web.token"  # pre-keys single token; deleted on start
 # Keys are root-owned and only READABLE here: the web service (and so a mod, which runs as
 # the same user) can check a key but cannot add or revoke one. Managed by MCSkey (sudo).
-KEYS_FILE = Path("/etc/MCS/keys.json")
+KEYS_FILE = mf.mcspaths.CONF_DIR / "keys.json"
 EULA_TOKEN = CONF_DIR / "EULA.token"  # in the data folder: the program folder is read-only
 # Settings changed from the web page. In the data folder, so a reinstall keeps them.
 WEB_SETTINGS = CONF_DIR / "web.json"

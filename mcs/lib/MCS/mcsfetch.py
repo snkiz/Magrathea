@@ -38,13 +38,17 @@ import zipfile
 import zlib
 from pathlib import Path
 
-VERSION = "2.0"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mcspaths  # noqa: E402  the install folders and version, from paths.conf and VERSION
+
+VERSION = mcspaths.VERSION
 # Sent with every request so the services can tell who is calling and where to complain.
 UA = f"Magrathea/{VERSION} (https://github.com/snkiz/Magrathea)"
 
 LIB_DIR = Path(__file__).resolve().parent  # the program (root-owned): templates, web files
-# The data folder (servers, backups, config) is separate from the program. MCS_HOME overrides it.
-HOME = Path(os.environ.get("MCS_HOME") or "/opt/minecraft")
+# The data folder (servers, backups, config) is separate from the program. It comes from paths.conf;
+# an MCS_HOME environment variable overrides it (the tests use that). This tool runs as minecraft.
+HOME = Path(os.environ.get("MCS_HOME") or mcspaths.MCS_HOME)
 INSTANCES = HOME / "instance"
 
 ALLOWED_HOSTS = {
@@ -642,7 +646,7 @@ def cmd_jar(a) -> int:
     if prev and prev != r["mc"] and meta.get("mods"):
         warn(f"Minecraft version changed {prev} -> {r['mc']}; run 'MCSfetch update {a.instance}' to move your mods.")
     save_meta(d, meta)
-    if INSTANCES == Path("/opt/minecraft/instance") and not settings_blocker(d, r["file"]):
+    if INSTANCES == mcspaths.MCS_HOME / "instance" and not settings_blocker(d, r["file"]):
         write_settings(a.instance)
     return 0
 

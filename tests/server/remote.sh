@@ -5,7 +5,7 @@
 # Run as root:  sudo bash tests/server/remote.sh
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-P=/opt/minecraft/instance/smoke/server.properties
+P=${DATA_DIR}/instance/smoke/server.properties
 prop () { grep "^$1=" "$P" | tail -1 | cut -d= -f2-; }
 listening () { ss -Hltn "sport = :$1" | grep -q .; }
 start () { since="$(date '+%Y-%m-%d %H:%M:%S')"; systemctl start MCS@smoke; }
@@ -13,7 +13,7 @@ log () { journalctl -u MCS@smoke --since "$since" -o cat --no-pager; }
 set_prop () { as_mc "sed -i '/^$1=/d' $P; echo '$1=$2' >> $P"; }
 
 systemctl stop MCS@smoke 2>/dev/null
-rm -f /etc/MCS/remote.json
+rm -f ${CONF_DIR}/remote.json
 
 echo "-- switched on by hand, not allowed"
 set_prop enable-rcon true
@@ -29,10 +29,10 @@ chk "the log says why" bash -c "journalctl -u MCS@smoke --since '$since' -o cat 
 systemctl stop MCS@smoke
 
 echo "-- only the owner can allow it"
-chk "minecraft user cannot write the permission folder" bash -c '! su minecraft -s /bin/bash -c "touch /etc/MCS/remote.json" 2>/dev/null'
+chk "minecraft user cannot write the permission folder" bash -c '! su minecraft -s /bin/bash -c "touch ${CONF_DIR}/remote.json" 2>/dev/null'
 chk "enable works with sudo/root" bash -c "MCSrcon enable smoke >/tmp/rcon-enable.out"
 chk "enable warns it is unencrypted" grep -q UNENCRYPTED /tmp/rcon-enable.out
-chk "permission file is root:minecraft 640" test "$(stat -c '%U:%G %a' /etc/MCS/remote.json)" = "root:minecraft 640"
+chk "permission file is root:minecraft 640" test "$(stat -c '%U:%G %a' ${CONF_DIR}/remote.json)" = "root:minecraft 640"
 chk "unknown server refused" bash -c '! MCSrcon enable no-such-server >/dev/null 2>&1'
 chk "list shows it" bash -c 'MCSrcon list | grep -q "^smoke: rcon"'
 start
