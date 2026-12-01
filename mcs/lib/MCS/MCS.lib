@@ -5,8 +5,10 @@
 #######################
 ### VAR
 INSTANCE="${1:-}"
-# The data folder (servers, backups, config) is separate from the program. MCS_HOME overrides it.
-mcsH="${MCS_HOME:-/opt/minecraft}"
+# The data folder (servers, backups, config) is separate from the program. It comes from
+# paths.conf next to this file; an MCS_HOME environment variable overrides it (the tests use that).
+mcsH="${MCS_HOME:-$(sed -n 's/^MCS_HOME=//p' "$LIB/paths.conf" 2>/dev/null | tail -n 1)}"
+mcsH="${mcsH:-/opt/minecraft}"
 mcsHI="$mcsH/instance"
 xhWARN="Reminder, xhost +si:localuser:minecraft must be enabled on YOUR profile."
 #############################################################################
