@@ -127,7 +127,7 @@ const footer = () => h("footer", { class: "foot" },
 
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
-    h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "Magrathea"),
+    h("header", { class: "topbar" },
       h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
       h("span", { class: "spacer" }),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
@@ -142,7 +142,7 @@ function buildShell() {
     /* Ask where the click started, not where its target is now: the button redraws its own label, which detaches what was clicked. */
     document.addEventListener("click", (e) => { if (noticeUi.open && !e.composedPath().some((el) => el.id === "notices" || el.id === "noticebtn")) { noticeUi.open = false; renderNotices(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && noticeUi.open) { noticeUi.open = false; renderNotices(); } });
-    /* the phone server list closes the same ways */
+    /* the server list closes the same ways */
     document.addEventListener("click", (e) => { if (sideOpen() && !e.composedPath().some((el) => el.id === "side" || el.id === "homebtn")) toggleSide(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen()) toggleSide(false, true); });
   }
@@ -195,8 +195,8 @@ function fillRunNote(el = document.getElementById("runnote")) {
     h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
 }
 
-/* ---------- phones: the server list is a panel that opens from the home button ----------
-   Wide screens keep the list at the side and never see the button (style.css hides it). */
+/* ---------- the server list: a panel that opens from the home button, at every width ----------
+   The home page shows the servers as cards; the panel is the quick way to jump between them from anywhere. */
 const sideOpen = () => !!document.querySelector(".shell.side-open");
 function toggleSide(open = !sideOpen(), refocus = false) {
   const shell = document.querySelector(".shell"), btn = document.getElementById("homebtn");
@@ -261,6 +261,29 @@ async function refreshServers() {
   renderSide();
   const cur = state.servers.find((s) => s.name === state.current);
   if (cur) updateHeader(cur);
+  else if (!state.current) renderHome();
+}
+
+/* ---------- home: one card per server, and a tile to make a new one ---------- */
+function renderHome() {
+  const main = document.getElementById("main");
+  if (!main) return;
+  const sig = JSON.stringify(state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]));
+  if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
+  main.dataset.home = sig;
+  const card = (s) => {
+    const up = s.state === "active";
+    const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
+    if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
+    return h("a", { class: "srv-card", href: `#/s/${encodeURIComponent(s.name)}/console` },
+      h("span", { class: "nm" }, s.name),
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), up && s.status_text ? s.status_text : s.state),
+      h("span", { class: "muted small" }, bits.join(" · ")));
+  };
+  main.replaceChildren(...[h("h1", {}, "Servers"),
+    state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
+    h("div", { class: "home-grid" }, ...state.servers.map(card),
+      h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server")))].filter(Boolean));
 }
 
 function renderSide() {
@@ -269,7 +292,7 @@ function renderSide() {
   const sig = JSON.stringify([state.current, state.servers.map((x) => [x.name, x.state, x.type, x.mc])]);
   if (side.dataset.sig === sig) return;
   side.dataset.sig = sig;
-  side.replaceChildren(h("div", { class: "side-in" }, h("h3", {}, "Servers"),
+  side.replaceChildren(h("div", { class: "side-in" }, h("a", { class: "srv home-link", href: "#/", "aria-current": state.current ? false : "page" }, "All servers"), h("h3", {}, "Servers"),
     ...state.servers.map((s) => h("button", { class: "srv", "aria-current": s.name === state.current ? "page" : false, onclick: () => { location.hash = `#/s/${s.name}/${state.tab}`; } },
       h("span", { class: "dot " + s.state }),
       h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet")))),
@@ -283,18 +306,17 @@ function route() {
   const main = document.getElementById("main");
   if (!main) return;
   stopStreams();
-  if (sideOpen()) toggleSide(false);  // a server was picked from the phone list
+  if (sideOpen()) toggleSide(false);  // a server was picked from the list
   const m = location.hash.match(/^#\/s\/([^/]+)(?:\/([a-z]+))?/);
   if (!m) {
     state.current = null; renderSide();
-    main.replaceChildren(h("div", { class: "empty" },
-      h("h2", {}, state.servers.length ? "Pick a server" : "No servers yet"),
-      h("p", {}, state.servers.length ? "Choose one from the list to manage it." : "Create your first server to get started."),
-      h("button", { class: "btn primary", onclick: openCreate }, "+ New server")));
+    delete main.dataset.home;
+    renderHome();
     return;
   }
   state.current = decodeURIComponent(m[1]);
   state.tab = m[2] || "console";
+  delete main.dataset.home;
   renderSide();
   renderServer();
 }
