@@ -998,7 +998,7 @@ def identify_modrinth(jar: Path, hashes: dict, meta: dict) -> dict:
 
 # Where to look a jar up, in order; the first that recognises it wins. Modrinth stays last, as the fallback:
 # it is the most open of the sites. CurseForge (its lookup needs the key broker) and Hangar (Paper plugins)
-# go in front of it when they are added. Each takes (jar, its checksums, mcs.json) and answers like
+# go in front of it when they are added (issue #80). Each takes (jar, its checksums, mcs.json) and answers like
 # identify_modrinth.
 IDENTIFY = [("Modrinth", identify_modrinth)]
 
