@@ -213,7 +213,23 @@ function toggleSide(open = !sideOpen(), refocus = false) {
 
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
-const SNOOZE_MS = 7 * 24 * 3600 * 1000;  // a dismissed nudge comes back after a week: it is there for a reason
+const WEEK = 7 * 24 * 3600 * 1000;
+/* Which notices can be hidden, and for how long (#60).
+   - Problems (bad) cannot be hidden: they go away by themselves once fixed.
+   - "Restart needed" goes away after the restart.
+   - Warnings are acknowledged with "I understand". A nearly full backup drive only gets worse, so it comes back after a week.
+   - Info is just information: "Got it" hides it. The off-box nudge is the exception: it comes back after a week, because it is there for a reason.
+   Hidden notices are remembered in this browser only; Settings can bring them back. */
+const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK };
+function noticeRule(n) {
+  if (n.job) return null;
+  if (n.id.startsWith("pending:")) return { why: "Goes away after the restart." };
+  if (n.level === "bad") return { why: "Goes away by itself once it is fixed." };
+  const ms = NOTICE_SNOOZE[n.id] || Infinity;
+  const label = n.level === "warn" ? "I understand" : ms === Infinity ? "Got it" : "Remind me later";
+  return { label, ms, title: ms === Infinity ? "Hide this notice" : "Hide for a week" };
+}
+const isHidden = (n) => { const r = noticeRule(n), at = dismissed()[n.id]; return !!(r && r.ms && at && Date.now() - at < r.ms); };
 function dismissed() {
   try {
     const m = JSON.parse(localStorage.getItem("mcs-dismissed") || "{}");
@@ -221,7 +237,6 @@ function dismissed() {
   } catch { return {}; }
 }
 function dismiss(id) { try { localStorage.setItem("mcs-dismissed", JSON.stringify({ ...dismissed(), [id]: Date.now() })); } catch { /* private window: it just comes back */ } }
-const isSnoozed = (id) => Date.now() - (dismissed()[id] || 0) < SNOOZE_MS;
 /* text with `commands` in backticks: the commands are shown as code */
 const rich = (t) => h("span", {}, t.split("`").map((part, i) => i % 2 ? h("code", {}, part) : part));
 function showHowto(title, lines) {
@@ -230,7 +245,7 @@ function showHowto(title, lines) {
 async function refreshNotices() {
   let list;
   try { list = await api("GET", "/api/notices"); } catch { return; }
-  noticeUi.list = list.filter((n) => n.level !== "info" || !isSnoozed(n.id));
+  noticeUi.list = list.filter((n) => !isHidden(n));
   const fresh = noticeUi.list.filter((n) => n.level === "bad" && !noticeUi.seen.has(n.id));  // a new problem opens the list once
   fresh.forEach((n) => noticeUi.seen.add(n.id));
   if (fresh.length) noticeUi.open = true;
@@ -248,15 +263,16 @@ function renderNotices() {
   btn.setAttribute("aria-expanded", String(noticeUi.open && list.length > 0));
   btn.replaceChildren(icon("bell"), h("span", { class: "lbl" }, "Notices"), h("b", {}, String(list.length)));
   box.hidden = !(noticeUi.open && list.length > 0);
-  box.replaceChildren(...list.map((n) => h("div", { class: "notice " + n.level },
+  box.replaceChildren(...list.map((n) => { const rule = noticeRule(n); return h("div", { class: "notice " + n.level },
     h("div", { class: "grow" }, n.text),
+    rule && rule.why ? h("div", { class: "muted small" }, rule.why) : null,
     h("div", { class: "row end" },
-      n.level === "info" && !n.job ? h("button", { class: "btn small", title: "Hide for a week", onclick: () => { dismiss(n.id); refreshNotices(); } }, "Remind me later") : null,
+      rule && rule.label ? h("button", { class: "btn small", title: rule.title, onclick: () => { dismiss(n.id); refreshNotices(); } }, rule.label) : null,
       n.job ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; n.job.unfold(); } }, "Show the log") : null,
       n.job && n.job.state !== "running" ? h("button", { class: "btn small", onclick: () => n.job.close() }, "Close") : null,
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
-      n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null))));
+      n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
 }
 
 async function refreshServers() {
@@ -931,6 +947,8 @@ async function openSettings() {
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
+    Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
+      h("button", { class: "btn small", onclick: (e) => { try { localStorage.removeItem("mcs-dismissed"); } catch { /* nothing stored */ } e.target.disabled = true; e.target.textContent = "Shown again"; refreshNotices(); } }, "Show hidden notices again")) : null,
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
 }
 
