@@ -23,7 +23,8 @@ GROUP_server="root server/init.sh
 root server/safe-defaults.sh
 root server/remote.sh
 look server/failures.sh
-root server/crash-stale-stop.sh"
+root server/crash-stale-stop.sh
+root server/delete.sh"
 GROUP_web="user web/web.sh
 user web/web-defaults.sh
 root web/modcheck.sh"

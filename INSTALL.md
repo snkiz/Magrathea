@@ -113,10 +113,23 @@ It copies new backups there every hour and never deletes anything. It refuses a 
 `minecraft` user could change, and a folder on the same disk as the servers (add `--same-disk-ok`
 for a trial). `sudo MCSoffbox status` shows how it is going; the page shows a notice until it is set up.
 
+## Deleting a server
+
+`MCSdelete <server>` deletes a server. It shows what will go and asks you to type the server's name. Then it
+stops the server, takes one final backup and checks it, and deletes the server folder and its older backups to
+free the space. If the final backup fails, nothing is deleted. The web page has no delete button on purpose.
+
+The final backup is kept in `/opt/minecraft/backups/deleted/<server>-<date>-<time>/`, out of reach of the backup
+schedule, so a new server with the same name starts with no backups. `MCSdelete backups` lists those, and
+`MCSdelete backups <folder>` deletes one for good (again, you type its name). Off-box copies are never touched.
+
+A server that starts at boot or has remote control allowed must have those switched off first
+(`sudo systemctl disable MCS@<server>`, `sudo MCSrcon disable <server>`); MCSdelete says which.
+
 ## Commands
 
 `MCShelp` lists everything. The ones you will use: `MCScreate`, `MCSfetch` (jars and mods),
-`MCSbackup`, `MCSconf`, `MCSbrowse`, `MCSkey`, `MCSoffbox`. Servers are ordinary systemd units:
+`MCSbackup`, `MCSconf`, `MCSbrowse`, `MCSdelete`, `MCSkey`, `MCSoffbox`. Servers are ordinary systemd units:
 
 ```
 systemctl status MCS@<server>
@@ -203,7 +216,7 @@ including the off-box copy's folder if you want to keep using it elsewhere.
      /etc/systemd/system/{MCSbackup.service,MCSbackup.timer,MCSoffbox.service,MCSoffbox.timer} \
      /etc/systemd/system/{MCScred.socket,MCScred.service} \
      /etc/polkit-1/rules.d/50-mcs.rules /etc/profile.d/mcs.sh
-   sudo rm -f /usr/local/bin/MCS{import,create,browse,conf,fetch,web,key,rcon,cred,offbox,backup,help}
+   sudo rm -f /usr/local/bin/MCS{import,create,browse,conf,fetch,web,key,rcon,cred,offbox,backup,delete,help}
    sudo systemctl daemon-reload
    ```
 

@@ -59,6 +59,7 @@ sudo bash tests/backup/backup.sh                              # backups, restore
 sudo bash tests/backup/offbox.sh                              # the separate copy
 sudo bash tests/web/modcheck.sh                               # the mod pre-check
 sudo bash tests/server/remote.sh                              # RCON and the management server stay off unless allowed
+sudo bash tests/server/delete.sh                              # MCSdelete, on a copy of smoke
 sudo bash tests/keys/cred.sh                                  # the key broker (removes any key set with MCScred)
 sudo bash tests/server/init.sh                                # the server jar completes server.properties
 sudo bash tests/install/install-check.sh                      # the install check spots bad rules (plants, then removes)

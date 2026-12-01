@@ -217,7 +217,7 @@ if [ "\$(id -un 2>/dev/null)" = "$mcuser" ]; then
 fi
 PROFILE
 chmod 644 /etc/profile.d/mcs.sh
-for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSbackup MCShelp; do
+for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSbackup MCSdelete MCShelp; do
   printf '#!/bin/sh\n# Added by MCSuser: runs the MCS tool as the %s user.\nexec sudo -u %s -H %s/bin/%s "$@"\n' "$mcuser" "$mcuser" "$prefix" "$t" > "$bindir/$t"
   chmod 755 "$bindir/$t"
 done
