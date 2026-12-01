@@ -1,13 +1,16 @@
 /* Palette. Dark mode is the designed one, from FoxMica: base #333333, surface #3c3836, steel blue #325c78, its
    lighter blue-grey #627988, white text. #325c78 is too dim to read as text on grey, so it only fills buttons (white
    on top); links, outlines and underlines use a lighter blue. Warnings are gold, green means "running", red means
-   trouble. Light mode is a PLACEHOLDER (plain cool greys). Text pairs are checked for 4.5:1. */
+   trouble. Light mode follows the same rules the other way round: neutral greys (no blue tint, no cream), the steel blue
+   for buttons and links (dark enough to read on white), and the blue-grey edge on solid buttons. Text pairs are checked
+   for 4.5:1 in both modes (light: text 14+, muted 5.8+, links 5.9+, red 4.5+, gold 4.9+, green 5.2+). */
 :root {
-  --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f0f2f5; --line: #dfe2e8; --text: #1b1f27; --muted: #5d6675;
-  --accent: #325c78; --accent-fill: #325c78; --accent-edge: #325c78; --accent-ink: #ffffff; --accent-soft: #e2ebf1; --danger: #c0392b; --warn: #7a6200;
-  --ok: #2b6e2f; --idle: #8a93a2; --console-bg: #11151b; --console-text: #d6dde8; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.05);
+  --bg: #f2f2f2; --panel: #ffffff; --panel-2: #ebebeb; --line: #d9d9d9; --text: #1c1c1c; --muted: #595959;
+  --accent: #325c78; --accent-fill: #325c78; --accent-edge: #627988; --accent-ink: #ffffff; --accent-soft: #e2ebf1; --danger: #c0392b; --warn: #7a6200;
+  --ok: #2b6e2f; --idle: #8a8a8a; --console-bg: #1c1c1c; --console-text: #e8e8e8; --shadow: 0 1px 2px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.05);
   --con-err: #ff7a66; --con-warn: #e8cf4a; --con-chat: #8fbcda; --con-join: #78c07c; --con-dim: #8f8f8f;  /* the console is dark in both modes */
-  --radius: 10px; --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --top-h: 52px;  /* header height: the header stays put, and things below it allow for it */
+  --radius: 10px; --mono: "Serious Shanns", ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Liberation Mono", monospace, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji";
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -16,28 +19,45 @@
     --ok: #78c07c; --idle: #7a7a7a; --console-bg: #1c1c1c; --console-text: #e8e8e8; --shadow: 0 1px 2px rgba(0,0,0,.4);
   }
 }
-/* Shantell Sans (SIL Open Font License 1.1, see fonts/NOTICE.txt), served from this machine: no request leaves the page. */
-@font-face { font-family: "Shantell Sans"; src: url("/fonts/ShantellSans.ttf") format("truetype"); font-weight: 300 800; font-style: normal; font-display: swap; }
+/* Fonts are served from this machine: no request leaves the page.
+   Shantell Sans (SIL Open Font License 1.1, see fonts/NOTICE.txt), the page font. */
+@font-face { font-family: "Shantell Sans"; src: url("/fonts/ShantellSans.woff2") format("woff2"); font-weight: 300 800; font-style: normal; font-display: swap; }
+/* Serious Shanns (MIT, see fonts/NOTICE.txt), the console font. ASCII only: other characters come from the next font
+   in --mono. The emoji fonts at the end of both lists are a safety net for systems that do not fall back on their own. */
+@font-face { font-family: "Serious Shanns"; src: url("/fonts/SeriousShanns.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--text); font: 15px/1.5 "Shantell Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+html { scroll-padding-top: calc(var(--top-h) + 8px); }  /* keyboard focus and in-page links stop below the fixed header */
+body { background: var(--bg); color: var(--text); font: 15px/1.5 "Shantell Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif, "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"; }
 button, input, select, textarea { font: inherit; color: inherit; }
 a { color: var(--accent); }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 h2 { font-size: 1.05rem; }
 h3 { font-size: .95rem; }
 .muted { color: var(--muted); }
+.warn-text { color: var(--warn); }
+h3.group { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .08em; margin: 16px 0 8px; }
+h2.inline { display: inline; }
+details > summary { cursor: pointer; }
 .small { font-size: .85rem; }
 .mono { font-family: var(--mono); }
 .hidden { display: none !important; }
 
 /* layout */
-.shell { display: grid; grid-template-columns: 260px 1fr; grid-template-rows: auto 1fr auto; min-height: 100vh; }
-.topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.shell { display: grid; grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; min-height: 100vh; }
+.topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 16px; height: var(--top-h); background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 30; }  /* stays at the top; under the notices (35), toasts (40) and dialogs (50) */
+.icon-btn { display: inline-flex; align-items: center; gap: 6px; }
+.icon-btn svg { flex: none; }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
 .brand i { width: 20px; height: 20px; border-radius: 5px; background: var(--accent); display: inline-block; }
 .spacer { flex: 1; }
-.side { background: var(--panel); border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; }
+/* The server list is a panel that slides in from the left when the home button is pressed, at every width. */
+.side { background: var(--panel); border-right: 1px solid var(--line); position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(300px, 85vw); z-index: 32; overflow-y: auto; box-shadow: var(--shadow);
+  visibility: hidden; transform: translateX(-100%); transition: transform .2s, visibility 0s .2s; }
+.shell.side-open .side { visibility: visible; transform: none; transition: transform .2s; }
+.side-in { padding: 12px; }
+.home-link { color: var(--text); text-decoration: none; font-weight: 600; margin-bottom: 8px; }
 .side h3 { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .08em; margin: 4px 8px 8px; }
 .srv { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border: 0; background: none; border-radius: 8px; cursor: pointer; }
 .srv:hover { background: var(--panel-2); }
@@ -50,6 +70,29 @@ h3 { font-size: .95rem; }
 .dot.failed { background: var(--danger); }
 .main { padding: 20px; min-width: 0; }
 .empty { text-align: center; padding: 60px 16px; color: var(--muted); }
+/* a server's page: tabs on the left, the players panel on the right; below 1100px the panel slides in from the right */
+.srv-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.srv-main { min-width: 0; }
+.players { position: sticky; top: calc(var(--top-h) + 20px); max-height: calc(100vh - var(--top-h) - 40px); overflow-y: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }
+.players form { margin-top: 12px; }
+.players-btn, .players-close { display: none; }
+@media (max-width: 1100px) {
+  .srv-layout { grid-template-columns: minmax(0, 1fr); }
+  .players { position: fixed; top: var(--top-h); right: 0; bottom: 0; left: auto; width: min(340px, 90vw); max-height: none; z-index: 32; border-radius: 0;
+    visibility: hidden; transform: translateX(100%); transition: transform .2s, visibility 0s .2s; }
+  .shell.players-open .players { visibility: visible; transform: none; transition: transform .2s; }
+  .players-btn.icon-btn, .players-close { display: inline-flex; }
+}
+/* home page: a card per server, and a tile to make a new one */
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
+.srv-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 120px; padding: 16px; text-align: left; font: inherit; color: var(--text); text-decoration: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; }
+.srv-card:hover { border-color: var(--accent); }
+.srv-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.srv-card .nm { font-weight: 700; font-size: 1.1rem; overflow-wrap: anywhere; }
+.new-tile { align-items: center; justify-content: center; border-style: dashed; box-shadow: none; background: transparent; color: var(--muted); }
+.new-tile .plus { font-size: 2rem; line-height: 1; }
 
 /* components */
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; box-shadow: var(--shadow); }
@@ -100,9 +143,15 @@ label { display: block; font-weight: 600; font-size: .85rem; margin-bottom: 4px;
 .kv dt { color: var(--muted); } .kv dd { margin: 0; }
 
 /* job dock + toasts + modal */
-.dock { position: fixed; left: 280px; right: 20px; bottom: 16px; z-index: 20; }
+.dock { position: fixed; left: 20px; right: 20px; bottom: 16px; z-index: 20; }
+.dock { transition: opacity .4s, transform .4s; }
+/* folding into the notices button: fade and shrink towards the top right, then leave the page's reading order */
+.dock.folded { opacity: 0; transform: translate(25%, -70vh) scale(.15); pointer-events: none; visibility: hidden; transition: opacity .4s, transform .4s, visibility 0s .4s; }
+.narrow-only { display: none; }
+.home-btn { display: flex; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .dock, .dock.folded, .side, .shell.side-open .side, .players, .shell.players-open .players { transition: none; } }
 .dock .card { margin: 0; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
-#toasts { position: fixed; top: 64px; right: 16px; display: grid; gap: 8px; z-index: 40; max-width: min(92vw, 380px); }
+#toasts { position: fixed; top: calc(var(--top-h) + 12px); right: 16px; display: grid; gap: 8px; z-index: 40; max-width: min(92vw, 380px); }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .toast.bad { border-color: var(--danger); }
 .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: grid; place-items: center; z-index: 50; padding: 16px; }
@@ -111,12 +160,9 @@ label { display: block; font-weight: 600; font-size: .85rem; margin-bottom: 4px;
 .login .card { width: min(400px, 100%); }
 progress { width: 100%; height: 8px; }
 
-/* phones: sidebar becomes a strip of chips, job dock spans the width */
+/* phones: tighter padding, job dock spans the width */
 @media (max-width: 800px) {
-  .shell { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; }
-  .side { border-right: 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; align-items: center; }
-  .side h3 { display: none; }
-  .srv { width: auto; flex: none; border: 1px solid var(--line); }
+  .narrow-only { display: inline-block; }
   .main { padding: 14px 12px 90px; }
   .dock { left: 8px; right: 8px; bottom: 8px; }
   .cmd { flex-wrap: wrap; }
@@ -127,16 +173,18 @@ label.chip input { width: auto; margin: 0; }
 /* notices: a header button and a list under it */
 .notice-btn.bad { color: var(--danger); border-color: var(--danger); }
 .notice-btn.warn { color: var(--warn); border-color: var(--warn); }
-.notices { position: fixed; top: 52px; right: 12px; width: min(440px, calc(100% - 24px)); max-height: calc(100vh - 70px); overflow: auto; z-index: 35; display: grid; gap: 8px; padding: 8px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.notices { position: fixed; top: var(--top-h); right: 12px; width: min(440px, calc(100% - 24px)); max-height: calc(100vh - var(--top-h) - 18px); overflow: auto; z-index: 35; display: grid; gap: 8px; padding: 8px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .notices[hidden], .notice-btn[hidden] { display: none; }
 .notice { display: grid; gap: 8px; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); border-left-width: 5px; font-size: .9rem; }
 .notice.bad { border-color: var(--danger); }
 .notice.warn { border-color: var(--warn); }
 .notice .grow { overflow-wrap: anywhere; }
-@media (max-width: 760px) { .notice-btn .lbl { display: none; } }
+@media (max-width: 760px) { .icon-btn .lbl { display: none; } .icon-btn { padding: 6px 8px; } }
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .foot { grid-column: 1 / -1; padding: 14px 16px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .foot p { margin: 0 0 4px; max-width: 80ch; }
+.foot .links { margin-bottom: 8px; }
+.foot a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
 .login .foot { border: 0; text-align: center; margin-top: 14px; padding: 0; }
 .login .foot p { margin-inline: auto; }
 .cl.err { color: var(--con-err); } .cl.warn { color: var(--con-warn); } .cl.chat { color: var(--con-chat); } .cl.join { color: var(--con-join); } .cl.dim { color: var(--con-dim); }

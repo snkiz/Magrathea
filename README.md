@@ -220,8 +220,8 @@ maintainer's own work, kept for history. Do not install it.
 
 ## ⚖️ License and forks
 
-AGPL-3.0, see [LICENSE](LICENSE). The bundled Shantell Sans font has its own license, see
-[NOTICE.txt](mcs/lib/MCS/web/fonts/NOTICE.txt).
+AGPL-3.0, see [LICENSE](LICENSE). The fonts and art are not covered by the AGPL and keep their own licences,
+listed in [NOTICE](NOTICE).
 
 You are free to fork Magrathea under the AGPL-3.0. A fork does not get the project's keys, name or art:
 

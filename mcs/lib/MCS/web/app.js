@@ -2,7 +2,7 @@
 /* MCS web UI. No dependencies. All text goes in via textContent, never innerHTML. */
 
 const $app = document.getElementById("app");
-const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {} };
+const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {}, jobs: [] };
 
 /* ---------- helpers ---------- */
 function h(tag, attrs, ...kids) {
@@ -18,6 +18,23 @@ function h(tag, attrs, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(kid));
   return el;
 }
+/* Small line icons for the header, drawn here (no icon font, nothing fetched). Each is a list of SVG path outlines on a
+   24 x 24 grid, drawn in the button's text colour. The button always carries the name too, for screen readers. */
+const ICONS = {
+  settings: ["M4 6h9", "M17 6h3", "M13 6a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 12h3", "M11 12h9", "M7 12a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M4 18h11", "M19 18h1", "M15 18a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"],
+  signout: ["M14 4H6v16h8", "M10 12h10", "M16 8l4 4-4 4"],
+  bell: ["M6 17V11a6 6 0 0 1 12 0v6", "M4 17h16", "M10 20h4"],
+  players: ["M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6", "M3 20a6 6 0 0 1 12 0", "M16 5a3 3 0 0 1 0 6", "M18 14a6 6 0 0 1 3 6"],
+};
+function icon(name) {
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: "18", height: "18", fill: "none", stroke: "currentColor",
+    "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false" })) svg.setAttribute(k, v);
+  for (const d of ICONS[name]) { const p = document.createElementNS(ns, "path"); p.setAttribute("d", d); svg.append(p); }
+  return svg;
+}
+/* A header button: icon plus a label that hides on narrow screens. aria-label keeps the name when the label is hidden. */
+const iconBtn = (name, label, attrs) => h("button", { class: "btn small icon-btn", "aria-label": label, title: label, ...attrs }, icon(name), h("span", { class: "lbl" }, label));
 const fmtBytes = (n) => n == null ? "–" : n > 1e9 ? (n / 1e9).toFixed(1) + " GB" : n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? (n / 1e3).toFixed(0) + " KB" : n + " B";
 const fmtNum = (n) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(0) + "k" : String(n);
 
@@ -45,6 +62,7 @@ function showLogin() {
   clearInterval(state.poll);  // or each refresh gets "login required" and redraws this page, wiping what is being typed
   /* Pop-ups, job output and messages sit outside the app's own box: take them down too, or they stay readable here. */
   document.querySelectorAll(".modal-bg, .dock").forEach((el) => el.remove());
+  state.jobs = [];
   document.getElementById("toasts").replaceChildren();
   const err = h("div", { class: "err", role: "alert" });
   const input = h("input", { type: "password", id: "tok", autocomplete: "current-password", placeholder: "paste your key", required: true });
@@ -52,7 +70,7 @@ function showLogin() {
     e.preventDefault(); err.textContent = "";
     try { await api("POST", "/api/login", { key: input.value }); boot(); } catch (x) { err.textContent = x.message; }
   } },
-    h("div", { class: "brand" }, h("i"), "MCS"),
+    h("div", { class: "brand" }, h("i"), "Magrathea"),
     h("p", { class: "muted" }, "Paste your access key. Keys are made only in a terminal on the server, one per person, and shown once. Ask whoever runs this server, or if that is you, run:"),
     h("p", {}, h("code", { class: "mono" }, "sudo MCSkey add <your name>")),
     h("div", { class: "field" }, h("label", { for: "tok" }, "Access key"), input),
@@ -94,18 +112,28 @@ async function boot() {
   state.poll = setInterval(() => { if (!document.hidden) { applySeason(); refreshServers(); if (++tick % 8 === 0) refreshNotices(); } }, 4000);
 }
 
+/* Project links: plain links to other sites, opened in a new tab. Nothing is loaded from them, and noreferrer
+   (with the page's no-referrer header) means the other site is not told which address this page is on. */
+const outLink = (href, label) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, `${label} ↗`);
 /* Said once, in plain words, on every page. */
 const footer = () => h("footer", { class: "foot" },
+  h("p", { class: "links" },
+    outLink("https://github.com/snkiz/Magrathea", "Magrathea on GitHub"), " · ",
+    outLink("https://github.com/snkiz/Magrathea/issues", "Report a bug"), " · ",
+    outLink("https://github.com/snkiz/Magrathea/security", "Report a security problem (privately)"), " · ",
+    outLink("https://ko-fi.com/snkiz", "Support Magrathea")),
   h("p", {}, h("strong", {}, "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.")),
-  h("p", {}, "MCS is an independent community tool. It is not affiliated with or endorsed by Mojang, Microsoft, Modrinth or CurseForge. Minecraft is a trademark of Mojang Synergies AB."),
-  h("p", {}, "Typeface: Shantell Sans, SIL Open Font License."));
+  h("p", {}, "Magrathea is an independent community tool. It is not affiliated with or endorsed by Mojang, Microsoft, Modrinth or CurseForge. Minecraft is a trademark of Mojang Synergies AB."),
+  h("p", {}, "Typefaces: Shantell Sans, SIL Open Font License. Console: Serious Shanns, MIT License."));
 
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
-    h("header", { class: "topbar" }, h("a", { class: "brand", href: "#/", style: false }, h("i"), "MCS"), h("span", { class: "spacer" }),
+    h("header", { class: "topbar" },
+      h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
+      h("span", { class: "spacer" }),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
-      h("button", { class: "btn small", onclick: openSettings }, "Settings"),
-      h("button", { class: "btn small", onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } }, "Sign out")),
+      iconBtn("settings", "Settings", { onclick: openSettings }),
+      iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
     h("nav", { class: "side", id: "side", "aria-label": "Servers" }),
     h("main", { class: "main", id: "main" }),
     h("div", { class: "notices", id: "notices", role: "status", hidden: true }),
@@ -115,6 +143,12 @@ function buildShell() {
     /* Ask where the click started, not where its target is now: the button redraws its own label, which detaches what was clicked. */
     document.addEventListener("click", (e) => { if (noticeUi.open && !e.composedPath().some((el) => el.id === "notices" || el.id === "noticebtn")) { noticeUi.open = false; renderNotices(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && noticeUi.open) { noticeUi.open = false; renderNotices(); } });
+    /* the server list closes the same ways */
+    document.addEventListener("click", (e) => { if (sideOpen() && !e.composedPath().some((el) => el.id === "side" || el.id === "homebtn")) toggleSide(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen()) toggleSide(false, true); });
+    /* and so does the players panel, where it is a panel (narrow screens) */
+    document.addEventListener("click", (e) => { if (playersOpen() && !e.composedPath().some((el) => el.id === "players" || el.id === "playersbtn")) togglePlayers(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && playersOpen()) togglePlayers(false, true); });
   }
 }
 
@@ -152,7 +186,30 @@ function pendingNotices() {
     action: { label: "Restart now", fn: () => { if (confirm(`Restart ${name} now? Players are warned first and disconnected for a minute or two.`)) serverAction(name, "restart"); } },
   }));
 }
-const RUNNING_NOTE = "This server is running. Mods, plugins, the jar and most settings are only read when it starts, so changes wait for a restart. MCS will remind you with a Restart now button.";
+/* The note at the top of the Settings, Mods and Files tabs of a running server. Before any change it is one quiet line;
+   once a change is waiting for a restart it turns into the yellow note, with the same Restart now button as the notice.
+   renderNotices() refreshes it, so it changes as soon as something is saved. */
+function runNote(name) { const el = h("div", { id: "runnote", "data-server": name }); fillRunNote(el); return el; }
+function fillRunNote(el = document.getElementById("runnote")) {
+  if (!el) return;
+  const name = el.dataset.server, p = state.pending[name];
+  if (!isUp(liveServer(name))) el.replaceChildren();
+  else if (!p) el.replaceChildren(h("p", { class: "muted small" }, "This server is running. Mods, plugins, the jar and most settings are only read when it starts."));
+  else el.replaceChildren(h("div", { class: "note warn row" }, h("span", { class: "grow" }, `Waiting for a restart: ${p.reasons.join(", ")}.`),
+    h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
+}
+
+/* ---------- the server list: a panel that opens from the home button, at every width ----------
+   The home page shows the servers as cards; the panel is the quick way to jump between them from anywhere. */
+const sideOpen = () => !!document.querySelector(".shell.side-open");
+function toggleSide(open = !sideOpen(), refocus = false) {
+  const shell = document.querySelector(".shell"), btn = document.getElementById("homebtn");
+  if (!shell || !btn) return;
+  shell.classList.toggle("side-open", open);
+  btn.setAttribute("aria-expanded", String(open));
+  if (open) { const first = document.querySelector('#side .srv[aria-current="page"], #side .srv, #side button'); if (first) first.focus(); }
+  else if (refocus) btn.focus();
+}
 
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
@@ -182,17 +239,21 @@ async function refreshNotices() {
 function renderNotices() {
   const btn = document.getElementById("noticebtn"), box = document.getElementById("notices");
   if (!btn || !box) return;
-  const list = [...pendingNotices(), ...noticeUi.list];
+  fillRunNote();
+  const list = [...jobNotices(), ...pendingNotices(), ...noticeUi.list];
   const worst = list.some((n) => n.level === "bad") ? "bad" : list.some((n) => n.level === "warn") ? "warn" : "info";
   btn.hidden = !list.length;
-  btn.className = "btn small notice-btn " + worst;
+  btn.className = "btn small icon-btn notice-btn " + worst;
+  btn.setAttribute("aria-label", `Notices: ${list.length}`);
   btn.setAttribute("aria-expanded", String(noticeUi.open && list.length > 0));
-  btn.replaceChildren(h("span", { class: "lbl" }, "Notices "), h("b", {}, String(list.length)));
+  btn.replaceChildren(icon("bell"), h("span", { class: "lbl" }, "Notices"), h("b", {}, String(list.length)));
   box.hidden = !(noticeUi.open && list.length > 0);
   box.replaceChildren(...list.map((n) => h("div", { class: "notice " + n.level },
     h("div", { class: "grow" }, n.text),
     h("div", { class: "row end" },
-      n.level === "info" ? h("button", { class: "btn small", title: "Hide for a week", onclick: () => { dismiss(n.id); refreshNotices(); } }, "Remind me later") : null,
+      n.level === "info" && !n.job ? h("button", { class: "btn small", title: "Hide for a week", onclick: () => { dismiss(n.id); refreshNotices(); } }, "Remind me later") : null,
+      n.job ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; n.job.unfold(); } }, "Show the log") : null,
+      n.job && n.job.state !== "running" ? h("button", { class: "btn small", onclick: () => n.job.close() }, "Close") : null,
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
       n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null))));
@@ -204,6 +265,29 @@ async function refreshServers() {
   renderSide();
   const cur = state.servers.find((s) => s.name === state.current);
   if (cur) updateHeader(cur);
+  else if (!state.current) renderHome();
+}
+
+/* ---------- home: one card per server, and a tile to make a new one ---------- */
+function renderHome() {
+  const main = document.getElementById("main");
+  if (!main) return;
+  const sig = JSON.stringify(state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]));
+  if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
+  main.dataset.home = sig;
+  const card = (s) => {
+    const up = s.state === "active";
+    const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
+    if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
+    return h("a", { class: "srv-card", href: `#/s/${encodeURIComponent(s.name)}/console` },
+      h("span", { class: "nm" }, s.name),
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), up && s.status_text ? s.status_text : s.state),
+      h("span", { class: "muted small" }, bits.join(" · ")));
+  };
+  main.replaceChildren(...[h("h1", {}, "Servers"),
+    state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
+    h("div", { class: "home-grid" }, ...state.servers.map(card),
+      h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server")))].filter(Boolean));
 }
 
 function renderSide() {
@@ -212,11 +296,11 @@ function renderSide() {
   const sig = JSON.stringify([state.current, state.servers.map((x) => [x.name, x.state, x.type, x.mc])]);
   if (side.dataset.sig === sig) return;
   side.dataset.sig = sig;
-  side.replaceChildren(h("h3", {}, "Servers"),
+  side.replaceChildren(h("div", { class: "side-in" }, h("a", { class: "srv home-link", href: "#/", "aria-current": state.current ? false : "page" }, "All servers"), h("h3", {}, "Servers"),
     ...state.servers.map((s) => h("button", { class: "srv", "aria-current": s.name === state.current ? "page" : false, onclick: () => { location.hash = `#/s/${s.name}/${state.tab}`; } },
       h("span", { class: "dot " + s.state }),
       h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet")))),
-    h("button", { class: "btn small", onclick: openCreate }, "+ New server"));
+    h("button", { class: "btn small", onclick: openCreate }, "+ New server")));
 }
 
 /* ---------- routing ---------- */
@@ -226,35 +310,41 @@ function route() {
   const main = document.getElementById("main");
   if (!main) return;
   stopStreams();
+  if (sideOpen()) toggleSide(false);  // a server was picked from the list
+  if (playersOpen()) togglePlayers(false);
   const m = location.hash.match(/^#\/s\/([^/]+)(?:\/([a-z]+))?/);
   if (!m) {
     state.current = null; renderSide();
-    main.replaceChildren(h("div", { class: "empty" },
-      h("h2", {}, state.servers.length ? "Pick a server" : "No servers yet"),
-      h("p", {}, state.servers.length ? "Choose one from the list to manage it." : "Create your first server to get started."),
-      h("button", { class: "btn primary", onclick: openCreate }, "+ New server")));
+    delete main.dataset.home;
+    renderHome();
     return;
   }
   state.current = decodeURIComponent(m[1]);
   state.tab = m[2] || "console";
+  delete main.dataset.home;
   renderSide();
   renderServer();
 }
 
-const TABS = [["console", "Console"], ["settings", "Settings"], ["mods", "Mods & jar"], ["files", "Files"], ["backups", "Backups"]];
+const TABS = [["console", "Console"], ["settings", "Settings"], ["mods", "Mods & jar"], ["files", "Files"], ["backups", "Backups"], ["logs", "Logs"]];
 
 function renderServer() {
   const main = document.getElementById("main");
   const s = state.servers.find((x) => x.name === state.current);
   if (!s) { main.replaceChildren(h("div", { class: "empty" }, "That server does not exist.")); return; }
   const body = h("div", { id: "tabbody" });
-  main.replaceChildren(
+  /* The players panel is kept while switching tabs of the same server, so nothing typed in it is lost. */
+  const old = document.getElementById("players");
+  const keep = old && old.dataset.server === s.name;
+  const panel = keep ? old : h("aside", { class: "players", id: "players", "aria-label": "Players", "data-server": s.name });
+  main.replaceChildren(h("div", { class: "srv-layout" }, h("div", { class: "srv-main" },
     h("div", { class: "row", id: "head" }),
     h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) =>
       h("button", { class: "tab", role: "tab", "aria-selected": String(id === state.tab), onclick: () => { location.hash = `#/s/${s.name}/${id}`; } }, label))),
-    body);
+    body), panel));
+  if (!keep) fillPlayers(s);
   updateHeader(s);
-  ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups }[state.tab] || tabConsole)(body, s);
+  ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
 }
 
 function updateHeader(s) {
@@ -269,6 +359,7 @@ function updateHeader(s) {
   if (s.type) bits.unshift(`${s.type} ${s.mc}`);
   if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
   head.replaceChildren(h("h1", { class: "grow" }, s.name),
+    iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
     h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" && s.status_text ? s.status_text : s.state),
     h("span", { class: "muted small" }, bits.join(" · ")),
     h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
@@ -328,19 +419,35 @@ function tabConsole(body, s) {
 }
 
 /* ---------- settings ---------- */
-/* The settings people actually look for, in this order, ahead of the long alphabetical list. */
-const PROP_TOP = ["level-seed", "motd", "difficulty", "gamemode", "max-players", "pvp", "view-distance", "white-list", "hardcore"];
+/* server.properties is split by what a setting is for. Each group shows only the keys this server's file has (they
+   change between Minecraft versions); everything else is under "All settings". */
+const PROP_GROUPS = {
+  identity: ["motd", "level-name"],
+  network: ["online-mode", "white-list", "enforce-whitelist", "enforce-secure-profile", "hide-online-players", "enable-status"],
+  performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold"],
+  /* Shown in the players panel, not on the Settings tab. */
+  players: ["max-players", "pvp", "player-idle-timeout"],
+  world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "op-permission-level"],
+  /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
+  newworld: ["level-seed", "level-type", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
+  pack: ["resource-pack", "resource-pack-sha1", "require-resource-pack", "resource-pack-prompt"],
+};
+/* accepts-transfers stays under "All settings" on purpose: it belongs with proxies (#50), done the careful way. */
+/* Housekeeping: the safe choice for a private server. Shown next to the setting when it differs; never forced. */
+const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true", "hide-online-players": "true", "enable-status": "true" };
 const PROP_HINT = {
   "level-seed": "Only used when a NEW world is made. Changing it does not change a world that already exists. To use it, make a backup, then delete the world folder in Files and start the server. Blank = random.",
   "white-list": "Only listed players can join. Leave this on unless you know why.",
+  "hide-online-players": "Hides who is online from the server list, so strangers cannot see names.",
+  "resource-pack": "A web address the game downloads the pack from. Uploading a pack here is not supported yet.",
+  "initial-enabled-packs": "Data packs and experiments to switch on in a new world, separated by commas (for example vanilla,trade_rebalance). A list to pick from is coming (#33, #53).",
+  "accepts-transfers": "Lets other servers send players here. Part of running behind a proxy: leave it off unless you are setting one up.",
 };
 const PROP_SELECT = { difficulty: ["peaceful", "easy", "normal", "hard"], gamemode: ["survival", "creative", "adventure", "spectator"] };
 
-async function tabSettings(body, s) {
-  let info;
-  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
-  const running = ["active", "activating"].includes(s.state);
-  const note = running ? h("div", { class: "note warn" }, "The server is running. Changes apply after a restart.") : null;
+/* The service settings (the instance's conf file), shared by the Settings and Mods & jar tabs.
+   Each form saves only its own keys: the server accepts a partial update. */
+function serviceFields(info) {
   const c = info.conf;
   const f = {};
   const jarOpts = info.jars.length ? info.jars : [c.SERVER || ""];
@@ -352,72 +459,155 @@ async function tabSettings(body, s) {
   f.SIGNOFF = h("input", { type: "text", id: "f-SIGNOFF", value: c.SIGNOFF || "" });
   f.SAVEnX = h("input", { type: "text", id: "f-SAVEnX", value: c.SAVEnX || "" });
   f.ARGS = h("textarea", { id: "f-ARGS", spellcheck: "false" }, c.ARGS || "");
-  const fld = (k, label, hint) => h("div", { class: "field" }, h("label", { for: "f-" + k }, label), f[k], hint ? h("div", { class: "muted small" }, hint) : null);
-  const svcCard = h("form", { class: "card", onsubmit: async (e) => {
+  Object.defineProperty(f, "fld", { value: (k, label, hint) => h("div", { class: "field" }, h("label", { for: "f-" + k }, label), f[k], hint ? h("div", { class: "muted small" }, hint) : null) });
+  return f;
+}
+function serviceForm(s, f, keys, label, ...kids) {
+  return h("form", { onsubmit: async (e) => {
     e.preventDefault();
-    const values = {}; for (const k of Object.keys(f)) values[k] = f[k].value;
+    const values = {}; for (const k of keys) values[k] = f[k].value;
     try { await api("PUT", `/api/instances/${s.name}/service`, { values }); markPending(s.name, "server settings changed"); toast("Saved. Restart the server to apply."); refreshServers(); } catch (x) { toast(x.message, true); }
-  } }, h("h2", {}, "Server"),
-    h("div", { class: "grid" }, fld("SERVER", "Server jar", info.jars.length ? null : "No jar yet. Use the Mods & jar tab."), fld("JAVA_HOME", "Java", "Newer Minecraft needs newer Java."),
-      fld("RAM", "Memory", "Keep -Xmx and -Xms equal, e.g. -Xmx4G -Xms4G"), fld("TIMER", "Shutdown warning (seconds)")),
-    h("div", { class: "grid" }, fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), fld("SAVEnX", "Goodbye message")),
-    h("details", {}, h("summary", {}, "Advanced: Java arguments"), fld("ARGS", "Java arguments", "Leave alone unless you know why.")),
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save server settings")));
+  } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
+}
 
-  const inputs = {};
-  const filter = h("input", { type: "text", placeholder: "Filter settings…", "aria-label": "Filter settings" });
-  const grid = h("div", { class: "grid" });
-  const ordered = [...info.properties].sort((a, b) => {
-    const ia = PROP_TOP.indexOf(a.key), ib = PROP_TOP.indexOf(b.key);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);  // stable: the rest keep their order
-  });
-  for (const { key, value, locked } of ordered) {
+/* server.properties fields: one small form per group, each saving only its own settings.
+   Shared by the Settings tab and the players panel. redraw is called when a change affects a warning or suggestion. */
+function propKit(s, info, redraw) {
+  /* One small form per group, each saving only its own settings. */
+  const byKey = Object.fromEntries(info.properties.map((p) => [p.key, p]));
+  function propField(key, inputs) {
+    const { value, locked } = byKey[key];
     let el;
     if (locked) el = h("input", { type: "text", value, disabled: true });
     else if (PROP_SELECT[key]) el = h("select", {}, PROP_SELECT[key].map((o) => h("option", { value: o, selected: o === value }, o)));
     else if (value === "true" || value === "false") el = h("select", {}, ["true", "false"].map((o) => h("option", { value: o, selected: o === value }, o)));
     else el = h("input", { type: /^\d+$/.test(value) ? "number" : "text", value });
     el.dataset.orig = value; el.id = "p-" + key; inputs[key] = el;
-    grid.append(h("div", { class: "field", "data-key": key }, h("label", { for: "p-" + key }, key), el, locked ? h("div", { class: "muted small" }, "Set on the server with MCSrcon.") : PROP_HINT[key] ? h("div", { class: "muted small" }, PROP_HINT[key]) : null));
+    const suggest = PROP_SUGGEST[key] && PROP_SUGGEST[key] !== value ? h("div", { class: "small warn-text" }, `Suggested: ${PROP_SUGGEST[key]}`) : null;
+    return h("div", { class: "field", "data-key": key }, h("label", { for: "p-" + key }, key), el, suggest,
+      locked ? h("div", { class: "muted small" }, "Set on the server with MCSrcon.") : PROP_HINT[key] ? h("div", { class: "muted small" }, PROP_HINT[key]) : null);
   }
+  const grid = (keys, inputs) => h("div", { class: "grid" }, keys.filter((k) => byKey[k]).map((k) => propField(k, inputs)));
+  function propForm(label, inputs, ...kids) {
+    return h("form", { onsubmit: async (e) => {
+      e.preventDefault();
+      const values = {};
+      for (const [k, el] of Object.entries(inputs)) if (el.value !== el.dataset.orig) values[k] = el.value;
+      if (!Object.keys(values).length) return toast("Nothing changed");
+      try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply.");
+        /* redraw only when a warning or suggestion depends on what changed, so edits in the other cards are kept */
+        if (redraw && Object.keys(values).some((k) => k === "online-mode" || PROP_SUGGEST[k])) setTimeout(redraw, 300); } catch (x) { toast(x.message, true); }
+    } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
+  }
+  const has = (g) => PROP_GROUPS[g].some((k) => byKey[k]);
+  const section = (g, title, inputs) => has(g) ? [h("h3", { class: "group" }, title), grid(PROP_GROUPS[g], inputs)] : [];
+  return { byKey, propField, grid, propForm, has, section };
+}
+
+async function tabSettings(body, s) {
+  let info;
+  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
+  const { byKey, grid, propForm, has, section } = propKit(s, info, () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } });
+  const grouped = new Set(Object.values(PROP_GROUPS).flat());
+
+  const mainIn = {};
+  const mainCard = info.properties.length
+    ? h("div", { class: "card" }, h("h2", {}, "Game server"), propForm("Save game server settings", mainIn,
+        ...section("identity", "Identity", mainIn),
+        h("p", { class: "muted small" }, "The picture in the players' server list is server-icon.png (64 × 64) in the server's folder."),
+        ...section("network", "Network and whitelist", mainIn),
+        ...section("performance", "Performance", mainIn)))
+    : h("div", { class: "card" }, h("h2", {}, "Game server"), h("p", { class: "muted" }, "No server.properties yet. It is created on first run."));
+  const worldIn = {};
+  const worldCard = has("world") || has("newworld") ? h("div", { class: "card" }, h("h2", {}, "World"), propForm("Save world settings", worldIn,
+    ...section("world", "World rules", worldIn),
+    ...section("newworld", "New world only", worldIn),
+    has("newworld") ? h("p", { class: "muted small" }, "These are read only when a world is made. Changing them does not change a world that already exists.") : null)) : null;
+  const packIn = {};
+  const packCard = has("pack") ? h("div", { class: "card" }, h("h2", {}, "Resource pack"), propForm("Save resource pack settings", packIn, grid(PROP_GROUPS.pack, packIn))) : null;
+
+  const restIn = {};
+  const restKeys = info.properties.map((p) => p.key).filter((k) => !grouped.has(k));
+  const restGrid = grid(restKeys, restIn);
+  const filter = h("input", { type: "text", placeholder: "Filter settings…", "aria-label": "Filter settings" });
   filter.addEventListener("input", () => {
     const q = filter.value.toLowerCase();
-    for (const d of grid.children) d.classList.toggle("hidden", !d.dataset.key.includes(q));
+    for (const d of restGrid.children) d.classList.toggle("hidden", !d.dataset.key.includes(q));
   });
-  const propCard = h("form", { class: "card", onsubmit: async (e) => {
-    e.preventDefault();
-    const values = {};
-    for (const [k, el] of Object.entries(inputs)) if (el.value !== el.dataset.orig) values[k] = el.value;
-    if (!Object.keys(values).length) return toast("Nothing changed");
-    try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply."); if (values["online-mode"] !== undefined) setTimeout(() => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } }, 300); } catch (x) { toast(x.message, true); }
-  } }, h("h2", {}, "Game (server.properties)"),
-    info.properties.length ? null : h("p", { class: "muted" }, "No server.properties yet. It is created on first run."),
-    h("div", { class: "field" }, filter), grid,
-    h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save game settings")));
+  const restCard = restKeys.length ? h("div", { class: "card" }, h("details", {}, h("summary", {}, h("h2", { class: "inline" }, "All settings"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
+    propForm("Save these settings", restIn, h("div", { class: "field" }, filter), restGrid))) : null;
   const onlineOff = info.properties.some((p) => p.key === "online-mode" && p.value === "false");
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is false: the server does not check players against Mojang, so anyone can join as any name, including an operator's. Use this only on purpose, for example behind a trusted proxy.") : null;
+  body.append(...[runNote(s.name), onlineNote, mainCard, worldCard, packCard, restCard].filter(Boolean));
+}
+
+/* ---------- players panel: on the right of a server's page on wide screens, a panel from the players button on narrow ones ----------
+   For now it holds the whitelist, the player limits and the shutdown messages. Who is online and the tick rate come later (#54, #64). */
+async function fillPlayers(s) {
+  const panel = document.getElementById("players");
+  if (!panel) return;
+  const close = h("button", { class: "btn small players-close", onclick: () => togglePlayers(false, true) }, "Close");
+  const top = h("div", { class: "row" }, h("h2", { class: "grow" }, "Players"), close);
+  panel.replaceChildren(top, h("p", { class: "muted small" }, "Loading…"));
+  let info;
+  try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { panel.replaceChildren(top, h("p", { class: "err" }, e.message)); return; }
+  if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
+  const { grid, propForm, has } = propKit(s, info);
   const pname = h("input", { type: "text", maxlength: "16", placeholder: "Minecraft name", "aria-label": "Minecraft name" });
   const pop = h("input", { type: "checkbox", id: "pop" });
-  const playerCard = h("form", { class: "card", onsubmit: async (e) => {
+  const addPlayer = h("form", { onsubmit: async (e) => {
     e.preventDefault(); if (!pname.value.trim()) return;
     try { const r = await api("POST", `/api/instances/${s.name}/players`, { name: pname.value.trim(), op: pop.checked }); toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`); pname.value = ""; pop.checked = false; } catch (x) { toast(x.message, true); }
-  } }, h("h2", {}, "Players"),
-    h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
-    h("div", { class: "row" }, h("div", { class: "grow" }, pname), h("label", { for: "pop", style: "margin:0" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
-  body.append(...[note, onlineNote, svcCard, playerCard, propCard].filter(Boolean));
+  } }, h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
+    h("div", { class: "field" }, pname), h("div", { class: "row" }, h("label", { for: "pop", class: "grow" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
+  const playIn = {};
+  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
+  const f = serviceFields(info);
+  const shut = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
+    h("h3", { class: "group" }, "When the server shuts down"),
+    f.fld("TIMER", "Warning (seconds)"), f.fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), f.fld("SAVEnX", "Goodbye message"));
+  panel.replaceChildren(...[top, h("p", { class: "muted small" }, "Who is online will show here once the server can report it."), addPlayer, limits, shut].filter(Boolean));
+}
+const playersOpen = () => !!document.querySelector(".shell.players-open");
+function togglePlayers(open = !playersOpen(), refocus = false) {
+  const shell = document.querySelector(".shell"), btn = document.getElementById("playersbtn");
+  if (!shell) return;
+  shell.classList.toggle("players-open", open);
+  if (btn) btn.setAttribute("aria-expanded", String(open));
+  if (open) { const first = document.querySelector("#players input") || document.querySelector("#players button"); if (first) first.focus(); }
+  else if (refocus && btn) btn.focus();
 }
 
 /* ---------- jobs ---------- */
+/* A job's box sits at the bottom of the page. On a phone it covers too much, so after a moment it folds into the
+   notices button (it fades towards it) and shows there as a line with "Show the log". A failed job unfolds again. */
+const narrowScreen = () => window.matchMedia("(max-width: 800px)").matches;
+function jobNotices() {
+  return state.jobs.filter((r) => r.folded).map((r) => ({ id: "job:" + r.id, job: r,
+    level: r.state === "failed" ? "bad" : r.state === "running" ? "warn" : "info",
+    text: `${r.title || "Job"}: ${r.state === "running" ? "working…" : r.state}.` }));
+}
 function runJob(job, onDone) {
   const dock = h("div", { class: "dock", role: "status" });
   document.body.append(dock);
+  const rec = { id: job.id, title: "", state: "running", folded: false };
+  rec.fold = () => { rec.folded = true; dock.classList.add("folded"); renderNotices(); };
+  rec.unfold = () => { rec.folded = false; dock.classList.remove("folded"); renderNotices(); };
+  rec.close = () => { dock.remove(); state.jobs = state.jobs.filter((r) => r !== rec); renderNotices(); };
+  state.jobs.push(rec);
   const title = h("strong", {}), stateEl = h("span", { class: "badge" }), log = h("div", { class: "joblog" });
-  const close = h("button", { class: "btn small", onclick: () => dock.remove() }, "Close");
-  dock.append(h("div", { class: "card" }, h("div", { class: "row" }, title, stateEl, h("span", { class: "spacer" }), close), log));
+  const close = h("button", { class: "btn small", onclick: rec.close }, "Close");
+  const hide = h("button", { class: "btn small narrow-only", onclick: rec.fold }, "Hide");
+  dock.append(h("div", { class: "card" }, h("div", { class: "row" }, title, stateEl, h("span", { class: "spacer" }), hide, close), log));
+  if (narrowScreen()) setTimeout(() => { if (rec.state === "running" && dock.isConnected) rec.fold(); }, 2500);
   async function tick() {
-    let j; try { j = await api("GET", `/api/jobs/${job.id}`); } catch (e) { return e.message === "login required" ? dock.remove() : setTimeout(tick, 2000); }
+    let j; try { j = await api("GET", `/api/jobs/${job.id}`); } catch (e) { return e.message === "login required" ? rec.close() : setTimeout(tick, 2000); }
     title.textContent = j.title; stateEl.textContent = j.state; stateEl.className = "badge " + (j.state === "done" ? "active" : j.state === "failed" ? "failed" : "activating");
     log.textContent = j.lines.join("\n"); log.scrollTop = log.scrollHeight;
+    const changed = rec.title !== j.title || rec.state !== j.state;
+    rec.title = j.title; rec.state = j.state;
+    if (j.state === "failed" && rec.folded) rec.unfold();
+    else if (changed && rec.folded) renderNotices();
     if (j.state === "running") return setTimeout(tick, 900);
     if (onDone) onDone(j);
     refreshServers();
@@ -427,6 +617,15 @@ function runJob(job, onDone) {
 async function startJob(promise, onDone) { try { runJob(await promise, onDone); } catch (e) { toast(e.message, true); } }
 
 /* ---------- mods & jar ---------- */
+/* Which jar runs, on which Java, with how much memory. Lives with the jar because it changes with it. */
+function runtimeForm(s, info) {
+  const f = serviceFields(info);
+  return serviceForm(s, f, ["SERVER", "JAVA_HOME", "RAM", "ARGS"], "Save runtime settings",
+    h("h3", { class: "group" }, "Runtime"),
+    h("div", { class: "grid" }, f.fld("SERVER", "Server jar", info.jars.length ? null : "No jar yet. Download one above."), f.fld("JAVA_HOME", "Java", "Newer Minecraft needs newer Java."),
+      f.fld("RAM", "Memory", "Keep -Xmx and -Xms equal, e.g. -Xmx4G -Xms4G")),
+    h("details", {}, h("summary", {}, "Advanced: Java arguments"), f.fld("ARGS", "Java arguments", "Leave alone unless you know why.")));
+}
 async function tabMods(body, s) {
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
@@ -435,7 +634,7 @@ async function tabMods(body, s) {
   const isPlugin = info.loader === "paper";
   const noun = isPlugin ? "plugin" : "mod";
   const changed = (reason) => (j) => { if (j && j.state === "done") markPending(s.name, reason); refresh(); };
-  if (isUp(liveServer(s.name))) body.append(h("div", { class: "note warn" }, RUNNING_NOTE));
+  body.append(runNote(s.name));
 
   try {
     const probs = await api("GET", `/api/instances/${s.name}/modcheck`);
@@ -480,7 +679,7 @@ async function tabMods(body, s) {
   const guess = [found.type ? `${found.type} (from the server jar)` : "", found.mc ? `Minecraft ${found.mc} (from ${found.mc_from})` : ""].filter(Boolean).join(", ");
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
     recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""))
-      : carried ? h("div", { class: "note warn" }, "MCS has no record of what this server runs. " + (guess ? `Its files suggest: ${guess}. Check it, change it if it is wrong, then press Use this.` : "Its files do not say. Choose what it actually runs, then press Use this.") + " That only writes it down: nothing is downloaded.")
+      : carried ? h("div", { class: "note warn" }, "Magrathea has no record of what this server runs. " + (guess ? `Its files suggest: ${guess}. Check it, change it if it is wrong, then press Use this.` : "Its files do not say. Choose what it actually runs, then press Use this.") + " That only writes it down: nothing is downloaded.")
         : h("div", { class: "note" }, "No server jar yet. Pick a type and version, then download. The right Java version is chosen for you."),
     h("div", { class: "row" }, h("div", { class: "grow" }, typeSel), h("div", { class: "grow" }, verSel),
       carried ? h("button", { class: "btn primary", onclick: () => {
@@ -492,10 +691,11 @@ async function tabMods(body, s) {
         if (info.mods && Object.keys(info.mods).length && !confirm("Changing the Minecraft version can break installed mods. Continue?")) return;
         startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value }), refresh);
       } }, "Download")),
-    h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."));
+    h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."),
+    runtimeForm(s, info));
   body.append(jarCard);
 
-  if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods) or Paper (plugins) above." : `Mod search appears once MCS knows what this server runs.`)); return; }
+  if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods) or Paper (plugins) above." : `Mod search appears once Magrathea knows what this server runs.`)); return; }
 
   /* search */
   const q = h("input", { type: "text", placeholder: `Search ${noun}s for ${info.mc}…`, "aria-label": `Search ${noun}s`, maxlength: "100" });
@@ -543,7 +743,13 @@ async function tabMods(body, s) {
       h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.explicit ? null : h("span", { class: "tag" }, "dependency"), h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,
       h("button", { class: "btn small danger", onclick: () => confirm(`Remove ${m.title}? Dependencies nothing else needs are removed too.`) && okToChange(s.name, `Removing ${m.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key, prune: true }), changed(`${m.title} removed`)) }, "Remove"))))
-      : h("p", { class: "muted" }, `No ${noun}s installed through MCS yet.`)));
+      : h("p", { class: "muted" }, `No ${noun}s installed through Magrathea yet.`)));
+}
+
+/* ---------- logs: a placeholder. Reading old logs and crash reports needs server-side work first. ---------- */
+function tabLogs(body) {
+  body.append(h("div", { class: "note" }, h("strong", {}, "Under construction. "),
+    "This tab will show the server's past logs and crash reports. For now, the Console tab shows the live log."));
 }
 
 /* ---------- files ---------- */
@@ -574,7 +780,7 @@ async function tabFiles(body, s) {
     prog.classList.add("hidden"); refresh(); refreshServers();
   } }, h("h2", {}, "Upload"), h("div", { class: "row" }, h("div", {}, dest), h("div", { class: "grow" }, pick), h("button", { class: "btn primary", type: "submit" }, "Upload")), prog,
     h("p", { class: "muted small" }, "Jars are code that runs on your server. Only upload files from sources you trust. Uploaded jars are not tracked for updates."));
-  if (isUp(liveServer(s.name))) body.append(h("div", { class: "note warn" }, RUNNING_NOTE));
+  body.append(runNote(s.name));
   body.append(form);
   const group = (key, title, canDelete) => h("div", { class: "card" }, h("h2", {}, title),
     files[key].length ? h("div", { class: "list" }, files[key].map((f) => h("div", { class: "item" }, h("div", { class: "grow" }, f.name, " ", f.managed ? h("span", { class: "tag" }, "managed") : null), h("span", { class: "muted small" }, fmtBytes(f.size)),
@@ -723,7 +929,7 @@ async function openSettings() {
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
     h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
-    h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the owner can add a key on the server with sudo MCScred set curseforge."),
+    h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
 }

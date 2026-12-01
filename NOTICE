@@ -1,0 +1,35 @@
+Magrathea: what is covered by which licence
+
+The code in this repository is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0).
+The full text is in LICENSE.
+
+Some files are not covered by the AGPL. They keep their own licences, listed here.
+
+Fonts
+-----
+
+Shantell Sans
+  Files:     mcs/lib/MCS/web/fonts/ShantellSans.woff2 (a cut-down copy, see the details)
+  Copyright: 2022 The Shantell Sans Project Authors (https://github.com/arrowtype/shantell-sans)
+  Licence:   SIL Open Font License, Version 1.1 (mcs/lib/MCS/web/fonts/OFL.txt)
+  Details:   mcs/lib/MCS/web/fonts/NOTICE.txt
+
+Serious Shanns (the console font)
+  Files:     mcs/lib/MCS/web/fonts/SeriousShanns.woff2
+  Copyright: 2018 Shannon Miwa (Comic Shanns), 2019 dtinth (Comic Mono), 2023-2024 Kyle Beechly
+             (https://github.com/kaBeech/serious-shanns)
+  Licence:   MIT (mcs/lib/MCS/web/fonts/LICENSE-SeriousShanns.txt)
+  Details:   mcs/lib/MCS/web/fonts/NOTICE.txt
+
+Art
+---
+
+Magrathea has no bundled art yet. The tab icon is a placeholder drawn in the page's code.
+Logos, icons and other art are not open source. When they arrive, each one is listed here with its own licence
+and credit, and the AGPL does not cover them.
+
+Names
+-----
+
+Minecraft is a trademark of Mojang Synergies AB. Magrathea is not affiliated with or endorsed by Mojang, Microsoft,
+Modrinth or CurseForge.
