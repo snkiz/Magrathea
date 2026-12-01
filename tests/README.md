@@ -21,6 +21,10 @@ The scripts are in folders by what they test and what they need:
 - `web/`: the web page and its API.
 - `backup/`: backups, restore and the off-box copy.
 - `keys/`: the key broker.
+- `play/`: **by hand only.** A real person's Minecraft name is looked up, whitelisted and made an operator, then
+  that person joins with a real game client. `run.sh` never runs it. The name comes from `MAGRATHEA_TEST_PLAYER`,
+  a `PLAYER=yourname` line in `tests/local.conf` (git ignores that file), or a question. Never put it in a script.
+  The other groups use public stand-in names (Notch, jeb_) and need no account.
 
 `lib.sh` holds the helpers the scripts share (PASS and FAIL lines, the count at the end, running as `minecraft`,
 calling the web API). It is loaded by the scripts, not run on its own.
