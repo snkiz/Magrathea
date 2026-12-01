@@ -202,7 +202,7 @@ su minecraft -s /bin/bash -c "sed -i 's/^rcon.password=.*/rcon.password=/' $RP"
 echo "-- settings & create"
 # Web settings (#52) only take names they know, so a key is refused and never written down.
 req PUT /api/settings '{"curseforge_key":"abcdefghij1234"}'; want "the web page cannot store a CurseForge key" 400 'curseforge_key'
-grep -qs abcdefghij1234 /opt/minecraft/.config/MCS/web.json && bad "a refused key reached web.json" || pass "a refused key is not saved"
+grep -qs abcdefghij1234 ${DATA_DIR}/.config/MCS/web.json && bad "a refused key reached web.json" || pass "a refused key is not saved"
 req PUT /api/settings '{"release_check":false}'; want "the release check can be turned off" 200 '"release_check": false'
 req PUT /api/settings '{"release_check":"no"}'; want "a yes/no setting refuses text" 400
 req PUT /api/settings '{"release_check":true}'; want "and turned back on" 200 '"release_check": true'
