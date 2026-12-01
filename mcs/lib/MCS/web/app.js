@@ -555,7 +555,10 @@ async function tabSettings(body, s) {
     propForm("Save these settings", restIn, h("div", { class: "field" }, filter), restGrid))) : null;
   const onlineOff = info.properties.some((p) => p.key === "online-mode" && p.value === "false");
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is false: the server does not check players against Mojang, so anyone can join as any name, including an operator's. Use this only on purpose, for example behind a trusted proxy.") : null;
-  body.append(...[runNote(s.name), onlineNote, mainCard, worldCard, packCard, restCard].filter(Boolean));
+  // No delete button on purpose (#1): deleting is done on the server computer, where it asks for the name typed.
+  const deleteNote = h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`),
+    " on the server computer. It keeps one final backup.");
+  body.append(...[runNote(s.name), onlineNote, mainCard, worldCard, packCard, restCard, deleteNote].filter(Boolean));
 }
 
 /* ---------- players panel: on the right of a server's page on wide screens, a panel from the players button on narrow ones ----------

@@ -1,0 +1,6 @@
+#!/bin/bash
+# Delete a server, in two steps: the server (one final backup is kept), then later that backup.
+#   MCSdelete <server>             MCSdelete backups             MCSdelete backups <folder>
+LIB="$(cd "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/../lib/MCS" && pwd)"
+command -v python3 >/dev/null || { echo "MCSdelete needs python3 (sudo apt install python3)." >&2; exit 1; }
+exec python3 -I "$LIB/mcsdelete.py" "$@"

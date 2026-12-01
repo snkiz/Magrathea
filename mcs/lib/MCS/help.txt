@@ -60,6 +60,11 @@
 ##   MCSbackup list|restore|test|schedule <server> ...  (restore saves the      ##
 ##   current state first, so a restore can be undone; test unpacks a backup     ##
 ##   into a scratch folder and checks it).                                      ##
+## MCSdelete    # Deletes a server: asks you to type its name, stops it, keeps  ##
+##              # one checked final backup and deletes the rest.                ##
+##   MCSdelete <server>           # step one: the server and its old backups    ##
+##   MCSdelete backups [<folder>] # step two: list, or delete a final backup    ##
+##   Start at boot and remote control must be switched off first (sudo).        ##
 ## MCShelp      # Shows this file.                                              ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 

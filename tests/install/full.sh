@@ -83,7 +83,7 @@ teardown_stage () {
   systemctl disable --now MCSweb 2>/dev/null; rm -rf /etc/systemd/system/MCSweb.service.d
   systemctl disable --now MCSbackup.timer MCSoffbox.timer MCScred.socket 2>/dev/null; systemctl stop MCScred.service 2>/dev/null
   rm -f /etc/systemd/system/MCSinit@.service /etc/systemd/system/MCScred.socket /etc/systemd/system/MCScred.service /etc/systemd/system/MCS@.service /etc/systemd/system/MCS@.socket /etc/systemd/system/MCSweb.service /etc/systemd/system/MCSbackup.service /etc/systemd/system/MCSbackup.timer /etc/systemd/system/MCSoffbox.service /etc/systemd/system/MCSoffbox.timer /etc/polkit-1/rules.d/50-mcs.rules /etc/profile.d/mcs.sh
-  for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSkey MCSrcon MCScred MCSoffbox MCSbackup MCShelp; do rm -f "${BIN_DIR}/$t"; done
+  for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSkey MCSrcon MCScred MCSoffbox MCSbackup MCSdelete MCShelp; do rm -f "${BIN_DIR}/$t"; done
   systemctl daemon-reload
   [[ -n "${SUDO_USER:-}" ]] && gpasswd -d "$SUDO_USER" minecraft 2>&1 | tail -n 1
   userdel -r minecraft 2>&1 | tail -n 2; getent group minecraft >/dev/null && groupdel minecraft
