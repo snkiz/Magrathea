@@ -5,7 +5,6 @@
 # MCSoffbox refuses that unless told otherwise, then uses --same-disk-ok for the rest.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-B=http://localhost:8080
 J="$(mktemp)"
 SRC=/opt/minecraft/backups/instance
 DEST=/root/ob-dest

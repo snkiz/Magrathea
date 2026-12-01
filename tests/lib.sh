@@ -3,6 +3,13 @@
 #   . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 # Every script used to carry its own copy of these, with small differences.
 
+### The tests' own ports
+# Not the real defaults (8080 for the web page), so a test run can't clash with a real install or an SSH
+# tunnel on the same machine. install/full.sh moves the web service here for the tests, and teardown moves
+# it back. Change it here and nowhere else.
+export WEB_PORT=18080
+B=http://localhost:$WEB_PORT
+
 ### Counting results
 # Normally each part of a pipe runs in a copy of the shell, so a count made at the end of a pipe would be
 # lost. lastpipe runs the last part in this shell instead, so tally's counts stick.
@@ -53,7 +60,7 @@ as_mc () { su minecraft -s /bin/bash -c "$1"; }
 hr () { echo; echo "=== $*"; }
 
 ### Talking to the web API
-# Needs B (the address, e.g. http://localhost:8080) and J (a temporary cookie file) set by the script.
+# Uses B (set above) and needs J (a temporary cookie file) set by the script.
 # req METHOD PATH [json]: sends one request with the login cookie. Sets CODE (the HTTP status) and BODY.
 req () {
   local m="$1" p="$2" d="${3:-}"

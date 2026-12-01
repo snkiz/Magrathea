@@ -5,7 +5,6 @@
 # server can start, one real safe backup that stops and restarts it (about 2 minutes).
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-B=http://localhost:8080
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; /usr/local/bin/MCSkey revoke "bk$$" >/dev/null 2>&1; as_mc "rm -rf $I/bk1 $I/bk2 $I/bk3 $BK/bk1-* $BK/bk2-* $BK/bk3-*"; rm -f /opt/minecraft/.config/MCS/backup/bk[123].json' EXIT
 LIBDIR=/opt/mcs/lib/MCS
 I=/opt/minecraft/instance; BK=/opt/minecraft/backups/instance

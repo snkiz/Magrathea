@@ -4,7 +4,6 @@
 # Uses made-up jars for each kind of problem, and (if present) the real mods in the 'smoke' server.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-B=http://localhost:8080
 J="$(mktemp)"
 LIBDIR=/opt/mcs/lib/MCS
 T=$(mktemp -d)

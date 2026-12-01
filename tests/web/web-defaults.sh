@@ -4,7 +4,6 @@
 # Run as a user in the minecraft group:  bash tests/web/web-defaults.sh
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-B=http://localhost:8080
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
 MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
 I=/opt/minecraft/instance

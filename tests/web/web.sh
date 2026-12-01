@@ -5,7 +5,6 @@
 # Starts and stops the 'smoke' server (about 1-2 minutes).
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-B=http://localhost:8080
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
 MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
 
@@ -89,9 +88,9 @@ echo "-- a bad Content-Length is answered before any body is read"
 # rawlen METHOD PATH LENGTH: sends only the headers, claiming LENGTH, and sets CODE and BODY. curl will not lie.
 rawlen () {
   local out; out="$(python3 - "$1" "$2" "$3" "$(awk '$6 == "mcs_session" {print $7}' "$J")" <<'EOF'
-import socket, sys
+import os, socket, sys
 method, path, length, sid = sys.argv[1:]
-s = socket.create_connection(("localhost", 8080), timeout=10)
+s = socket.create_connection(("localhost", int(os.environ["WEB_PORT"])), timeout=10)
 lines = [f"{method} {path} HTTP/1.0", "Host: localhost", "X-MCS: 1", f"Cookie: mcs_session={sid}", f"Content-Length: {length}"]
 s.sendall("".join(line + "\r\n" for line in lines + [""]).encode())
 got = b""
@@ -121,9 +120,9 @@ rm -f /opt/minecraft/instance/smoke/mods/length-test.jar   # or an empty jar wou
 echo "-- a sender that goes quiet is dropped (waits about a minute)"
 # claim a body, then send nothing: the login should be closed, the upload answered, both after 60 seconds
 if python3 - "$(awk '$6 == "mcs_session" {print $7}' "$J")" <<'EOF'
-import socket, sys, time
+import os, socket, sys, time
 def open_one(method, path):
-    s = socket.create_connection(("localhost", 8080), timeout=90)
+    s = socket.create_connection(("localhost", int(os.environ["WEB_PORT"])), timeout=90)
     lines = [f"{method} {path} HTTP/1.0", "Host: localhost", "X-MCS: 1", f"Cookie: mcs_session={sys.argv[1]}", "Content-Length: 100"]
     s.sendall("".join(line + "\r\n" for line in lines + [""]).encode())
     return s

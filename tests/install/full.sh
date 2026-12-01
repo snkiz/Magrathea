@@ -18,6 +18,14 @@ install_stage () {
   id "$SUDO_USER"
   hr "MCSuser again (should be idempotent: replaces the program, keeps the data)"
   (cd "$HERE" && ./MCSuser) 2>&1 | tail -n 8
+  hr "web page on the tests' own port ($WEB_PORT), started"
+  # A drop-in file changes the installed unit without editing it, the same as 'systemctl edit MCSweb'.
+  # The empty ExecStart= clears the original line before the new one replaces it.
+  mkdir -p /etc/systemd/system/MCSweb.service.d
+  printf '[Service]\nExecStart=\nExecStart=/usr/bin/python3 -I /opt/mcs/lib/MCS/mcsweb.py --listen 127.0.0.1 --port %s\n' \
+    "$WEB_PORT" > /etc/systemd/system/MCSweb.service.d/test-port.conf
+  systemctl daemon-reload; systemctl enable --now MCSweb 2>&1 | tail -n 1
+  systemctl restart MCSweb; sleep 1; systemctl is-active MCSweb
 }
 
 create_stage () {
@@ -72,7 +80,7 @@ teardown_stage () {
   hr "teardown"
   systemctl stop "MCS@$INST" 2>/dev/null
   systemctl disable "MCS@$INST" 2>/dev/null
-  systemctl disable --now MCSweb 2>/dev/null
+  systemctl disable --now MCSweb 2>/dev/null; rm -rf /etc/systemd/system/MCSweb.service.d
   systemctl disable --now MCSbackup.timer MCSoffbox.timer MCScred.socket 2>/dev/null; systemctl stop MCScred.service 2>/dev/null
   rm -f /etc/systemd/system/MCSinit@.service /etc/systemd/system/MCScred.socket /etc/systemd/system/MCScred.service /etc/systemd/system/MCS@.service /etc/systemd/system/MCS@.socket /etc/systemd/system/MCSweb.service /etc/systemd/system/MCSbackup.service /etc/systemd/system/MCSbackup.timer /etc/systemd/system/MCSoffbox.service /etc/systemd/system/MCSoffbox.timer /etc/polkit-1/rules.d/50-mcs.rules /etc/profile.d/mcs.sh
   for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSkey MCSrcon MCScred MCSoffbox MCSbackup MCShelp; do rm -f "/usr/local/bin/$t"; done
