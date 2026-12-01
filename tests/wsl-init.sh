@@ -26,7 +26,7 @@ echo "-- downloading the jar completes the file"
 as_mc "MCSFETCH=1 /opt/mcs/bin/MCSfetch jar init1 --type fabric --mc 1.21.11" >/tmp/init1.jar.out 2>&1
 chk "jar downloaded" grep -q "saved" /tmp/init1.jar.out
 chk "the jar filled in the rest" test "$(count init1)" -gt 50
-for line in white-list=true enforce-whitelist=true accepts-transfers=false difficulty=normal view-distance=12 \
+for line in white-list=true enforce-whitelist=true hide-online-players=true accepts-transfers=false difficulty=normal view-distance=12 \
             simulation-distance=6 spawn-protection=1 server-port=25591 level-name=init1; do
   chk "kept: $line" has init1 "$line"
 done
