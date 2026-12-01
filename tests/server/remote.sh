@@ -1,14 +1,10 @@
 #!/bin/bash
 # Remote control (RCON, management server): the owner's switch, a real server start, and the
 # web page refusing to touch it. Needs the full install and a "smoke" server with a jar
-# (wsl-full.sh install, create, fetch). Starts and stops that server.
-# Run as root:  sudo bash tests/wsl-remote.sh
+# (tests/install/full.sh install, create, fetch). Starts and stops that server.
+# Run as root:  sudo bash tests/server/remote.sh
 set -u
-fail=0
-ok ()  { echo "PASS  $*"; }
-bad () { echo "FAIL  $*"; fail=$((fail+1)); }
-chk () { local d="$1"; shift; if "$@"; then ok "$d"; else bad "$d"; fi; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 P=/opt/minecraft/instance/smoke/server.properties
 prop () { grep "^$1=" "$P" | tail -1 | cut -d= -f2-; }
 listening () { ss -Hltn "sport = :$1" | grep -q .; }
@@ -34,7 +30,7 @@ systemctl stop MCS@smoke
 
 echo "-- only the owner can allow it"
 chk "minecraft user cannot write the permission folder" bash -c '! su minecraft -s /bin/bash -c "touch /etc/MCS/remote.json" 2>/dev/null'
-chk "enable works with sudo/root" MCSrcon enable smoke >/tmp/rcon-enable.out
+chk "enable works with sudo/root" bash -c "MCSrcon enable smoke >/tmp/rcon-enable.out"
 chk "enable warns it is unencrypted" grep -q UNENCRYPTED /tmp/rcon-enable.out
 chk "permission file is root:minecraft 640" test "$(stat -c '%U:%G %a' /etc/MCS/remote.json)" = "root:minecraft 640"
 chk "unknown server refused" bash -c '! MCSrcon enable no-such-server >/dev/null 2>&1'
@@ -51,12 +47,11 @@ chk "the password is not in the log" bash -c "! journalctl -u MCS@smoke --since 
 systemctl stop MCS@smoke
 
 echo "-- off again"
-chk "disable works" MCSrcon disable smoke >/dev/null
+chk "disable works" bash -c "MCSrcon disable smoke >/dev/null"
 start
 chk "RCON off after disable" test "$(prop enable-rcon)" = false
 chk "password cleared after disable" test -z "$(prop rcon.password)"
 chk "port closed" bash -c '! ss -Hltn "sport = :25575" | grep -q .'
 systemctl stop MCS@smoke
 
-echo
-echo "failures: $fail"; exit $fail
+finish

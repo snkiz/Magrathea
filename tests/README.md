@@ -5,34 +5,69 @@ machine you care about.**
 
 **Run them only on a throwaway Linux machine with systemd** (a VM, or a disposable WSL distro), as root.
 They create and delete the real `minecraft` user, `/opt/minecraft`, the systemd units and test servers.
-`wsl-full.sh teardown` removes the `minecraft` user and everything under `/opt/minecraft`, **including
+`install/full.sh teardown` removes the `minecraft` user and everything under `/opt/minecraft`, **including
 worlds and backups**. Never run any of them where you have servers you want to keep.
 
-The `wsl-` in the names is historical. They run on any disposable systemd machine, not only WSL.
+They run on any disposable systemd machine, not only WSL. (They used to start with `wsl-`; that was historical.)
 
-## Order
+## Groups
+
+The scripts are in folders by what they test and what they need:
+
+- `safe/`: needs only Python or a throwaway folder. Safe to run anywhere.
+- `install/`: installing, reinstalling and checking the install. `install/full.sh` also makes and removes the
+  `smoke` server that the other groups use.
+- `server/`: making, starting, stopping and breaking game servers.
+- `web/`: the web page and its API.
+- `backup/`: backups, restore and the off-box copy.
+- `keys/`: the key broker.
+- `play/`: **by hand only.** A real person's Minecraft name is looked up, whitelisted and made an operator, then
+  that person joins with a real game client. `run.sh` never runs it. The name comes from `MAGRATHEA_TEST_PLAYER`,
+  a `PLAYER=yourname` line in `tests/local.conf` (git ignores that file), or a question. Never put it in a script.
+  The other groups use public stand-in names (Notch, jeb_) and need no account.
+
+`lib.sh` holds the helpers the scripts share (PASS and FAIL lines, the count at the end, running as `minecraft`,
+calling the web API). It is loaded by the scripts, not run on its own.
+
+## Running them
+
+`run.sh` runs a group, or everything in order, and lists the scripts that failed at the end:
 
 ```
-sudo SUDO_USER=$USER bash tests/wsl-full.sh install     # install Magrathea the normal way
-sudo SUDO_USER=$USER bash tests/wsl-full.sh create      # make the 'smoke' server
-sudo SUDO_USER=$USER bash tests/wsl-full.sh fetch       # download a Fabric server and one mod
-bash tests/wsl-web.sh                                   # the web API (as a user in the minecraft group)
-sudo bash tests/wsl-backup.sh                           # backups, restore, retention, interruption
-sudo bash tests/wsl-offbox.sh                           # the separate copy
-sudo bash tests/wsl-modcheck.sh                         # the mod pre-check
-sudo bash tests/wsl-remote.sh                           # RCON and the management server stay off unless allowed
-sudo bash tests/wsl-cred.sh                             # the key broker (removes any key set with MCScred)
-sudo bash tests/wsl-init.sh                             # the server jar completes server.properties
-sudo bash tests/wsl-check.sh                            # the install check notices bad rules (adds, then removes, some)
-sudo SUDO_USER=$USER bash tests/wsl-install.sh          # running MCSuser again does not follow planted links
-sudo SUDO_USER=$USER bash tests/wsl-full.sh teardown    # remove everything again
+bash tests/run.sh safe                                  # the safe group: no root, touches nothing
+sudo SUDO_USER=$USER bash tests/run.sh setup            # install Magrathea, make and fill the 'smoke' server
+sudo SUDO_USER=$USER bash tests/run.sh server           # one group: install, server, web, backup or keys
+sudo SUDO_USER=$USER bash tests/run.sh teardown         # remove everything again
+sudo SUDO_USER=$USER bash tests/run.sh all              # all of the above, in order
 ```
 
-`wsl-offbox-disk.sh` makes a small loop-mounted disk to test the separate copy on a real second device.
-`remote-control.py`, `broker.py`, `api-boundary.py` and `carried-server.py` need only Python and are safe to run anywhere:
-`python3 -I tests/remote-control.py`.
+## By hand, one script at a time
 
-The scripts print `PASS` and `FAIL` lines and end with a count; read the `FAIL` lines first.
+Any script can also run on its own. A known-good order for the main ones:
+
+```
+sudo SUDO_USER=$USER bash tests/install/full.sh install       # install Magrathea the normal way
+sudo SUDO_USER=$USER bash tests/install/full.sh create        # make the 'smoke' server
+sudo SUDO_USER=$USER bash tests/install/full.sh fetch         # download a Fabric server and one mod
+bash tests/web/web.sh                                         # the web API (as a user in the minecraft group)
+sudo bash tests/backup/backup.sh                              # backups, restore, retention, interruption
+sudo bash tests/backup/offbox.sh                              # the separate copy
+sudo bash tests/web/modcheck.sh                               # the mod pre-check
+sudo bash tests/server/remote.sh                              # RCON and the management server stay off unless allowed
+sudo bash tests/keys/cred.sh                                  # the key broker (removes any key set with MCScred)
+sudo bash tests/server/init.sh                                # the server jar completes server.properties
+sudo bash tests/install/install-check.sh                      # the install check spots bad rules (plants, then removes)
+sudo SUDO_USER=$USER bash tests/install/reinstall-links.sh    # running MCSuser again does not follow planted links
+sudo SUDO_USER=$USER bash tests/install/full.sh teardown      # remove everything again
+```
+
+`backup/offbox-disk.sh` makes a small loop-mounted disk to test the separate copy on a real second device.
+The scripts in `safe/` need only Python (and `fetch-smoke.sh` a network connection) and are safe to run anywhere:
+`python3 -I tests/safe/remote-control.py`.
+
+The scripts print `PASS` and `FAIL` lines and end with `passed: N  failed: N`; read the `FAIL` lines first.
+The checks that run inside Python are in the count too, and a Python crash counts as a failure.
+`install/full.sh` and `server/failures.sh` print what they see for you to read, without a count.
 
 ## Status
 

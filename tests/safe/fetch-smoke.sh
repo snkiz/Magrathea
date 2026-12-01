@@ -1,8 +1,8 @@
 #!/bin/bash
 # Smoke test for MCSfetch. Uses a throwaway MCS_HOME, touches nothing else.
-# Needs network access. Run from anywhere:  bash tests/wsl-smoke.sh
+# Needs network access. Run from anywhere:  bash tests/safe/fetch-smoke.sh
 set -u
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 M="python3 -I $HERE/mcs/lib/MCS/mcsfetch.py"
 export MCS_HOME="$(mktemp -d)"
 trap 'rm -rf "$MCS_HOME"' EXIT

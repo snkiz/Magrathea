@@ -1,9 +1,9 @@
 #!/bin/bash
 # Regression: reinstalling the MCS files resets the template eula.txt to false
 # while EULA.token survives. A new instance must still get eula=true.
-# Run as root after tests/wsl-full.sh install:  SUDO_USER=$USER bash tests/wsl-eula-regression.sh
+# Run as root after tests/install/full.sh install:  SUDO_USER=$USER bash tests/install/eula-regression.sh
 set -u
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 (cd "$HERE" && ./MCSuser) >/dev/null 2>&1
 echo "token:    $(cat /opt/minecraft/.config/MCS/EULA.token)"
 echo "template: $(grep -h '^eula=' /opt/mcs/lib/MCS/eula.txt)   (reset by reinstall, as expected)"

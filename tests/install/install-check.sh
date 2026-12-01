@@ -3,13 +3,11 @@
 # for a few seconds it puts deliberately dangerous polkit rules in place, and it makes a user in the
 # sudo (or wheel) group. Both are removed when it ends.
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 [[ $(id -u) -eq 0 ]] || { echo "run as root"; exit 1; }
 CHECK=/opt/mcs/lib/MCS/mcscheck.sh
 RULE=/etc/polkit-1/rules.d/48-mcs-test.rules
 WHO=mcschecktest
-fail=0
-pass () { echo "PASS  $1"; }
-bad () { echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "$2" | sed 's/^/        /'; fail=1; }
 cleanup () { rm -f "$RULE"; chmod go-w "$CHECK" 2>/dev/null; id $WHO >/dev/null 2>&1 && userdel -r $WHO >/dev/null 2>&1; }
 trap cleanup EXIT
 
@@ -25,7 +23,7 @@ run
 says "not a security audit" && pass "it says what it is not" || bad "the limit is not stated" "$OUT"
 
 # What mods could do before the rule looked at the verb. A real call, on a server that does not exist.
-# (kill and bind need a running server: wsl-web.sh tries those.)
+# (kill and bind need a running server: tests/web/web.sh tries those.)
 if out="$(runuser -u minecraft -- systemctl --no-ask-password set-property --runtime MCS@mcschecktest.service CPUQuota=50% 2>&1)"; then
   bad "minecraft may set-property on a server" "$out"
 else
@@ -58,4 +56,4 @@ chmod go-w "$CHECK"
 
 before="$(ls -A /etc/polkit-1/rules.d)"; run
 [[ $RC -eq 0 && "$(ls -A /etc/polkit-1/rules.d)" == "$before" ]] && pass "passes again, and changed no rules" || bad "not back to normal" "$OUT"
-exit $fail
+finish

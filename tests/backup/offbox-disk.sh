@@ -1,16 +1,13 @@
 #!/bin/bash
 # Off-box copy on a REAL second filesystem: a loop-mounted disk image, so MCSoffbox sees a different device,
 # and pulling the "drive" out (umount) leaves an empty folder on the main disk, like an unplugged USB drive.
-# Run as root:  sudo bash tests/wsl-offbox-disk.sh      (skips itself where loop mounts are not possible)
+# Run as root:  sudo bash tests/backup/offbox-disk.sh      (skips itself where loop mounts are not possible)
 set -u
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 SRC=/opt/minecraft/backups/instance
 IMG=/root/mcs-offbox-test.img
 MNT=/mnt/mcs-offbox-test
 DEST=$MNT/backups
-fail=0
-pass () { echo "PASS  $1"; }
-bad () { echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "        $2"; fail=1; }
-as_mc () { su minecraft -s /bin/bash -c "$1"; }
 cleanup () {
   /usr/local/bin/MCSoffbox off >/dev/null 2>&1
   mountpoint -q $MNT && umount $MNT 2>/dev/null; rm -rf $MNT $IMG; as_mc "rm -f $SRC/od1-*"
@@ -48,4 +45,4 @@ mount -o loop $IMG $MNT
 ls $DEST | grep -q '^od1-20260303' && pass "the backup made while it was unplugged is copied now" || bad "missed backup not copied"
 ls $DEST | grep -c '^od1-' | grep -q '^3$' && pass "nothing duplicated or lost" || bad "count: $(ls $DEST)"
 
-echo; [[ $fail == 0 ]] && echo "all passed" || echo "FAILURES"; exit $fail
+finish

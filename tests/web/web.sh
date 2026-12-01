@@ -1,24 +1,12 @@
 #!/bin/bash
-# API test for the MCS web interface. Needs the full install (tests/wsl-full.sh
+# API test for the MCS web interface. Needs the full install (tests/install/full.sh
 # install create fetch) and the MCSweb service running. Run as a user in the
-# minecraft group:  bash tests/wsl-web.sh
+# minecraft group:  bash tests/web/web.sh
 # Starts and stops the 'smoke' server (about 1-2 minutes).
 set -u
-B=http://localhost:8080
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
 MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
-fail=0
-pass () { echo "PASS  $1"; }
-bad () { echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "        $2"; fail=1; }
-# req METHOD PATH [json] -> sets CODE and BODY
-req () {
-  local m="$1" p="$2" d="${3:-}"; local args=(-s -o "$J.body" -w '%{http_code}' -b "$J" -c "$J" -X "$m" -H 'X-MCS: 1' "$B$p")
-  [[ -n "$d" ]] && args+=(-H 'Content-Type: application/json' --data "$d")
-  CODE=$(curl "${args[@]}"); BODY=$(cat "$J.body")
-}
-want () {  # want "desc" code [substring]
-  if [[ "$CODE" == "$2" ]] && { [[ -z "${3:-}" ]] || grep -q -- "$3" <<<"$BODY"; }; then pass "$1"; else bad "$1 (got $CODE, wanted $2 ${3:-})" "$BODY"; fi
-}
 
 echo "-- auth & request hygiene"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' $B/api/instances); [[ $CODE == 401 ]] && pass "API closed without login" || bad "unauthenticated API call returned $CODE"
@@ -100,9 +88,9 @@ echo "-- a bad Content-Length is answered before any body is read"
 # rawlen METHOD PATH LENGTH: sends only the headers, claiming LENGTH, and sets CODE and BODY. curl will not lie.
 rawlen () {
   local out; out="$(python3 - "$1" "$2" "$3" "$(awk '$6 == "mcs_session" {print $7}' "$J")" <<'EOF'
-import socket, sys
+import os, socket, sys
 method, path, length, sid = sys.argv[1:]
-s = socket.create_connection(("localhost", 8080), timeout=10)
+s = socket.create_connection(("localhost", int(os.environ["WEB_PORT"])), timeout=10)
 lines = [f"{method} {path} HTTP/1.0", "Host: localhost", "X-MCS: 1", f"Cookie: mcs_session={sid}", f"Content-Length: {length}"]
 s.sendall("".join(line + "\r\n" for line in lines + [""]).encode())
 got = b""
@@ -132,9 +120,9 @@ rm -f /opt/minecraft/instance/smoke/mods/length-test.jar   # or an empty jar wou
 echo "-- a sender that goes quiet is dropped (waits about a minute)"
 # claim a body, then send nothing: the login should be closed, the upload answered, both after 60 seconds
 if python3 - "$(awk '$6 == "mcs_session" {print $7}' "$J")" <<'EOF'
-import socket, sys, time
+import os, socket, sys, time
 def open_one(method, path):
-    s = socket.create_connection(("localhost", 8080), timeout=90)
+    s = socket.create_connection(("localhost", int(os.environ["WEB_PORT"])), timeout=90)
     lines = [f"{method} {path} HTTP/1.0", "Host: localhost", "X-MCS: 1", f"Cookie: mcs_session={sys.argv[1]}", "Content-Length: 100"]
     s.sendall("".join(line + "\r\n" for line in lines + [""]).encode())
     return s
@@ -245,5 +233,4 @@ for url in "$R\"" "$R/issues\"" "$R/security\"" "https://ko-fi.com/snkiz\""; do
   grep -qF -- "$url" <<<"$JS" && pass "footer links to ${url%\"}" || bad "footer link missing: ${url%\"}"
 done
 
-echo; [[ $fail -eq 0 ]] && echo "ALL PASSED" || echo "SOME FAILED"
-exit $fail
+finish

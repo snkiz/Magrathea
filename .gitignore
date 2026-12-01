@@ -8,3 +8,6 @@
 .env
 .env.*
 __pycache__/
+
+# A tester's own settings for tests/play (their Minecraft name). Personal, never committed.
+tests/local.conf

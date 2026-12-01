@@ -1,21 +1,12 @@
 #!/bin/bash
 # Web API checks for the safe defaults (whitelist, first operator, ports, players).
 # Needs the full install and MCSweb running, plus network (Mojang name lookup).
-# Run as a user in the minecraft group:  bash tests/wsl-web-defaults.sh
+# Run as a user in the minecraft group:  bash tests/web/web-defaults.sh
 set -u
-B=http://localhost:8080
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 J="$(mktemp)"; trap 'rm -f "$J" "$J".*; $MCW revoke "$KEYNAME" >/dev/null 2>&1' EXIT
 MCW="sudo /usr/local/bin/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quiet)"
 I=/opt/minecraft/instance
-fail=0
-pass () { echo "PASS  $1"; }
-bad () { echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "        $2"; fail=1; }
-req () {
-  local m="$1" p="$2" d="${3:-}"; local args=(-s -o "$J.body" -w '%{http_code}' -b "$J" -c "$J" -X "$m" -H 'X-MCS: 1' "$B$p")
-  [[ -n "$d" ]] && args+=(-H 'Content-Type: application/json' --data "$d")
-  CODE=$(curl "${args[@]}"); BODY=$(cat "$J.body")
-}
-want () { if [[ "$CODE" == "$2" ]] && { [[ -z "${3:-}" ]] || grep -q -- "$3" <<<"$BODY"; }; then pass "$1"; else bad "$1 (got $CODE, wanted $2 ${3:-})" "$BODY"; fi; }
 
 req POST /api/login "{\"key\":\"$TOKEN\"}"; want "login" 200
 rm -rf $I/wd1 $I/wd2 2>/dev/null
@@ -48,4 +39,4 @@ req PUT /api/instances/wd1/properties '{"values":{"online-mode":"false"}}'; want
 req PUT /api/instances/wd1/properties '{"values":{"online-mode":"true"}}'; want "online-mode=true no warning" 200 '"warnings": \[\]'
 
 rm -rf $I/wd1 2>/dev/null
-echo; [[ $fail == 0 ]] && echo "all passed" || echo "FAILURES"; exit $fail
+finish
