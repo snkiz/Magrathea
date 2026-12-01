@@ -53,6 +53,7 @@ import mcsbackup as mb  # noqa: E402
 import mcsfetch as mf  # noqa: E402
 import mcsrcon as mr  # noqa: E402
 import mcsmodcheck as modcheck  # noqa: E402
+import mcsrelease as release  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -63,6 +64,9 @@ OLD_TOKEN_FILE = CONF_DIR / "web.token"  # pre-keys single token; deleted on sta
 # the same user) can check a key but cannot add or revoke one. Managed by MCSkey (sudo).
 KEYS_FILE = Path("/etc/MCS/keys.json")
 EULA_TOKEN = CONF_DIR / "EULA.token"  # in the data folder: the program folder is read-only
+# Settings changed from the web page. In the data folder, so a reinstall keeps them.
+WEB_SETTINGS = CONF_DIR / "web.json"
+WEB_DEFAULTS = {"release_check": True}  # release_check: ask GitHub once a day whether a new Magrathea is out (#52)
 ORIG_ERR = sys.stderr
 
 SESSION_SECONDS = 12 * 3600
@@ -931,6 +935,7 @@ def api_notices(h, m, q, body):
         if len(problems) > 3:
             out.append({"id": f"mods:{name}:more", "level": "bad", "server": name, "tab": "mods",
                         "text": f"{name}: and {len(problems) - 3} more mod problems.", "howto": None})
+    out += release.notices(web_settings()["release_check"])
     return out
 
 
@@ -952,10 +957,36 @@ def api_backup_schedule_set(h, m, q, body):
     return mb.status(name)
 
 
+def web_settings() -> dict:
+    """The web page's settings: the defaults, with whatever is saved in web.json on top. A broken file means defaults."""
+    try:
+        saved = json.loads(WEB_SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    return {k: saved[k] if isinstance(saved.get(k), type(v)) else v for k, v in WEB_DEFAULTS.items()}
+
+
 @route("GET", r"/api/settings")
 def api_settings(h, m, q, body):
     return {"curseforge_available": mf.curseforge_available(),
-            "listen": h.server.server_address[0], "port": h.server.server_address[1]}
+            "listen": h.server.server_address[0], "port": h.server.server_address[1],
+            "version": release.installed_version() or "unknown", **web_settings()}
+
+
+@route("PUT", r"/api/settings")
+def api_settings_set(h, m, q, body):
+    """Change web settings. Only known names, each with the same type as its default (a yes/no stays a yes/no)."""
+    body = body or {}
+    bad = [k for k in body if k not in WEB_DEFAULTS or type(body[k]) is not type(WEB_DEFAULTS[k])]
+    if bad:
+        raise ApiError(400, f"unknown or wrong type: {', '.join(sorted(map(str, bad)))[:200]}")
+    new = {**web_settings(), **body}
+    tmp = WEB_SETTINGS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(new, indent=1) + "\n", encoding="utf-8")
+    tmp.replace(WEB_SETTINGS)  # all or nothing: a crash mid-write cannot leave half a file
+    return api_settings(h, m, q, None)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
