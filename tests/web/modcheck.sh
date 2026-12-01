@@ -74,6 +74,31 @@ t("a jar with no metadata is left alone", not any(p["file"] == "plain-lib.jar" f
 t("healthy mods raise nothing", not any(p["file"] in ("fabric-api.jar", "libx.jar") for p in probs))
 t("no check without a loader", c.check(root, "1.21.11", str(root / "jdk"), "") == [])
 
+# Fabric Loader version (#23): a separate server, so the checks above run with the loader unknown, as before
+lr = Path(sys.argv[2] + "-loader"); lr.mkdir()
+L = c.fabric_loader_version
+(lr / "service.conf").write_text("SERVER=launcher.jar\n")
+with zipfile.ZipFile(lr / "launcher.jar", "w") as z:
+    z.writestr("install.properties", "fabric-loader-version=0.18.1\ngame-version=1.21.11\n")
+t("the loader version is read from install.properties in the server jar", L(lr) == "0.18.1")
+(lr / "service.conf").write_text("SERVER=fabric-server-mc.1.21.11-loader.0.17.2-launcher.1.1.0.jar\n")
+t("or from the file name Magrathea gives the jar", L(lr) == "0.17.2")
+(lr / "service.conf").write_text("SERVER=../elsewhere/launcher.jar\n")
+t("a SERVER path outside the server folder is not opened", L(lr) == "")
+(lr / "service.conf").write_text("SERVER=custom.jar\n")
+(lr / "libraries/net/fabricmc/fabric-loader/0.16.9").mkdir(parents=True)
+t("or from the one loader in libraries/", L(lr) == "0.16.9")
+(lr / "libraries/net/fabricmc/fabric-loader/0.18.1").mkdir()
+t("two loaders in libraries/ means unknown, not a guess", L(lr) == "")
+(lr / "service.conf").write_text("SERVER=launcher.jar\n")
+jar("../" + lr.name + "/mods", "new-loader.jar", fmj("newloader", depends={"fabricloader": ">=0.19.0"}))
+jar("../" + lr.name + "/mods", "old-ok.jar", fmj("oldok", depends={"fabricloader": ">=0.15", "fabric-loader": "*"}))
+lp = {(p["file"], p["kind"]): p for p in c.check(lr, "1.21.11", str(root / "jdk"), "fabric")}
+msg = lp.get(("new-loader.jar", "loader"), {}).get("text", "")
+t("a mod that needs a newer Fabric Loader is flagged with both versions", "0.18.1" in msg and ">=0.19.0" in msg)
+t("a mod the loader is new enough for raises nothing", not any(f == "old-ok.jar" for f, _ in lp))
+t("no loader problem when the loader version is unknown", not any(p["kind"] == "loader" for p in probs))
+
 # Paper plugins
 jar("plugins", "econ.jar", {"plugin.yml": "name: Econ\nversion: 1\ndepend: [Vault, Other]\n"})
 jar("plugins", "vault.jar", {"plugin.yml": "name: Vault\nversion: 1\n"})
