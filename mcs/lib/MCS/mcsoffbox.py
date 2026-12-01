@@ -39,12 +39,15 @@ import sys
 import time
 from pathlib import Path
 
-USER = "minecraft"
-SRC = Path("/opt/minecraft/backups/instance")
-CONF_DIR = Path("/etc/MCS")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mcspaths  # noqa: E402  the install folders, from paths.conf (never from the environment)
+
+USER = mcspaths.MCUSER
+SRC = mcspaths.MCS_HOME / "backups" / "instance"
+CONF_DIR = mcspaths.CONF_DIR
 CONF = CONF_DIR / "offbox.json"
 STATUS = CONF_DIR / "offbox-status.json"
-SHIM = "/usr/local/bin/MCSoffbox"
+SHIM = str(mcspaths.BIN_DIR / "MCSoffbox")
 LOCK = Path("/run/MCSoffbox.lock")
 NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*-\d{8}-\d{6}(-prerestore)?\.tar\.gz")
 MARGIN = 100 * 2**20  # keep this much free on the destination
@@ -106,7 +109,7 @@ def check_destination(dest: Path) -> str | None:
 
 
 def same_disk(dest: Path) -> bool:
-    return os.stat(dest).st_dev == os.stat(SRC if SRC.exists() else "/opt/minecraft").st_dev
+    return os.stat(dest).st_dev == os.stat(SRC if SRC.exists() else mcspaths.MCS_HOME).st_dev
 
 
 def listing() -> list[tuple[str, int]]:

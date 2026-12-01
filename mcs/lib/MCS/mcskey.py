@@ -26,8 +26,12 @@ import re
 import secrets
 import subprocess
 import sys
+from pathlib import Path
 
-KEYS_DIR = "/etc/MCS"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mcspaths  # noqa: E402  the install folders, from paths.conf (never from the environment)
+
+KEYS_DIR = str(mcspaths.CONF_DIR)
 KEYS_FILE = KEYS_DIR + "/keys.json"
 GROUP = "minecraft"
 LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}$")
@@ -81,7 +85,7 @@ def save(keys: list[dict]) -> None:
 def need_root() -> None:
     if os.geteuid() != 0:
         print("Changing keys needs sudo; asking for it (Ctrl+C to cancel).", file=sys.stderr)
-        os.execvp("sudo", ["sudo", "-H", "/usr/local/bin/MCSkey", *sys.argv[1:]])
+        os.execvp("sudo", ["sudo", "-H", str(mcspaths.BIN_DIR / "MCSkey"), *sys.argv[1:]])
 
 
 def cmd_add(label: str, quiet: bool) -> int:

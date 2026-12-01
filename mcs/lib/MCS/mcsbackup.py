@@ -998,8 +998,8 @@ def notices(name: str) -> list[dict]:
     return out
 
 
-OFFBOX_CONF = Path("/etc/MCS/offbox.json")
-OFFBOX_STATUS = Path("/etc/MCS/offbox-status.json")
+OFFBOX_CONF = mf.mcspaths.CONF_DIR / "offbox.json"
+OFFBOX_STATUS = mf.mcspaths.CONF_DIR / "offbox-status.json"
 OFFBOX_HOWTO = [
     "Why: backups kept on the same computer disappear if its disk dies, the computer is stolen, or someone (or a bad mod) deletes them. A copy somewhere else is the real safety net.",
     "What you need: a second drive (a USB drive, or a second disk in the computer) or another computer on your network. Cloud storage works too if it shows up as a folder.",
