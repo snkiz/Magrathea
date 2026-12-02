@@ -991,11 +991,23 @@ async function openSettings() {
     catch (e) { releases.checked = !releases.checked; toast(e.message, true); }
     releases.disabled = false;
   } });
+  /* #26: also saved on the server for everyone. One switch per setting, each saved as soon as it is changed. */
+  const serverSwitch = (key) => { const box = h("input", { type: "checkbox", checked: !!state.settings[key], onchange: async () => {
+    box.disabled = true;
+    try { state.settings = await api("PUT", "/api/settings", { [key]: box.checked }); refreshNotices(); }
+    catch (e) { box.checked = !box.checked; toast(e.message, true); }
+    box.disabled = false;
+  } }); return box; };
+  const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say");
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
     h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, releases, " Tell me when a new Magrathea is out"),
       h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. Once a day the server asks GitHub (api.github.com) for the list of releases. Nothing is downloaded or installed. This setting is for everyone who uses this page.`)),
+    h("div", { class: "field" }, h("label", { class: "chip" }, eulaCheck, " Tell me when Mojang changes the Minecraft EULA"),
+      h("div", { class: "muted small" }, "Once a day the server reads the EULA page (minecraft.net). If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server. This setting is for everyone who uses this page.")),
+    h("div", { class: "field" }, h("label", { class: "chip" }, eulaSay, " Also tell players in game when the EULA changes"),
+      h("div", { class: "muted small" }, "Sends one message to everyone on each running server, not just operators. Off by default.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),

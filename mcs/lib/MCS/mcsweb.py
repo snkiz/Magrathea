@@ -54,6 +54,7 @@ import mcsfetch as mf  # noqa: E402
 import mcsrcon as mr  # noqa: E402
 import mcsmodcheck as modcheck  # noqa: E402
 import mcsrelease as release  # noqa: E402
+import mcseula as eula  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -63,10 +64,11 @@ OLD_TOKEN_FILE = CONF_DIR / "web.token"  # pre-keys single token; deleted on sta
 # Keys are root-owned and only READABLE here: the web service (and so a mod, which runs as
 # the same user) can check a key but cannot add or revoke one. Managed by MCSkey (sudo).
 KEYS_FILE = mf.mcspaths.CONF_DIR / "keys.json"
-EULA_TOKEN = CONF_DIR / "EULA.token"  # in the data folder: the program folder is read-only
 # Settings changed from the web page. In the data folder, so a reinstall keeps them.
 WEB_SETTINGS = CONF_DIR / "web.json"
-WEB_DEFAULTS = {"release_check": True}  # release_check: ask GitHub once a day whether a new Magrathea is out (#52)
+# release_check: ask GitHub once a day whether a new Magrathea is out (#52).
+# eula_check: look once a day whether Mojang changed the EULA text (#26). eula_say: also tell players in game (off).
+WEB_DEFAULTS = {"release_check": True, "eula_check": True, "eula_say": False}
 ORIG_ERR = sys.stderr
 
 SESSION_SECONDS = 12 * 3600
@@ -372,7 +374,18 @@ def stamp(text: str) -> str:
 
 
 def eula_agreed() -> bool:
-    return EULA_TOKEN.is_file() and EULA_TOKEN.read_text().strip() == "true"
+    """One yes for the whole install, kept by mcseula (#26). Existing servers never depend on it, only new ones."""
+    return eula.agreed()
+
+
+def eula_changed() -> None:
+    """Runs once when the daily check finds new EULA text. Players hear about it only when the operator turned
+    eula_say on in Settings: a `say` reaches everyone on the server, not just ops."""
+    if not web_settings()["eula_say"]:
+        return
+    for name in instance_names():
+        with contextlib.suppress(ApiError, OSError):
+            send_console(name, "say The Minecraft EULA has changed. This server is not affected and keeps running.")
 
 
 def create_instance(name: str, agree: bool, port: int | None = None, op_name: str = "", seed: str = "") -> None:
@@ -390,7 +403,7 @@ def create_instance(name: str, agree: bool, port: int | None = None, op_name: st
     if not eula_agreed():
         if not agree:
             raise ApiError(400, "you must accept the Minecraft EULA (https://aka.ms/MinecraftEULA) to run a server")
-        mf.write_atomic(EULA_TOKEN, "true\n")
+        eula.record_yes()  # the person just ticked "I accept": the only place the web page writes a yes
     INSTANCES.mkdir(parents=True, exist_ok=True)
     d.mkdir()
     os.chmod(d, 0o2770)
@@ -617,7 +630,7 @@ def api_create(h, m, q, body):
 
 @route("GET", "/api/newserver")
 def api_newserver(h, m, q, body):
-    return {"agreed": eula_agreed(), "url": "https://aka.ms/MinecraftEULA", "port": mf.suggest_port()}
+    return {"agreed": eula_agreed(), "url": eula.URL, "port": mf.suggest_port()}
 
 
 @route("POST", r"/api/instances/([^/]+)/players")
@@ -640,7 +653,7 @@ def api_players(h, m, q, body):
 
 @route("GET", "/api/eula")
 def api_eula(h, m, q, body):
-    return {"agreed": eula_agreed(), "url": "https://aka.ms/MinecraftEULA"}
+    return {"agreed": eula_agreed(), "url": eula.URL}
 
 
 @route("GET", r"/api/instances/([^/]+)")
@@ -961,7 +974,9 @@ def api_notices(h, m, q, body):
         if len(problems) > 3:
             out.append({"id": f"mods:{name}:more", "level": "bad", "server": name, "tab": "mods",
                         "text": f"{name}: and {len(problems) - 3} more mod problems.", "howto": None})
-    out += release.notices(web_settings()["release_check"])
+    settings = web_settings()
+    out += release.notices(settings["release_check"])
+    out += eula.notices(settings["eula_check"], mf.mcspaths.VERSION, on_change=eula_changed)
     return out
 
 
