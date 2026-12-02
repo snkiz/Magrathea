@@ -123,6 +123,8 @@ the management server, TLS or a reverse proxy.
       build an arbitrary URL?
 - [ ] Is every download checked against the hash the platform publishes (sha256 recorded when there is none),
       size-capped, with timeouts, written to a temp file and moved into place only after the checks pass?
+      Does mcs.json record a "checked" only when a published hash really was compared, so the web page never
+      shows a tick for a file that had nothing to check against (Fabric's jar, some CurseForge files)?
 - [ ] Are each platform's rules kept: CurseForge, no caching and only IDs stored; Hangar, cache and at most 20
       requests per 5 seconds, documented routes only; Modrinth, fetch only when someone acts; PaperMC, stable
       builds by default and the download link read from the response?

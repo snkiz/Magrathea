@@ -13,11 +13,14 @@ command line tool, and importable by the web front end.
   update    check for newer versions of installed mods (--apply to install);
             jars put in by hand are adopted first
   adopt     start tracking jars that were put in by hand, if a site recognises them
+  keep      leave a mod you changed yourself out of updates (or put it back with --off)
   remove    remove a mod (--prune also removes orphaned dependencies)
 
 Safety: HTTPS only, downloads are limited to a short list of known hosts
 (redirects included), every file is checked against the hash the API published
 before it replaces anything, file names are sanitised, and writes are atomic.
+mcs.json records which hash each file passed ("checked"), so the web page can show it, and
+"update" reads every tracked jar again to notice one that has changed since.
 """
 from __future__ import annotations
 
@@ -229,6 +232,11 @@ def _discard(path: str) -> None:
         os.unlink(path)
     except FileNotFoundError:
         pass
+
+
+def checked_with(hashes: dict) -> str:
+    """The strongest of the published hashes a download was compared with, for mcs.json. "" when there were none."""
+    return next((a for a in ("sha512", "sha256", "sha1") if a in hashes), "")
 
 
 def download(url: str, dest_dir: Path, filename: str, hashes: dict) -> str:
@@ -648,6 +656,11 @@ def cmd_jar(a) -> int:
     meta = load_meta(d)
     prev = meta.get("mc")
     meta.update({"type": a.type, "mc": r["mc"], "jar": r["file"], "jar_sha256": sha})
+    meta.pop("jar_changed", None)  # a fresh download
+    if checked_with(r["hashes"]):
+        meta["jar_checked"] = checked_with(r["hashes"])
+    else:
+        meta.pop("jar_checked", None)  # Fabric: nothing published to check against
     if a.type == "vanilla":
         meta.pop("loader", None)  # vanilla takes no mods
     else:
@@ -841,6 +854,8 @@ def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool 
                 pass
         mods[k] = {x: e[x] for x in ("source", "project", "slug", "title", "version_id", "version", "file")}
         mods[k]["sha256"] = sha
+        if checked_with(e["hashes"]):  # some CurseForge files come with no hash: those get no "checked"
+            mods[k]["checked"] = checked_with(e["hashes"])
         mods[k]["explicit"] = e["explicit"] or bool(old and old.get("explicit"))
         mods[k]["required_by"] = sorted(set(e["required_by"]) | set((old or {}).get("required_by", [])))
         save_meta(d, meta)  # after each file, so an interrupted run stays consistent
@@ -868,6 +883,7 @@ def cmd_update(a) -> int:
     # Jars put in by hand join the check when their source can be found. This uses the record as saved, so a
     # --mc or --loader given for this one run is never written into mcs.json.
     adopt(d, load_meta(d))
+    recheck(d, load_meta(d))
     meta = need_ctx(d, a)
     mods = meta.get("mods", {})
     if not mods:
@@ -875,6 +891,9 @@ def cmd_update(a) -> int:
         return 0
     rs = Resolver(meta, a.allow_beta)
     for key, m in mods.items():
+        if m.get("keep"):
+            say(f"kept as it is: {m['title']} (you chose to keep your own version; turn that off to update it)")
+            continue
         try:
             rs.add(f"{m['source']}:{m['project']}", m["source"], force=True)
         except McsError as e:
@@ -902,6 +921,8 @@ def cmd_list(a) -> int:
     say(f"{a.instance}: {meta.get('type', '?')} {meta.get('mc', '?')}  loader={meta.get('loader', '-')}")
     for k, m in sorted(mods.items(), key=lambda kv: kv[1]["title"].lower()):
         tag = "(dependency) " if not m.get("explicit") else "(put in by hand) " if m.get("uploaded") else ""
+        tag += "(changed since checked) " if m.get("changed") else f"({m['checked']} ok) " if m.get("checked") else ""
+        tag += "(kept, not updated) " if m.get("keep") else ""
         say(f"  {m['title']:<32} {m['version']:<24} {tag}[{k}]")
     if not mods:
         say("  no mods tracked by MCSfetch")
@@ -915,8 +936,7 @@ def cmd_remove(a) -> int:
     meta = load_meta(d)
     mods = meta.get("mods", {})
     dest = target_dir(d, meta)
-    q = a.mod.lower()
-    key = next((k for k, m in mods.items() if q in (k.lower(), m["slug"].lower(), m["title"].lower())), None)
+    key = find_mod(mods, a.mod)
     if not key:
         raise McsError(f"{a.mod!r} is not tracked; see 'MCSfetch list {a.instance}'")
     # required_by lists the mods that need this one.
@@ -979,8 +999,9 @@ def identify_modrinth(jar: Path, hashes: dict, meta: dict) -> dict:
         if loaders and not set(loaders) & set(MR_LOADERS.get(meta.get("loader", ""), [])):
             return {"note": f"{proj['title']} {v['version_number']} is made for {', '.join(loaders)}, "
                             f"not for this server, so it is not tracked."}
+        # Found by its sha1, so the jar is byte for byte a file Modrinth publishes: that is the hash check.
         return {"found": {"source": "modrinth", "project": proj["id"], "slug": proj["slug"], "title": proj["title"],
-                          "version_id": v["id"], "version": v["version_number"]}}
+                          "version_id": v["id"], "version": v["version_number"], "checked": "sha1"}}
     # No published file has these contents. If the jar names a mod that Modrinth has, it was probably
     # rebuilt or changed, which the operator may well have done on purpose: say so plainly, without alarm.
     own = mcsmodcheck.read_jar(jar) or {}
@@ -1072,6 +1093,85 @@ def cmd_adopt(a) -> int:
         raise McsError(f"{a.instance} has no mod loader recorded; download a Fabric or Paper jar first")
     if not adopt(d, meta) and not meta.get("untracked"):
         say("nothing new: every jar is already tracked.")
+    recheck(d, load_meta(d))
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Looking again: has a tracked jar changed since it passed its hash check? (issue #37)
+# --------------------------------------------------------------------------
+def backfill_modrinth(m: dict, hashes: dict) -> bool:
+    """For a Modrinth mod recorded before "checked" existed: is the file on disk the one Modrinth publishes for
+    that version? One lookup, once; after that "checked" is set and this is not asked again."""
+    try:
+        v = api_get("modrinth", f"/version_file/{hashes['sha1']}", {"algorithm": "sha1"})
+    except NotFound:
+        return False
+    return isinstance(v, dict) and v.get("id") == m.get("version_id")
+
+
+def recheck(d: Path, meta: dict) -> int:
+    """Read every tracked jar (and the server jar) again and compare it with the sha256 saved when it was checked.
+    A difference is marked "changed" and warned about calmly: the operator may have changed it on purpose.
+    Nothing is refused, moved or deleted. Only mcs.json is written. Returns how many have changed."""
+    before = json.dumps(meta, sort_keys=True)
+    found = 0
+    dest = target_dir(d, meta)
+    for m in meta.get("mods", {}).values():
+        jar = dest / m.get("file", "")
+        if not m.get("file") or not jar.is_file() or not m.get("sha256"):
+            continue  # a missing file is the mod check's business, not this one's
+        hashes = file_hashes(jar)
+        if hashes["sha256"] != m["sha256"]:
+            m["changed"] = True
+            found += 1
+            then = ("will stay as it is: you chose to keep your version" if m.get("keep")
+                    else "is replaced the next time an update for it is installed")
+            warn(f"{m['title']} ({m['file']}) has changed since Magrathea checked it. If you changed or rebuilt it "
+                 f"yourself, that is fine. It {then}.")
+            continue
+        m.pop("changed", None)
+        if not m.get("checked") and m.get("source") == "modrinth":
+            try:
+                if backfill_modrinth(m, hashes):
+                    m["checked"] = "sha1"
+            except (McsError, KeyError, TypeError) as e:  # Modrinth down: ask again next time
+                warn(f"{m['file']}: could not ask Modrinth ({e})")
+    jar = d / meta.get("jar", "") if meta.get("jar") else None
+    if jar and jar.is_file() and meta.get("jar_sha256"):
+        if file_hashes(jar)["sha256"] == meta["jar_sha256"]:
+            meta.pop("jar_changed", None)
+        else:
+            meta["jar_changed"] = True
+            found += 1
+            warn(f"The server jar ({meta['jar']}) has changed since Magrathea downloaded it. "
+                 f"If you replaced it yourself, that is fine.")
+    if json.dumps(meta, sort_keys=True) != before:
+        save_meta(d, meta)
+    return found
+
+
+def find_mod(mods: dict, query: str) -> str | None:
+    """The key of the tracked mod named by its key, slug or title."""
+    q = query.lower()
+    return next((k for k, m in mods.items() if q in (k.lower(), m.get("slug", "").lower(), m["title"].lower())), None)
+
+
+def cmd_keep(a) -> int:
+    """Leave one mod out of "update" (the operator's own build, say), or put it back."""
+    d = inst_dir(a.instance)
+    meta = load_meta(d)
+    mods = meta.get("mods", {})
+    key = find_mod(mods, a.mod)
+    if not key:
+        raise McsError(f"{a.mod!r} is not tracked; see 'MCSfetch list {a.instance}'")
+    if a.off:
+        mods[key].pop("keep", None)
+        say(f"{mods[key]['title']} is updated again like the rest.")
+    else:
+        mods[key]["keep"] = True
+        say(f"{mods[key]['title']} is kept as it is: updates skip it, including fixes. Turn this off with --off.")
+    save_meta(d, meta)
     return 0
 
 
@@ -1326,6 +1426,12 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("adopt", help="start tracking jars that were put in by hand, if a site recognises them")
     s.add_argument("instance")
     s.set_defaults(fn=cmd_adopt)
+
+    s = sub.add_parser("keep", help="leave a mod you changed yourself out of updates")
+    s.add_argument("instance")
+    s.add_argument("mod", help="slug, title or modrinth:/curseforge: key")
+    s.add_argument("--off", action="store_true", help="update it again like the rest")
+    s.set_defaults(fn=cmd_keep)
 
     s = sub.add_parser("list", help="show tracked mods")
     s.add_argument("instance")

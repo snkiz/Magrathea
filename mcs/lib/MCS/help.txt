@@ -52,6 +52,7 @@
 ##   MCSfetch add <instance> <mod> ...     # also fetches required mods         ##
 ##   MCSfetch list|update|remove <instance>                                     ##
 ##   MCSfetch adopt <instance>   # track jars put in by hand, if recognised     ##
+##   MCSfetch keep <instance> <mod> [--off]   # skip your own build in updates##
 ##   MCSfetch player <instance> <name> [--op]   # whitelist a player            ##
 ##   Whitelist is ON. A running server needs: whitelist reload (console).       ##
 ##   Mod search uses Modrinth. CurseForge goes through MCScred (see below).     ##

@@ -656,6 +656,10 @@ def api_instance(h, m, q, body):
     info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"]], jdks=list_jdks(),
                 properties=read_props(d), mods=meta.get("mods", {}),
                 untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here})
+    # The server jar's hash check counts only while the jar in use is the one Magrathea downloaded and checked.
+    same_jar = info["jar"] == meta.get("jar")
+    info.update(jar_checked=meta.get("jar_checked", "") if same_jar else "",
+                jar_changed=same_jar and bool(meta.get("jar_changed")))
     for u in info["untracked"].values():  # the links come from inside a jar: checked again before the page gets them
         if isinstance(u, dict):
             u["links"] = modcheck.web_links(u.get("links") if isinstance(u.get("links"), dict) else {})
@@ -840,6 +844,19 @@ def api_remove_mod(h, m, q, body):
         raise ApiError(400, "bad mod key")
     argv = ["remove", name, key] + (["--prune"] if body.get("prune", True) else [])
     return cli_job(f"Remove {key}", argv).to_dict()
+
+
+@route("POST", r"/api/instances/([^/]+)/mods/keep")
+def api_keep_mod(h, m, q, body):
+    """Leave a mod the operator changed out of updates, or put it back. Only mcs.json changes."""
+    name = m.group(1)
+    inst(name)
+    key = str(body.get("key", ""))
+    if not re.fullmatch(r"[A-Za-z0-9:_.-]{1,80}", key):
+        raise ApiError(400, "bad mod key")
+    keep = body.get("keep") is True
+    argv = ["keep", name, key] + ([] if keep else ["--off"])
+    return cli_job(("Keep " if keep else "Update again: ") + key, argv).to_dict()
 
 
 @route("POST", r"/api/instances/([^/]+)/mods/update")

@@ -84,6 +84,7 @@ rec = meta["mods"].get("modrinth:AAAA", {})
 check("it is recorded under its Modrinth project", rec.get("title") == "Lithium" and rec.get("version_id") == "VER1")
 check("the file name on disk is kept, not Modrinth's", rec.get("file") == "my-renamed-lithium.jar")
 check("it is marked as put in by hand", rec.get("uploaded") is True)
+check("found by its sha1, so it counts as hash-checked (#37)", rec.get("checked") == "sha1")
 check("it counts as chosen, not as a dependency", rec.get("explicit") is True and rec.get("required_by") == [])
 check("mcs.json on disk has it", "modrinth:AAAA" in json.loads((d / "mcs.json").read_text())["mods"])
 
