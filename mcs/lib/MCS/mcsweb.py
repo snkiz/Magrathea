@@ -1015,6 +1015,16 @@ def api_settings_set(h, m, q, body):
     return api_settings(h, m, q, None)
 
 
+@route("GET", r"/api/help")
+def api_help(h, m, q, body):
+    """The text MCShelp prints, for the help box on the page (#35). Always the one file next to this program:
+    nothing in the request can point it anywhere else."""
+    try:
+        return {"text": (LIB / "help.txt").read_text(encoding="utf-8")}
+    except OSError:
+        return {"text": ""}  # the page says it could not be read
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "MCSweb"
     sys_version = ""

@@ -1000,7 +1000,56 @@ async function openSettings() {
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
       h("button", { class: "btn small", onclick: (e) => { try { localStorage.removeItem("mcs-dismissed"); } catch { /* nothing stored */ } e.target.disabled = true; e.target.textContent = "Shown again"; refreshNotices(); } }, "Show hidden notices again")) : null,
-    h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
+    h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { bg.remove(); openHelp(); } }, "Help"),
+      h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
+}
+
+/* ---------- help (#35) ----------
+   What the page does, everyday console commands, and the MCS commands. The last part is help.txt as MCShelp prints it,
+   read from the server, so the page and MCShelp always say the same thing. Text in `backticks` is shown as code. */
+const HELP_PAGE = [
+  "Start, stop and restart a server, and watch and type in its console.",
+  "Change the game and server settings, and add players to the whitelist (Players).",
+  "Pick the server software, and find, add, update and remove mods (Mods & jar).",
+  "Upload jars and config files, and delete them (Files).",
+  "Make, restore and test backups, and set when they run (Backups).",
+  "Make a new server.",
+];
+const HELP_MACHINE = [
+  "Web keys for this page: `sudo MCSkey`.",
+  "Start a server when the machine boots: `sudo systemctl enable MCS@<server>`.",
+  "Remote control (RCON or the management server): `sudo MCSrcon`.",
+  "A separate copy of the backups that this page and mods can't delete: `sudo MCSoffbox`.",
+  "The CurseForge key: `sudo MCScred`.",
+  "Delete a server: `MCSdelete <server>`.",
+];
+const HELP_CONSOLE = [
+  "`help`: the commands this server has. Mods add their own.",
+  "`list`: who is online.",
+  "`say <message>`: a message to everyone.",
+  "`whitelist add <name>`, `whitelist remove <name>`: who can join. The whitelist is on.",
+  "`op <name>`, `deop <name>`: who can use commands in the game.",
+  "`time set day`, `weather clear`.",
+  "`gamerule <rule> <value>`: the rule names depend on the Minecraft version.",
+  "`save-all`: save the world now.",
+];
+async function openHelp() {
+  const mcs = h("pre", { class: "console helptext" }, "Loading…");
+  const list = (lines) => h("ul", {}, ...lines.map((l) => h("li", {}, rich(l))));
+  const bg = modal(h("div", {}, h("h2", {}, "Help"),
+    h("h3", { class: "group" }, "What this page can do"), list(HELP_PAGE),
+    h("h3", { class: "group" }, "What needs someone at the machine"),
+    h("p", { class: "muted small" }, "These are typed on the server itself, or over SSH. The ones with sudo need the operator."), list(HELP_MACHINE),
+    h("p", { class: "small" }, "Anything this page doesn't do, you can do from a desktop with a file browser and a text editor. ",
+      rich("`MCSbrowse` opens a server's folder.")),
+    h("h3", { class: "group" }, "Console basics"),
+    h("p", { class: "muted small" }, "Typed in the Console tab, without the / you use in the game."), list(HELP_CONSOLE),
+    h("p", { class: "small" }, "Use the Stop button rather than typing ", h("code", {}, "stop"), ": the button warns the players and gives them time first."),
+    h("details", {}, h("summary", {}, h("h3", { class: "inline" }, "The MCS commands"), h("span", { class: "muted small" }, " what MCShelp prints")), mcs),
+    h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => bg.remove() }, "Close"))));
+  bg.firstChild.classList.add("wide");
+  try { const r = await api("GET", "/api/help"); mcs.textContent = r.text || "The help file could not be read. Run MCShelp on the server."; }
+  catch (e) { mcs.textContent = e.message; }
 }
 
 boot();
