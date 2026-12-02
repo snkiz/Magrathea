@@ -84,8 +84,8 @@ another computer, use an SSH tunnel, for example:
 ssh -L 8080:127.0.0.1:8080 you@the-server
 ```
 
-then open <http://localhost:8080> on your own machine. Do not put it on the internet as it is: there is
-no HTTPS yet.
+then open <http://127.0.0.1:8080> on your own machine (through a tunnel, `localhost` can fail where `127.0.0.1`
+works). Do not put it on the internet as it is: there is no HTTPS yet.
 
 ## Your first server
 
