@@ -54,6 +54,7 @@ import mcsfetch as mf  # noqa: E402
 import mcsrcon as mr  # noqa: E402
 import mcsmodcheck as modcheck  # noqa: E402
 import mcsrelease as release  # noqa: E402
+import mcseula as eula  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -63,10 +64,11 @@ OLD_TOKEN_FILE = CONF_DIR / "web.token"  # pre-keys single token; deleted on sta
 # Keys are root-owned and only READABLE here: the web service (and so a mod, which runs as
 # the same user) can check a key but cannot add or revoke one. Managed by MCSkey (sudo).
 KEYS_FILE = mf.mcspaths.CONF_DIR / "keys.json"
-EULA_TOKEN = CONF_DIR / "EULA.token"  # in the data folder: the program folder is read-only
 # Settings changed from the web page. In the data folder, so a reinstall keeps them.
 WEB_SETTINGS = CONF_DIR / "web.json"
-WEB_DEFAULTS = {"release_check": True}  # release_check: ask GitHub once a day whether a new Magrathea is out (#52)
+# release_check: ask GitHub once a day whether a new Magrathea is out (#52).
+# eula_check: look once a day whether Mojang changed the EULA text (#26). eula_say: also tell players in game (off).
+WEB_DEFAULTS = {"release_check": True, "eula_check": True, "eula_say": False}
 ORIG_ERR = sys.stderr
 
 SESSION_SECONDS = 12 * 3600
@@ -372,7 +374,18 @@ def stamp(text: str) -> str:
 
 
 def eula_agreed() -> bool:
-    return EULA_TOKEN.is_file() and EULA_TOKEN.read_text().strip() == "true"
+    """One yes for the whole install, kept by mcseula (#26). Existing servers never depend on it, only new ones."""
+    return eula.agreed()
+
+
+def eula_changed() -> None:
+    """Runs once when the daily check finds new EULA text. Players hear about it only when the operator turned
+    eula_say on in Settings: a `say` reaches everyone on the server, not just ops."""
+    if not web_settings()["eula_say"]:
+        return
+    for name in instance_names():
+        with contextlib.suppress(ApiError, OSError):
+            send_console(name, "say The Minecraft EULA has changed. This server is not affected and keeps running.")
 
 
 def create_instance(name: str, agree: bool, port: int | None = None, op_name: str = "", seed: str = "") -> None:
@@ -390,7 +403,7 @@ def create_instance(name: str, agree: bool, port: int | None = None, op_name: st
     if not eula_agreed():
         if not agree:
             raise ApiError(400, "you must accept the Minecraft EULA (https://aka.ms/MinecraftEULA) to run a server")
-        mf.write_atomic(EULA_TOKEN, "true\n")
+        eula.record_yes()  # the person just ticked "I accept": the only place the web page writes a yes
     INSTANCES.mkdir(parents=True, exist_ok=True)
     d.mkdir()
     os.chmod(d, 0o2770)
@@ -617,7 +630,7 @@ def api_create(h, m, q, body):
 
 @route("GET", "/api/newserver")
 def api_newserver(h, m, q, body):
-    return {"agreed": eula_agreed(), "url": "https://aka.ms/MinecraftEULA", "port": mf.suggest_port()}
+    return {"agreed": eula_agreed(), "url": eula.URL, "port": mf.suggest_port()}
 
 
 @route("POST", r"/api/instances/([^/]+)/players")
@@ -640,7 +653,7 @@ def api_players(h, m, q, body):
 
 @route("GET", "/api/eula")
 def api_eula(h, m, q, body):
-    return {"agreed": eula_agreed(), "url": "https://aka.ms/MinecraftEULA"}
+    return {"agreed": eula_agreed(), "url": eula.URL}
 
 
 @route("GET", r"/api/instances/([^/]+)")
@@ -655,7 +668,8 @@ def api_instance(h, m, q, body):
     here = {f["name"] for f in files["plugins" if meta.get("loader") == "paper" else "mods"]}
     info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"]], jdks=list_jdks(),
                 properties=read_props(d), mods=meta.get("mods", {}),
-                untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here})
+                untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here},
+                needs_from=sorted(mf.NEEDS))  # the sites that can say what a mod needs (#22)
     # The server jar's hash check counts only while the jar in use is the one Magrathea downloaded and checked.
     same_jar = info["jar"] == meta.get("jar")
     info.update(jar_checked=meta.get("jar_checked", "") if same_jar else "",
@@ -859,6 +873,23 @@ def api_keep_mod(h, m, q, body):
     return cli_job(("Keep " if keep else "Update again: ") + key, argv).to_dict()
 
 
+@route("POST", r"/api/instances/([^/]+)/mods/needs")
+def api_mod_needs(h, m, q, body):
+    """Install what one jar needs, as the site it came from lists it (#22). Takes a bare jar file name only:
+    MCSfetch looks it up in mcs.json, never opens a path built from it."""
+    name = m.group(1)
+    inst(name)
+    file = str(body.get("file", ""))
+    try:
+        ok = mf.safe_name(file) == file
+    except mf.McsError:
+        ok = False
+    if not ok:
+        raise ApiError(400, "bad file name")
+    argv = ["needs", name, file] + (["--allow-beta"] if body.get("allow_beta") else [])
+    return cli_job(f"Install what {file} needs", argv).to_dict()
+
+
 @route("POST", r"/api/instances/([^/]+)/mods/update")
 def api_update_mods(h, m, q, body):
     name = m.group(1)
@@ -961,7 +992,9 @@ def api_notices(h, m, q, body):
         if len(problems) > 3:
             out.append({"id": f"mods:{name}:more", "level": "bad", "server": name, "tab": "mods",
                         "text": f"{name}: and {len(problems) - 3} more mod problems.", "howto": None})
-    out += release.notices(web_settings()["release_check"])
+    settings = web_settings()
+    out += release.notices(settings["release_check"])
+    out += eula.notices(settings["eula_check"], mf.mcspaths.VERSION, on_change=eula_changed)
     return out
 
 
@@ -1013,6 +1046,16 @@ def api_settings_set(h, m, q, body):
     tmp.write_text(json.dumps(new, indent=1) + "\n", encoding="utf-8")
     tmp.replace(WEB_SETTINGS)  # all or nothing: a crash mid-write cannot leave half a file
     return api_settings(h, m, q, None)
+
+
+@route("GET", r"/api/help")
+def api_help(h, m, q, body):
+    """The text MCShelp prints, for the help box on the page (#35). Always the one file next to this program:
+    nothing in the request can point it anywhere else."""
+    try:
+        return {"text": (LIB / "help.txt").read_text(encoding="utf-8")}
+    except OSError:
+        return {"text": ""}  # the page says it could not be read
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

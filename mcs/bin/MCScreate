@@ -8,16 +8,18 @@ EULA="$LIB/eula.txt"
 CHOOSE="What would you like your server to be called? "
 ###############################################################################
 ### EULA check ###
-TOKEN="$mcsH/.config/MCS/EULA.token"  # in the data folder: the program folder is read-only
-if [[ ! -f "$TOKEN" ]]; then
-  printf "%s" "$(<"$EULA")" && echo -e "\nYou will only have to do this once."
+# One yes for the whole install, kept by mcseula.py (EULA.token in the data folder). At most once a day it also looks
+# whether Mojang has changed the EULA text since the yes; if so it removed the yes, and this asks again.
+# Existing servers are never touched by this. A check that can't reach the page changes nothing.
+python3 "$LIB/mcseula.py" check
+if ! python3 "$LIB/mcseula.py" agreed; then
+  printf "%s" "$(<"$EULA")" && echo -e "\nYou will only be asked again if Mojang changes the EULA."
   read -rp "Do you agree? true or false: " -n 1
   echo
   if [[ ! $REPLY =~ ^[Tt]$ ]]; then
     echo "You must agree to the eula to run a server." && exit 1
   fi
-  mkdir -p "$(dirname "$TOKEN")"
-  echo "true" > "$TOKEN"
+  python3 "$LIB/mcseula.py" agree || exit 1
 fi
 ### ask for the name of the server <instance> if it wasn't named on start ###
 chooser

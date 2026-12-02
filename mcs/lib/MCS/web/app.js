@@ -656,12 +656,27 @@ async function tabMods(body, s) {
   const changed = (reason) => (j) => { if (j && j.state === "done") markPending(s.name, reason); refresh(); };
   body.append(runNote(s.name));
 
+  /* Set once the search card exists (further down): fills in the search box and runs it. */
+  let searchFor = null;
+  /* A missing mod (#22): the jar names it only by its id, so "Install" asks the site the jar came from what it needs.
+     A jar no site knew, or one from a site Magrathea can't ask yet (info.needs_from), gets only "Search". */
+  const missingButtons = (p) => {
+    if (p.kind !== "missing-dep") return null;
+    const tracked = Object.values(info.mods || {}).find((m) => m.file === p.file);
+    const canAsk = tracked ? (info.needs_from || []).includes(tracked.source) : !(info.untracked || {})[p.file];
+    return h("div", { class: "row" },
+      !canAsk ? null : h("button", { class: "btn small primary", title: "Installs what this mod's page on its download site says it needs",
+        onclick: () => okToChange(s.name, `Installing what ${p.mod} needs`)
+          && startJob(api("POST", `/api/instances/${s.name}/mods/needs`, { file: p.file }), changed(`added what ${p.mod} needs`)) }, "Install what it needs"),
+      p.search ? h("button", { class: "btn small", onclick: () => searchFor && searchFor(p.search) }, `Search for ${p.search}`) : null);
+  };
   try {
     const probs = await api("GET", `/api/instances/${s.name}/modcheck`);
     if (probs.length) body.append(h("div", { class: "card" }, h("h2", {}, "Problems found"),
       h("p", { class: "muted small" }, "Read from the files in the mods folder, the way the game's loader would, before it starts."),
       h("div", { class: "list" }, probs.map((p) => h("div", { class: "item" }, h("div", { class: "grow" },
-        h("div", { class: p.level === "bad" ? "err" : "" }, p.text), p.fix ? h("div", { class: "muted small" }, p.fix) : null, h("div", { class: "muted small mono" }, p.file)))))));
+        h("div", { class: p.level === "bad" ? "err" : "" }, p.text), p.fix ? h("div", { class: "muted small" }, p.fix) : null, h("div", { class: "muted small mono" }, p.file)),
+        missingButtons(p))))));
   } catch { /* no check, no card */ }
   /* server software */
   const found = info.detected || {};
@@ -754,6 +769,7 @@ async function tabMods(body, s) {
         h("button", { class: "btn small primary", disabled: installed, onclick: () => okToChange(s.name, `Adding ${r.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods`, { specs: [`${r.source}:${r.id}`], source: r.source, allow_beta: beta.checked }), changed(`${r.title} added`)) }, installed ? "Installed" : "Install")));
   }
   body.append(searchCard);
+  searchFor = (text) => { q.value = text; q.form.requestSubmit(); searchCard.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   /* installed */
   const mods = Object.entries(info.mods || {}).sort((a, b) => a[1].title.localeCompare(b[1].title));
@@ -991,16 +1007,78 @@ async function openSettings() {
     catch (e) { releases.checked = !releases.checked; toast(e.message, true); }
     releases.disabled = false;
   } });
+  /* #26: also saved on the server for everyone. One switch per setting, each saved as soon as it is changed. */
+  const serverSwitch = (key) => { const box = h("input", { type: "checkbox", checked: !!state.settings[key], onchange: async () => {
+    box.disabled = true;
+    try { state.settings = await api("PUT", "/api/settings", { [key]: box.checked }); refreshNotices(); }
+    catch (e) { box.checked = !box.checked; toast(e.message, true); }
+    box.disabled = false;
+  } }); return box; };
+  const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say");
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
     h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, releases, " Tell me when a new Magrathea is out"),
       h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. Once a day the server asks GitHub (api.github.com) for the list of releases. Nothing is downloaded or installed. This setting is for everyone who uses this page.`)),
+    h("div", { class: "field" }, h("label", { class: "chip" }, eulaCheck, " Tell me when Mojang changes the Minecraft EULA"),
+      h("div", { class: "muted small" }, "Once a day the server reads the EULA page (minecraft.net). If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server. This setting is for everyone who uses this page.")),
+    h("div", { class: "field" }, h("label", { class: "chip" }, eulaSay, " Also tell players in game when the EULA changes"),
+      h("div", { class: "muted small" }, "Sends one message to everyone on each running server, not just operators. Off by default.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
       h("button", { class: "btn small", onclick: (e) => { try { localStorage.removeItem("mcs-dismissed"); } catch { /* nothing stored */ } e.target.disabled = true; e.target.textContent = "Shown again"; refreshNotices(); } }, "Show hidden notices again")) : null,
-    h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
+    h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { bg.remove(); openHelp(); } }, "Help"),
+      h("button", { class: "btn", onclick: () => bg.remove() }, "Close"))));
+}
+
+/* ---------- help (#35) ----------
+   What the page does, everyday console commands, and the MCS commands. The last part is help.txt as MCShelp prints it,
+   read from the server, so the page and MCShelp always say the same thing. Text in `backticks` is shown as code. */
+const HELP_PAGE = [
+  "Start, stop and restart a server, and watch and type in its console.",
+  "Change the game and server settings, and add players to the whitelist (Players).",
+  "Pick the server software, and find, add, update and remove mods (Mods & jar).",
+  "Upload jars and config files, and delete them (Files).",
+  "Make, restore and test backups, and set when they run (Backups).",
+  "Make a new server.",
+];
+const HELP_MACHINE = [
+  "Web keys for this page: `sudo MCSkey`.",
+  "Start a server when the machine boots: `sudo systemctl enable MCS@<server>`.",
+  "Remote control (RCON or the management server): `sudo MCSrcon`.",
+  "A separate copy of the backups that this page and mods can't delete: `sudo MCSoffbox`.",
+  "The CurseForge key: `sudo MCScred`.",
+  "Delete a server: `MCSdelete <server>`.",
+];
+const HELP_CONSOLE = [
+  "`help`: the commands this server has. Mods add their own.",
+  "`list`: who is online.",
+  "`say <message>`: a message to everyone.",
+  "`whitelist add <name>`, `whitelist remove <name>`: who can join. The whitelist is on.",
+  "`op <name>`, `deop <name>`: who can use commands in the game.",
+  "`time set day`, `weather clear`.",
+  "`gamerule <rule> <value>`: the rule names depend on the Minecraft version.",
+  "`save-all`: save the world now.",
+];
+async function openHelp() {
+  const mcs = h("pre", { class: "console helptext" }, "Loading…");
+  const list = (lines) => h("ul", {}, ...lines.map((l) => h("li", {}, rich(l))));
+  const bg = modal(h("div", {}, h("h2", {}, "Help"),
+    h("p", {}, "Step-by-step guides are on the ", outLink("https://github.com/snkiz/Magrathea/wiki", "Magrathea wiki"), "."),
+    h("h3", { class: "group" }, "What this page can do"), list(HELP_PAGE),
+    h("h3", { class: "group" }, "What needs someone at the machine"),
+    h("p", { class: "muted small" }, "These are typed on the server itself, or over SSH. The ones with sudo need the operator."), list(HELP_MACHINE),
+    h("p", { class: "small" }, "Anything this page doesn't do, you can do from a desktop with a file browser and a text editor. ",
+      rich("`MCSbrowse` opens a server's folder.")),
+    h("h3", { class: "group" }, "Console basics"),
+    h("p", { class: "muted small" }, "Typed in the Console tab, without the / you use in the game."), list(HELP_CONSOLE),
+    h("p", { class: "small" }, "Use the Stop button rather than typing ", h("code", {}, "stop"), ": the button warns the players and gives them time first."),
+    h("details", {}, h("summary", {}, h("h3", { class: "inline" }, "The MCS commands"), h("span", { class: "muted small" }, " what MCShelp prints")), mcs),
+    h("div", { class: "row end" }, h("button", { class: "btn primary", onclick: () => bg.remove() }, "Close"))));
+  bg.firstChild.classList.add("wide");
+  try { const r = await api("GET", "/api/help"); mcs.textContent = r.text || "The help file could not be read. Run MCShelp on the server."; }
+  catch (e) { mcs.textContent = e.message; }
 }
 
 boot();

@@ -20,6 +20,16 @@ open_dir () {  ### Open $1 in the desktop file manager, if there is one. Never f
  echo "No desktop session available here, so no file manager. Use this folder directly: $1"
  return 1
 }
+edit_file () {  ### Open one file in an editor, as the minecraft user.
+ # Through sudo (a helper, or the operator's shim) it is always nano in restricted mode: it can open and save only
+ # this file, and its Execute Command (Ctrl-T) is off. Most editors can run commands, so a helper with a free
+ # choice of editor would get a shell as minecraft. Your own EDITOR is used only when you are minecraft already.
+ if [[ -n "${SUDO_USER:-}" || -z "${EDITOR:-}" ]]; then
+   nano --restricted "$1"
+ else
+   "$EDITOR" "$1"
+ fi
+}
 list_instances () {  ### Fill the LIST array with instance folder names.
  mapfile -t LIST < <(find "$mcsHI" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' 2>/dev/null | sort)
 }
@@ -84,18 +94,39 @@ conf () {  ### service and properties files
 java arguments and a shutdown message with a configurable timer. \n"
  read -rp "Would you like to edit the service.conf? Y or n: " -n 1
  echo
- if [[ $REPLY =~ ^[Yy]$ ]]; then "${EDITOR:-nano}" "$d/service.conf"; fi
+ if [[ $REPLY =~ ^[Yy]$ ]]; then edit_file "$d/service.conf"; fi
  # The jar named in service.conf completes server.properties (only while there is no world yet).
  "$(dirname "$LIB")/../bin/MCSfetch" settings "$INSTANCE"
  echo
  read -rp "Would you like to edit the server.properties? Y or n: " -n 1
  echo
- if [[ $REPLY =~ ^[Yy]$ ]]; then "${EDITOR:-nano}" "$d/server.properties"; fi
+ if [[ $REPLY =~ ^[Yy]$ ]]; then edit_file "$d/server.properties"; fi
 }
-browse () {  ### Open INSTANCE folder.
- echo -e "$xhWARN"
- echo "This is running as the minecraft user." && sleep 2
+browse () {  ### Open INSTANCE folder. Runs as you: the minecraft group's access is what lets you in.
  open_dir "$mcsHI/$INSTANCE"
+}
+unit_do () {  ### unit_do start|stop: what the web page's Start and Stop buttons do, for INSTANCE.
+ # Runs as the minecraft user, which MCS's polkit rule lets start and stop MCS servers and nothing else.
+ # Each message names the systemctl command, so you can learn it.
+ local unit="MCS@$INSTANCE.service" jar
+ if [[ "$1" == start ]]; then
+   jar="$(sed -n 's/^SERVER=//p' "$mcsHI/$INSTANCE/service.conf" 2>/dev/null | head -n 1)"
+   if [[ -z "$jar" || "$jar" == NULL ]]; then
+     echo "No server jar is set for $INSTANCE yet. Get one with: MCSfetch jar $INSTANCE --type vanilla|paper|fabric" >&2
+     return 1
+   fi
+   # After two failed starts in a minute systemd refuses more until this is cleared. The web page does the same.
+   systemctl --no-ask-password reset-failed "$unit" "MCS@$INSTANCE.socket" 2>/dev/null
+   echo "Starting $INSTANCE: systemctl start $unit (waits until it is ready, up to 5 minutes)"
+ else
+   echo "Stopping $INSTANCE: systemctl stop $unit (players are warned, then the world is saved)"
+ fi
+ if systemctl --no-ask-password "$1" "$unit"; then
+   echo "Done. How it is doing: systemctl status $unit"
+ else
+   echo "Could not $1 $INSTANCE. systemctl status $unit may say why." >&2
+   return 1
+ fi
 }
 
 list_instances

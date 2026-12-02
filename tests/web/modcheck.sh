@@ -61,6 +61,7 @@ probs = c.check(root, "1.21.11", str(root / "jdk"), "fabric")
 by = {(p["file"], p["kind"]): p for p in probs}
 t("bundled mods count as installed (Fabric API provides 'fabric' and its nested mods)", ("needs-api.jar", "missing-dep") not in by and ("needs-api.jar", "dep-version") not in by)
 t("a missing mod is named plainly with where to find it", "Cloth Config" in by.get(("needs-missing.jar", "missing-dep"), {}).get("text", "") and "Add mods" in by[("needs-missing.jar", "missing-dep")]["fix"])
+t("a missing mod carries its id and search words, for the Install and Search buttons (#22)", by[("needs-missing.jar", "missing-dep")].get("dep") == "cloth-config" and by[("needs-missing.jar", "missing-dep")].get("search") == "Cloth Config")
 t("MixinExtras comes with Fabric Loader, so it is not missing", not any(p["file"] == "needs-mixinextras.jar" for p in probs))
 t("wrong Minecraft version", ("new-mc.jar", "minecraft") in by and "1.21.11" in by[("new-mc.jar", "minecraft")]["text"])
 t("Java too old for a mod", ("new-java.jar", "java") in by and "Java 21.0.8" in by[("new-java.jar", "java")]["text"])
@@ -130,6 +131,10 @@ KEY="$(${BIN_DIR}/MCSkey add "mc$$" --quiet)"
 curl -s -o /dev/null -b "$J" -c "$J" -H 'X-MCS: 1' -H 'Content-Type: application/json' --data "{\"key\":\"$KEY\"}" $B/api/login
 CODE=$(curl -s -o "$J.b" -w '%{http_code}' -b "$J" -H 'X-MCS: 1' $B/api/instances/smoke/modcheck); [[ $CODE == 200 ]] && pass "modcheck endpoint answers" || bad "modcheck $CODE" "$(cat $J.b)"
 CODE=$(curl -s -o "$J.b" -w '%{http_code}' -b "$J" -H 'X-MCS: 1' $B/api/instances/nope/modcheck); [[ $CODE == 404 ]] && pass "unknown server is a 404" || bad "unknown server gave $CODE"
+for f in '../../etc/passwd' 'mods/x.jar' '-x.jar' 'x.txt'; do  # "Install what it needs" takes a bare jar name only
+  CODE=$(curl -s -o "$J.b" -w '%{http_code}' -b "$J" -H 'X-MCS: 1' -H 'Content-Type: application/json' --data "{\"file\":\"$f\"}" $B/api/instances/smoke/mods/needs)
+  [[ $CODE == 400 ]] && pass "needs refuses the name $f" || bad "needs took $f ($CODE)" "$(cat $J.b)"
+done
 if ls ${DATA_DIR}/instance/smoke/mods | grep -qi travel; then
   curl -s -b "$J" -H 'X-MCS: 1' $B/api/notices | grep -q '"id": "mods:smoke:missing-dep' && pass "the problem reaches the Notices list" || bad "no mod notice" "$(curl -s -b $J -H 'X-MCS: 1' $B/api/notices | head -c 400)"
 fi

@@ -23,13 +23,19 @@ run the test on a throwaway machine instead of answering from memory.
 
 ## Root: anything that runs as root, or that root runs
 
-Applies to: `MCSuser` and package scripts, unit files, the polkit rule, the command shims, `MCSkey`, `MCSoffbox`,
+Applies to: `MCSuser` and package scripts, unit files, the polkit rule, the helpers' sudo rule, the command shims,
+`MCSkey`, `MCSoffbox`,
 `MCScred`, `MCSrcon`, anything under `/etc/MCS`.
 
 - [ ] Is all program code still root-owned under the program tree (`/opt/mcs`), with nothing in it the `minecraft`
       user can create, edit or rename? Does every unit run its program from there, never from `/opt/minecraft`?
       (Finding: the `minecraft` user could once edit the code its own units ran.)
       Check: `find /opt/mcs ! -user root` prints nothing; `sudo -u minecraft touch /opt/mcs/x` fails.
+- [ ] Does the helpers' sudo rule (`/etc/sudoers.d/magrathea`) still name only the everyday MCS commands, each by
+      its full path in the program tree, run as `minecraft` and never as root? Is `MCSdelete` still left out?
+      Check: `tests/server/helpers.sh`; `sudo -l -U <helper>` shows only `(minecraft)` lines.
+- [ ] Does no command in that rule hand a helper a way to run other commands: an editor other than
+      `nano --restricted`, a pager, a "run this" option? Helpers act as `minecraft`, like a mod, but get no shell.
 - [ ] Does no root tool run, import or read code from anywhere a lower-privileged user can write? (Python runs with
       `-I`; no bytecode cache in a writable folder.)
 - [ ] Do root tools that touch `minecraft`-owned files refuse to follow links and avoid races: `O_NOFOLLOW`,
@@ -119,6 +125,9 @@ the management server, TLS or a reverse proxy.
 
 - [ ] Does every request go through the one API boundary and send `Magrathea/<version> (<repo URL>)` as its
       User-Agent (a contact, never a personal email)?
+      One known exception: the EULA check (`mcseula.py`, #26) makes its own single GET to aka.ms and minecraft.net
+      with the short User-Agent `Magrathea/<version>`, because minecraft.net refused the longer one. It keeps every
+      other rule here: HTTPS only, redirects only to those hosts over HTTPS, a timeout, a size cap, no cookies.
 - [ ] HTTPS only, allowlisted hosts only, and redirects followed only to allowlisted hosts? Can user input never
       build an arbitrary URL?
 - [ ] Is every download checked against the hash the platform publishes (sha256 recorded when there is none),

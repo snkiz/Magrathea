@@ -129,12 +129,41 @@ A server that starts at boot or has remote control allowed must have those switc
 ## Commands
 
 `MCShelp` lists everything. The ones you will use: `MCScreate`, `MCSfetch` (jars and mods),
-`MCSbackup`, `MCSconf`, `MCSbrowse`, `MCSdelete`, `MCSkey`, `MCSoffbox`. Servers are ordinary systemd units:
+`MCSbackup`, `MCSconf`, `MCSbrowse`, `MCSstart`, `MCSstop`, `MCSdelete`, `MCSkey`, `MCSoffbox`.
+Servers are ordinary systemd units:
 
 ```
 systemctl status MCS@<server>
 journalctl -u MCS@<server> -f      # the console
+MCSstart <server>                  # the web page's Start button; it says which systemctl command it runs
 ```
+
+## Helpers over SSH
+
+A helper is someone you trust to look after the servers from their own login. Add them to the `minecraft` group
+(they need to log out and back in once):
+
+```
+sudo usermod -aG minecraft <their login>
+```
+
+They can then run `MCScreate`, `MCSimport`, `MCSconf`, `MCSfetch`, `MCSbackup`, `MCSstart` and `MCSstop`.
+sudo asks for their own password, and the commands run as the `minecraft` user, never as root. `sudo -l` shows
+them the list. The rule is `/etc/sudoers.d/magrathea`, written by MCSuser.
+
+A helper is not the `minecraft` user: they sign in as themselves, with an ordinary account of their own. What they
+run through the MCS commands runs as `minecraft`, so they have the same reach as a mod. They can't reach root, other
+people's files, the login keys or the off-box copy, but anything they add (a jar, a config) runs or is read as
+`minecraft`.
+`MCSconf` opens files in nano's restricted mode for them, which can save only that file and can't run commands.
+
+Left out on purpose, so they stay with you: `MCSdelete`, and the root tools (`MCSkey`, `MCSrcon`, `MCSoffbox`, and
+the key part of `MCScred`). A helper reads the console in the web page, with a login key of their own: reading it
+with `journalctl` needs more than the `minecraft` group gives.
+
+What a helper can reach: everything the `minecraft` user can, which is everything a mod can. They can change or
+delete any server's files and the on-box backups, and start and stop servers. That is why the off-box copy
+(`MCSoffbox`) matters. Take someone out of the group to remove them: `sudo gpasswd -d <their login> minecraft`.
 
 ## Where things are
 
@@ -183,6 +212,7 @@ yet.
 
 - Only root can make or revoke login keys and set up the off-box copy.
 - Everyone with a key has the same access in the web page. There are no helper roles.
+- A helper over SSH (in the `minecraft` group) can run the everyday MCS commands as `minecraft`, never as root.
 - Mods and plugins run as the `minecraft` user, and so does the web page. Anything they can read or
   delete on this machine, a mod can too, including the on-box backups. That is
   the reason for the separate copy, and for only installing mods you trust.
