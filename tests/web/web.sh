@@ -10,6 +10,7 @@ MCW="sudo ${BIN_DIR}/MCSkey"; KEYNAME="t$$"; TOKEN="$($MCW add "$KEYNAME" --quie
 
 echo "-- auth & request hygiene"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' $B/api/instances); [[ $CODE == 401 ]] && pass "API closed without login" || bad "unauthenticated API call returned $CODE"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' $B/api/help); [[ $CODE == 401 ]] && pass "help text needs a login" || bad "unauthenticated help returned $CODE"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' $B/); [[ $CODE == 200 ]] && pass "login page is public" || bad "index returned $CODE"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example.com' $B/); [[ $CODE == 400 ]] && pass "foreign Host header rejected" || bad "Host check returned $CODE"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' $B/api/login); [[ $CODE == 403 ]] && pass "POST without X-MCS header blocked" || bad "CSRF header check returned $CODE"
@@ -206,6 +207,8 @@ grep -qs abcdefghij1234 ${DATA_DIR}/.config/MCS/web.json && bad "a refused key r
 req PUT /api/settings '{"release_check":false}'; want "the release check can be turned off" 200 '"release_check": false'
 req PUT /api/settings '{"release_check":"no"}'; want "a yes/no setting refuses text" 400
 req PUT /api/settings '{"release_check":true}'; want "and turned back on" 200 '"release_check": true'
+req GET /api/help; want "the help box gets the text MCShelp prints (#35)" 200 'MCShelp'
+req GET "/api/help?file=../../../etc/passwd"; want "the help route ignores anything in the request" 200 'MCShelp'
 req POST /api/instances '{"name":"../x","agree":true}'; want "bad new-server name refused" 400
 req POST /api/instances '{"name":"smoke","agree":true}'; want "duplicate name refused" 409
 req POST /api/instances '{"name":"webmade","agree":true,"op_name":"Notch","port":25590}'; want "create server" 200
