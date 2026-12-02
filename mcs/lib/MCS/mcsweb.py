@@ -655,7 +655,8 @@ def api_instance(h, m, q, body):
     here = {f["name"] for f in files["plugins" if meta.get("loader") == "paper" else "mods"]}
     info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"]], jdks=list_jdks(),
                 properties=read_props(d), mods=meta.get("mods", {}),
-                untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here})
+                untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here},
+                needs_from=sorted(mf.NEEDS))  # the sites that can say what a mod needs (#22)
     # The server jar's hash check counts only while the jar in use is the one Magrathea downloaded and checked.
     same_jar = info["jar"] == meta.get("jar")
     info.update(jar_checked=meta.get("jar_checked", "") if same_jar else "",
@@ -857,6 +858,23 @@ def api_keep_mod(h, m, q, body):
     keep = body.get("keep") is True
     argv = ["keep", name, key] + ([] if keep else ["--off"])
     return cli_job(("Keep " if keep else "Update again: ") + key, argv).to_dict()
+
+
+@route("POST", r"/api/instances/([^/]+)/mods/needs")
+def api_mod_needs(h, m, q, body):
+    """Install what one jar needs, as the site it came from lists it (#22). Takes a bare jar file name only:
+    MCSfetch looks it up in mcs.json, never opens a path built from it."""
+    name = m.group(1)
+    inst(name)
+    file = str(body.get("file", ""))
+    try:
+        ok = mf.safe_name(file) == file
+    except mf.McsError:
+        ok = False
+    if not ok:
+        raise ApiError(400, "bad file name")
+    argv = ["needs", name, file] + (["--allow-beta"] if body.get("allow_beta") else [])
+    return cli_job(f"Install what {file} needs", argv).to_dict()
 
 
 @route("POST", r"/api/instances/([^/]+)/mods/update")

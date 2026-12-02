@@ -14,6 +14,7 @@ command line tool, and importable by the web front end.
             jars put in by hand are adopted first
   adopt     start tracking jars that were put in by hand, if a site recognises them
   keep      leave a mod you changed yourself out of updates (or put it back with --off)
+  needs     install what one mod needs, as the site it came from lists them
   remove    remove a mod (--prune also removes orphaned dependencies)
 
 Safety: HTTPS only, downloads are limited to a short list of known hosts
@@ -878,6 +879,33 @@ def cmd_add(a) -> int:
     return 1 if errors else rc
 
 
+def cmd_needs(a) -> int:
+    """Install what one mod needs, by asking the site it came from (issue #22). The mod check reads the jar and
+    knows a dependency is missing, but only by its mod id; the site's record names the actual project."""
+    d = inst_dir(a.instance)
+    adopt(d, load_meta(d))  # a jar put in by hand gets looked up first, the same way "update" does it
+    meta = need_ctx(d, a)
+    mods = meta.get("mods", {})
+    key = next((k for k, m in mods.items() if m["file"] == a.mod), None) or find_mod(mods, a.mod)
+    if not key:
+        note = meta.get("untracked", {}).get(a.mod, {}).get("note", "")
+        raise McsError(f"{a.mod}: no site Magrathea checks knows this file, so what it needs can't be looked up"
+                       f"{' (' + note + ')' if note else ''}. Search for the missing mod under Add mods instead.")
+    dest = target_dir(d, meta)
+    missing = {k for k, m in mods.items() if not (dest / m["file"]).is_file()}
+    source = mods[key]["source"]
+    if source not in NEEDS:
+        raise McsError(f"{mods[key]['title']} came from {source}, where Magrathea can't look up what it needs yet. "
+                       f"Search for the missing mod under Add mods instead.")
+    rs = Resolver(meta, a.allow_beta)
+    NEEDS[source](rs, key, missing)
+    if not rs.plan and not rs.manual:
+        say(f"{mods[key]['title']}: its page on {mods[key]['source'].title()} lists nothing else it needs that is "
+            f"not installed. The jar may ask for a mod the page leaves out: search for it under Add mods.")
+        return 0
+    return apply_plan(d, meta, rs, a.dry_run)
+
+
 def cmd_update(a) -> int:
     d = inst_dir(a.instance)
     # Jars put in by hand join the check when their source can be found. This uses the record as saved, so a
@@ -1022,6 +1050,29 @@ def identify_modrinth(jar: Path, hashes: dict, meta: dict) -> dict:
 # go in front of it when they are added (issue #80). Each takes (jar, its checksums, mcs.json) and answers like
 # identify_modrinth.
 IDENTIFY = [("Modrinth", identify_modrinth)]
+
+
+# --------------------------------------------------------------------------
+# What a mod needs (issue #22). The jar names each mod it needs only by its mod id; the site the jar came from
+# lists them as projects it can download. One lookup per site, like IDENTIFY above.
+# --------------------------------------------------------------------------
+def needs_modrinth(rs: Resolver, key: str, missing: set[str]) -> None:
+    """Plan the required dependencies Modrinth lists for the tracked mod `key`'s version. Ones already tracked are
+    skipped, except those in `missing` (tracked, but their file is gone). Optional ones are left alone."""
+    v = api_get("modrinth", f"/version/{urllib.parse.quote(rs.installed[key]['version_id'])}")
+    for dep in v.get("dependencies", []):
+        pid, vid = dep.get("project_id"), dep.get("version_id")
+        if not pid and vid:
+            pid = api_get("modrinth", f"/version/{vid}")["project_id"]
+        if pid and dep["dependency_type"] == "required":
+            rs.add_modrinth(pid, key, vid, force=f"modrinth:{pid}" in missing)
+
+
+# Which sites can say what a mod needs, by the "source" recorded for it in mcs.json. Each takes (the Resolver, the
+# mod's key, the keys whose files are gone) and adds to the Resolver's plan. CurseForge goes here with #80: its
+# file record lists dependencies (relationType 3 is "required"), but the key broker must first allow
+# /mods/{id}/files/{file}. Hangar (Paper plugins) after that.
+NEEDS = {"modrinth": needs_modrinth}
 
 
 def adopt(d: Path, meta: dict) -> int:
@@ -1416,6 +1467,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--allow-beta", action="store_true")
     s.add_argument("-n", "--dry-run", action="store_true")
     s.set_defaults(fn=cmd_add)
+
+    s = sub.add_parser("needs", help="install the mods one mod needs, as the site it came from lists them")
+    s.add_argument("instance")
+    s.add_argument("mod", help="its jar file name, slug, title or modrinth:/curseforge: key")
+    s.add_argument("--allow-beta", action="store_true")
+    s.add_argument("-n", "--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_needs)
 
     s = sub.add_parser("update", help="check for newer versions of installed mods")
     ctx_args(s)
