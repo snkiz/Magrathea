@@ -35,7 +35,7 @@ You manage your servers from a web page, or with commands that start with `MCS`.
 group, and open enough to learn from. It installs and manages. You decide what runs.
 
 > [!NOTE]
-> **Status: early.** Tested on Ubuntu under WSL2, not yet on real hardware.
+> **Status: early.** In use on a real Ubuntu 24.04 server, and tested on Ubuntu under WSL2 and on GitHub's test machines.
 
 ## ✨ What it does
 
