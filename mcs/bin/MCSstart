@@ -1,0 +1,13 @@
+#!/bin/bash
+# Start a server, as the web page's Start button does. It names the systemctl command as it goes.
+#   MCSstart <server>
+### Library directory
+LIB="$(cd "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/../lib/MCS" && pwd)"
+# shellcheck source=/dev/null
+source "$LIB/MCS.lib"
+### Var
+CHOOSE="Choose the server to start, or Ctrl-C to exit: "
+#############################################################################
+chooser
+need_instance
+unit_do start

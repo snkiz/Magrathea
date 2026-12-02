@@ -81,7 +81,8 @@ fi
 
 # The program, its units and its commands must belong to root and be writable by nobody else.
 paths=()
-for p in "$prefix" "$confdir" /etc/systemd/system/MCS* "$bindir"/MCS* /etc/profile.d/mcs.sh /etc/polkit-1/rules.d/50-mcs.rules; do
+for p in "$prefix" "$confdir" /etc/systemd/system/MCS* "$bindir"/MCS* /etc/profile.d/mcs.sh /etc/polkit-1/rules.d/50-mcs.rules \
+         /etc/sudoers.d/magrathea; do
   [[ -e "$p" ]] && paths+=("$p")
 done
 wrong="$(find "${paths[@]}" ! -type l \( ! -user root -o -perm /022 \) -print 2>/dev/null | head -n 5)"
@@ -93,6 +94,17 @@ fi
 if [[ -d /etc/polkit-1/rules.d ]] && ! cmp -s "$prefix/lib/systemd/MCS.rules" /etc/polkit-1/rules.d/50-mcs.rules; then
   notes+=("MCS's permission rule (/etc/polkit-1/rules.d/50-mcs.rules) is missing or has been changed.
     Running MCSuser again replaces it.")
+fi
+
+# The helpers' sudo rule (MCSuser writes it when sudo is installed): there, and something sudo can read.
+if [[ -d /etc/sudoers.d ]] && command -v visudo >/dev/null; then
+  if [[ ! -f /etc/sudoers.d/magrathea ]]; then
+    notes+=("The sudo rule for helpers (/etc/sudoers.d/magrathea) is missing, so people in the $mcuser group
+    cannot run the MCS commands. Running MCSuser again puts it back.")
+  elif ! visudo -cqf /etc/sudoers.d/magrathea; then
+    notes+=("The sudo rule for helpers (/etc/sudoers.d/magrathea) has a mistake in it, so sudo ignores it.
+    Running MCSuser again replaces it.")
+  fi
 fi
 
 echo
