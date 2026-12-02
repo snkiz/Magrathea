@@ -42,18 +42,39 @@ carries the plain version of this for readers.
 - Keep personal details and private names out of the repo: no real names beyond the GitHub handle, no hostnames,
   addresses, local paths or test machine details.
 - Anything that touches login or keys, the web server and its routes, the downloader, file paths, the unit files, the
-  sudo shims or permissions needs a security look before it goes in.
+  sudo shims or permissions needs a security look before it goes in. `docs/SECURITY-CHECKLIST.md` has the questions.
 - The plan and notes are kept privately, outside this repo. Ask the maintainer for the current priorities.
+
+## Where things are
+
+- `mcs/lib/MCS/paths.conf` sets every folder Magrathea uses (`/opt/mcs`, `/opt/minecraft`, `/etc/MCS`,
+  `/usr/local/bin`) and the `minecraft` user. Scripts read it through `MCS.lib` (bash) or `mcspaths.py` (Python);
+  don't write those folders into code. Changing them is for packagers only, and the file says so.
+- `mcs/VERSION` is the release number. The web page, the downloader and the release notice read it.
+- `MCSuser` installs and `MCSuninstall` removes. The commands themselves are in `mcs/bin/`.
+- `tests/` are real-machine tests and they are destructive: throwaway machines only. `tests/README.md` explains the
+  groups and `tests/run.sh`. Only `tests/safe/` runs on every push (`.github/workflows/lint.yml`); the full suite
+  runs on GitHub by hand (`.github/workflows/tests.yml`).
+- `docs/RELEASE-CHECKLIST.md` is what gets checked before a release is tagged.
 
 ## Issues: labels and milestones
 
 Issues are drafted in chat and posted by the maintainer. Use the repo's own labels and milestones.
 
 - Kind: `bug`, `enhancement`, `documentation`, `accessibility`.
-- Area: `Backend`, `Backup`, `MCScommand`, `WebUI`, `Wiki`, `Packaging`.
+- Area: `Backend`, `Backup`, `MCScommand`, `WebUI`, `Wiki`, `Packaging`, `Test-Unit` (the tests and CI; goes with the
+  Test package and ci milestone).
 - Triage: `duplicate`, `invalid`, `wontfix`, `question`, `help wanted`, `good first issue`.
-- Milestones: Release (what must be done before going public), Packaging, Loadouts (mod lists), Modrinth API key (the
-  operator's personal key), Geyser - Floodgate (one-click and easy), Paper server run (testing Paper in real use),
-  Fedora and atomic (includes distrobox testing for atomic distros), WebUI theming (palettes, seasonal themes,
-  fonts), Test package and ci (cleaning up the tests and running them automatically), Next-1 (the release after
-  this one).
+
+Milestones come in three kinds. Check the live list on GitHub before sorting; this list can fall behind.
+
+- **Buckets** hold related work. Nothing in a bucket has to be done at once, but the issues often share pieces, with
+  each other and with other milestones, so look for overlap before starting one. Packaging, Loadouts (mod lists),
+  Modrinth api key (the operator's personal key), Backups, WebUI Theme (palettes, seasonal themes, fonts), Test
+  package and ci (cleaning up the tests and running them automatically).
+- **Projects** are more focused, one feature or one kind of server, but still a bucket of sorts. Geyser - Floodgate
+  (one-click and easy), Velocity support (caution tape: not safe bare to the internet), Worldgen (data packs and
+  anything that happens at new world creation), Paper/hanger support, Curseforge support, Neoforge support, Fedora
+  and atomic (the rpm, plus distrobox testing for atomic distros).
+- **Next-n** is what the next release gets. Issues for it are moved or linked into Next-1 from their bucket or
+  project.
