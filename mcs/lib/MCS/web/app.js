@@ -656,12 +656,27 @@ async function tabMods(body, s) {
   const changed = (reason) => (j) => { if (j && j.state === "done") markPending(s.name, reason); refresh(); };
   body.append(runNote(s.name));
 
+  /* Set once the search card exists (further down): fills in the search box and runs it. */
+  let searchFor = null;
+  /* A missing mod (#22): the jar names it only by its id, so "Install" asks the site the jar came from what it needs.
+     A jar no site knew, or one from a site Magrathea can't ask yet (info.needs_from), gets only "Search". */
+  const missingButtons = (p) => {
+    if (p.kind !== "missing-dep") return null;
+    const tracked = Object.values(info.mods || {}).find((m) => m.file === p.file);
+    const canAsk = tracked ? (info.needs_from || []).includes(tracked.source) : !(info.untracked || {})[p.file];
+    return h("div", { class: "row" },
+      !canAsk ? null : h("button", { class: "btn small primary", title: "Installs what this mod's page on its download site says it needs",
+        onclick: () => okToChange(s.name, `Installing what ${p.mod} needs`)
+          && startJob(api("POST", `/api/instances/${s.name}/mods/needs`, { file: p.file }), changed(`added what ${p.mod} needs`)) }, "Install what it needs"),
+      p.search ? h("button", { class: "btn small", onclick: () => searchFor && searchFor(p.search) }, `Search for ${p.search}`) : null);
+  };
   try {
     const probs = await api("GET", `/api/instances/${s.name}/modcheck`);
     if (probs.length) body.append(h("div", { class: "card" }, h("h2", {}, "Problems found"),
       h("p", { class: "muted small" }, "Read from the files in the mods folder, the way the game's loader would, before it starts."),
       h("div", { class: "list" }, probs.map((p) => h("div", { class: "item" }, h("div", { class: "grow" },
-        h("div", { class: p.level === "bad" ? "err" : "" }, p.text), p.fix ? h("div", { class: "muted small" }, p.fix) : null, h("div", { class: "muted small mono" }, p.file)))))));
+        h("div", { class: p.level === "bad" ? "err" : "" }, p.text), p.fix ? h("div", { class: "muted small" }, p.fix) : null, h("div", { class: "muted small mono" }, p.file)),
+        missingButtons(p))))));
   } catch { /* no check, no card */ }
   /* server software */
   const found = info.detected || {};
@@ -754,6 +769,7 @@ async function tabMods(body, s) {
         h("button", { class: "btn small primary", disabled: installed, onclick: () => okToChange(s.name, `Adding ${r.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods`, { specs: [`${r.source}:${r.id}`], source: r.source, allow_beta: beta.checked }), changed(`${r.title} added`)) }, installed ? "Installed" : "Install")));
   }
   body.append(searchCard);
+  searchFor = (text) => { q.value = text; q.form.requestSubmit(); searchCard.scrollIntoView({ behavior: "smooth", block: "start" }); };
 
   /* installed */
   const mods = Object.entries(info.mods || {}).sort((a, b) => a[1].title.localeCompare(b[1].title));

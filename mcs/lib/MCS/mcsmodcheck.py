@@ -293,8 +293,9 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
     java_ver = java_major(java_home)
     loader_ver = fabric_loader_version(server_dir) if loader == "fabric" else ""
 
-    def add(level, kind, jar, info, text, fix=""):
-        problems.append({"level": level, "kind": kind, "mod": (info or {}).get("name") or jar.stem, "file": jar.name, "text": text, "fix": fix})
+    def add(level, kind, jar, info, text, fix="", **extra):
+        problems.append({"level": level, "kind": kind, "mod": (info or {}).get("name") or jar.stem, "file": jar.name, "text": text, "fix": fix,
+                         **extra})
 
     provided: dict[str, str] = {}
     seen_ids: dict[str, Path] = {}
@@ -345,8 +346,10 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
             elif dep not in provided:
                 nice = _nice(dep)
                 hint = KNOWN.get(dep, (dep, dep))[1]
+                # "dep" is the id the jar asks for; "search" is what to type under Add mods. The jar names the mod it
+                # needs but not where to get it: the web page's Install button asks the site the jar came from (#22).
                 add("bad", "missing-dep", jar, info, f"{info['name']} needs {nice}, which is not installed. The server will stop at startup.",
-                    f"Search for \"{hint}\" under Add mods and install it.")
+                    f"Search for \"{hint}\" under Add mods and install it.", dep=dep, search=hint)
             elif provided[dep] and not satisfies(provided[dep], spec):
                 add("bad", "dep-version", jar, info, f"{info['name']} needs {_nice(dep)} {_spec_text(spec)}, but version {provided[dep]} is installed.",
                     f"Update {_nice(dep)} (or {info['name']}) so the versions agree.")
