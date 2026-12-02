@@ -15,6 +15,8 @@
 
  ./MCSuser # Creates the minecraft user, installs the services, fixes permissions.
            # Run it from the Magrathea folder. Safe to run again to update.
+ ./MCSuninstall # Removes Magrathea. Keeps your servers, backups and settings
+                # unless you add --purge. Try --dry-run first to see the list.
 
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 ##                            ~~~~Service Controls~~~~                          ##
@@ -56,7 +58,7 @@
 ##   MCSfetch list|update|remove <instance>                                     ##
 ##   MCSfetch adopt <instance>   # track jars put in by hand, if recognised     ##
 ##   MCSfetch needs <instance> <jar>   # install what that mod needs            ##
-##   MCSfetch keep <instance> <mod> [--off]   # skip your own build in updates##
+##   MCSfetch keep <instance> <mod> [--off]   # skip your own build in updates  ##
 ##   MCSfetch player <instance> <name> [--op]   # whitelist a player            ##
 ##   Whitelist is ON. A running server needs: whitelist reload (console).       ##
 ##   Mod search uses Modrinth. CurseForge goes through MCScred (see below).     ##
