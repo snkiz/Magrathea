@@ -78,11 +78,11 @@ check("GitHub down: tries again in a few hours, not a day", 0 < r._state["next"]
 import mcsweb as w  # noqa: E402
 
 w.CONF_DIR.mkdir(parents=True, exist_ok=True)
-check("no settings file: the check is on", w.web_settings() == {"release_check": True})
+check("no settings file: the check is on", w.web_settings() == w.WEB_DEFAULTS and w.WEB_DEFAULTS["release_check"] is True)
 w.WEB_SETTINGS.write_text("not json")
-check("a broken settings file: defaults", w.web_settings() == {"release_check": True})
+check("a broken settings file: defaults", w.web_settings() == w.WEB_DEFAULTS and w.WEB_DEFAULTS["release_check"] is True)
 w.WEB_SETTINGS.write_text('{"release_check": "no"}')
-check("a wrong type in the file is ignored", w.web_settings() == {"release_check": True})
+check("a wrong type in the file is ignored", w.web_settings() == w.WEB_DEFAULTS and w.WEB_DEFAULTS["release_check"] is True)
 
 
 class FakeServer:
@@ -95,14 +95,14 @@ class FakeHandler:
 
 w.mf.curseforge_available = lambda: False
 out = w.api_settings_set(FakeHandler(), None, {}, {"release_check": False})
-check("turning it off is saved", out["release_check"] is False and json.loads(w.WEB_SETTINGS.read_text()) == {"release_check": False})
+check("turning it off is saved", out["release_check"] is False and json.loads(w.WEB_SETTINGS.read_text()) == {**w.WEB_DEFAULTS, "release_check": False})
 for bad in ({"release_check": "false"}, {"release_check": 0}, {"listen": "0.0.0.0"}):
     try:
         w.api_settings_set(FakeHandler(), None, {}, bad)
         check(f"refused: {bad}", False)
     except w.ApiError as e:
         check(f"refused: {bad}", e.status == 400)
-check("a refused change leaves the file alone", json.loads(w.WEB_SETTINGS.read_text()) == {"release_check": False})
+check("a refused change leaves the file alone", json.loads(w.WEB_SETTINGS.read_text()) == {**w.WEB_DEFAULTS, "release_check": False})
 
 print(f"\nfailures: {failures}")
 sys.exit(1 if failures else 0)
