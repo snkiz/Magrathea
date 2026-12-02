@@ -139,6 +139,10 @@ label { display: block; font-weight: 600; font-size: .85rem; margin-bottom: 4px;
 .list > .item:first-child { border-top: 0; }
 .icon { width: 40px; height: 40px; border-radius: 8px; background: var(--panel-2); object-fit: cover; flex: none; }
 .tag { font-size: .72rem; padding: 1px 8px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); }
+.tag.warn { color: var(--warn); border-color: var(--warn); }
+/* The hash check passed (#37): a tick in the "running" green, with words beside it for screen readers. */
+.hash-ok { color: var(--ok); font-weight: bold; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; font-size: .9rem; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; }
 
@@ -169,6 +173,8 @@ progress { width: 100%; height: 8px; }
 }
 label.chip { display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel-2); font-size: .85rem; cursor: pointer; }
 label.chip input { width: auto; margin: 0; }
+/* Ticks and dots in the page's own colour (and the season's), not the browser's default blue. */
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-fill); }
 
 /* notices: a header button and a list under it */
 .notice-btn.bad { color: var(--danger); border-color: var(--danger); }

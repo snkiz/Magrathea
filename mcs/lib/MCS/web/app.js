@@ -698,7 +698,9 @@ async function tabMods(body, s) {
   };
   const guess = [found.type ? `${found.type} (from the server jar)` : "", found.mc ? `Minecraft ${found.mc} (from ${found.mc_from})` : ""].filter(Boolean).join(", ");
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
-    recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""))
+    recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""), " ",
+      info.jar_changed ? h("span", { class: "tag warn", title: "This jar is not the file Magrathea downloaded. If you replaced it yourself, that is fine." }, "changed since checked")
+        : hashMark(info.jar_checked, info.type === "paper" ? "PaperMC" : "Mojang"))
       : carried ? h("div", { class: "note warn" }, "Magrathea has no record of what this server runs. " + (guess ? `Its files suggest: ${guess}. Check it, change it if it is wrong, then press Use this.` : "Its files do not say. Choose what it actually runs, then press Use this.") + " That only writes it down: nothing is downloaded.")
         : h("div", { class: "note" }, "No server jar yet. Pick a type and version, then download. The right Java version is chosen for you."),
     h("div", { class: "row" }, h("div", { class: "grow" }, typeSel), h("div", { class: "grow" }, verSel),
@@ -760,11 +762,33 @@ async function tabMods(body, s) {
     h("button", { class: "btn small", onclick: () => startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: false, allow_beta: beta.checked }), refresh) }, "Check for updates"),
     h("button", { class: "btn small", onclick: () => confirm(beta.checked ? "Install all available updates, including test builds where there is no release?" : "Install all available updates?") && okToChange(s.name, "Updating mods") && startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: true, allow_beta: beta.checked }), changed("mods updated")) }, "Update all")),
     mods.length ? h("div", { class: "list" }, mods.map(([key, m]) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.explicit ? null : h("span", { class: "tag" }, "dependency"), m.uploaded ? h("span", { class: "tag", title: "Put in by hand; recognised by its contents, so it is checked for updates" }, "uploaded") : null, h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
+      h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.changed ? null : hashMark(m.checked, SITE[m.source] || m.source), " ",
+        m.explicit ? null : h("span", { class: "tag" }, "dependency"), m.uploaded ? h("span", { class: "tag", title: "Put in by hand; recognised by its contents, so it is checked for updates" }, "uploaded") : null,
+        m.changed ? h("span", { class: "tag warn", title: "This jar is not the file that passed the check. If you changed or rebuilt it yourself, that is fine." }, "changed since checked") : null,
+        h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
+      m.changed || m.keep ? keepToggle(s, key, m, refresh) : null,
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,
       h("button", { class: "btn small danger", onclick: () => confirm(`Remove ${m.title}? Dependencies nothing else needs are removed too.`) && okToChange(s.name, `Removing ${m.title}`) && startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key, prune: true }), changed(`${m.title} removed`)) }, "Remove"))))
       : h("p", { class: "muted" }, `No ${noun}s installed through Magrathea yet.`),
     untrackedList(info.untracked)));
+}
+
+/* A green tick for a file that matched the hash its site publishes (#37). Nothing at all where there was no hash to
+   check (Fabric's server jar, some CurseForge files): unmarked means "not known", not "bad". */
+const SITE = { modrinth: "Modrinth", curseforge: "CurseForge" };
+function hashMark(algo, site) {
+  if (!algo) return null;
+  return h("span", { class: "hash-ok", title: `Matched the ${algo} checksum ${site} publishes for this file` }, "✓", h("span", { class: "sr-only" }, " checksum matched"));
+}
+/* Updates replace a jar the operator changed, which is the safe default. Keeping it is their informed choice. */
+function keepToggle(s, key, m, refresh) {
+  const box = h("input", { type: "checkbox", checked: Boolean(m.keep) });
+  box.addEventListener("change", () => {
+    const keep = box.checked;
+    if (keep && !confirm(`Keep your version of ${m.title}? Updates will skip it, security fixes included, until you turn this off.`)) { box.checked = false; return; }
+    startJob(api("POST", `/api/instances/${s.name}/mods/keep`, { key, keep }), refresh); /* only mcs.json changes: no restart */
+  });
+  return h("label", { class: "chip small", title: "Off: the next update replaces this jar with the published release." }, box, " Keep my version");
 }
 
 /* Jars put in by hand that the last update check could not match to a download site. Calm on purpose: a jar the
