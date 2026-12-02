@@ -24,6 +24,8 @@
 ## systemctl start MCS@<instance>     # Starts the service if it wasn't running ##
 ## systemctl stop MCS@<instance>      # Stops the service                       ##
 ## systemctl status MCS@<instance>    # Find out how the service is doing       ##
+## MCSstart <instance>   # The same as the web page's Start and Stop buttons.   ##
+## MCSstop <instance>    # Each says which systemctl command it runs.           ##
 ## If a server fails to start twice in a minute (bad service.conf), systemd     ##
 ## refuses further starts. After fixing it run:                                 ##
 ## sudo systemctl reset-failed MCS@<instance> MCS@<instance>.socket             ##
@@ -42,7 +44,8 @@
 ## MCSimport    # Opens the import folder so you can copy in your jar, mods and ##
 ##              # configs (in a file manager if you have a desktop).            ##
 ## MCSconf      # Copies the service.conf and server.properties                 ##
-## MCSbrowse    # Opens the <instance> folder or the minecraft home folder.     ##
+## MCSbrowse    # Opens the <instance> folder or the minecraft home folder      ##
+##              # in your own file manager (runs as you, not as minecraft).     ##
 ## MCSweb       # Browser interface: sudo systemctl enable --now MCSweb         ##
 ##              # then http://localhost:8080. Sign in with a personal key       ##
 ##              # (see MCSkey below).                                           ##
@@ -68,6 +71,16 @@
 ##   MCSdelete backups [<folder>] # step two: list, or delete a final backup    ##
 ##   Start at boot and remote control must be switched off first (sudo).        ##
 ## MCShelp      # Shows this file.                                              ##
+##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
+
+##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
+##                           ~~~~Helpers over SSH~~~~                           ##
+## Anyone in the minecraft group may run MCScreate, MCSimport, MCSconf,         ##
+## MCSfetch, MCSbackup, MCSstart and MCSstop. sudo asks for their own           ##
+## password, and the commands run as minecraft, never as root. MCSdelete        ##
+## and the Owner Tools below stay with you. To add a helper:                    ##
+##   sudo usermod -aG minecraft <their login>                                   ##
+## They read the console in the web page: journalctl needs more than that.      ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##

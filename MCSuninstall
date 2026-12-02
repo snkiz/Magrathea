@@ -145,6 +145,9 @@ main () {
   local others=()
   [[ -f /etc/polkit-1/rules.d/50-mcs.rules ]] && others+=(/etc/polkit-1/rules.d/50-mcs.rules)
   [[ -f /etc/profile.d/mcs.sh ]] && others+=(/etc/profile.d/mcs.sh)
+  # The helpers' sudo rule, only if MCSuser wrote it.
+  [[ -f /etc/sudoers.d/magrathea ]] && grep -q '^# Added by MCSuser' /etc/sudoers.d/magrathea &&
+    others+=(/etc/sudoers.d/magrathea)
   local servers=()
   [[ -d "$mchome/instance" ]] &&
     mapfile -t servers < <(find "$mchome/instance" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%f\n' | sort)

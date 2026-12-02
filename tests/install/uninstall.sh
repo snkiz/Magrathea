@@ -36,6 +36,7 @@ chk "unit files gone" test ! -e /etc/systemd/system/MCS@.service -a ! -e /etc/sy
 chk "web page drop-in gone" test ! -e /etc/systemd/system/MCSweb.service.d
 chk "commands gone" test ! -e "$BIN_DIR/MCScreate" -a ! -e "$BIN_DIR/MCSkey"
 chk "polkit rule and PATH setting gone" test ! -e /etc/polkit-1/rules.d/50-mcs.rules -a ! -e /etc/profile.d/mcs.sh
+chk "helpers' sudo rule gone" test ! -e /etc/sudoers.d/magrathea
 chk "nothing of Magrathea's still loaded" test -z "$(systemctl list-units --plain --no-legend 'MCS*' 2>/dev/null)"
 chk "data folder kept" test -d "$DATA_DIR/instance"
 chk "settings kept" test -d "$CONF_DIR"

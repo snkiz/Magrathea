@@ -22,6 +22,7 @@ root install/reinstall-links.sh"
 GROUP_server="root server/init.sh
 root server/safe-defaults.sh
 root server/remote.sh
+root server/helpers.sh
 look server/failures.sh
 root server/crash-stale-stop.sh
 root server/delete.sh"
