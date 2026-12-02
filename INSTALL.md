@@ -151,6 +151,10 @@ They can then run `MCScreate`, `MCSimport`, `MCSconf`, `MCSfetch`, `MCSbackup`, 
 sudo asks for their own password, and the commands run as the `minecraft` user, never as root. `sudo -l` shows
 them the list. The rule is `/etc/sudoers.d/magrathea`, written by MCSuser.
 
+Think of a helper as acting as the `minecraft` user, the same as a mod. They can't reach root, other people's files,
+the login keys or the off-box copy, but anything they add (a jar, a config) runs or is read as `minecraft`.
+`MCSconf` opens files in nano's restricted mode for them, which can save only that file and can't run commands.
+
 Left out on purpose, so they stay with you: `MCSdelete`, and the root tools (`MCSkey`, `MCSrcon`, `MCSoffbox`, and
 the key part of `MCScred`). A helper reads the console in the web page, with a login key of their own: reading it
 with `journalctl` needs more than the `minecraft` group gives.

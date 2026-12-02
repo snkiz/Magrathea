@@ -48,8 +48,12 @@ grep -q sudo "$BIN_DIR/MCSbrowse" && bad "the MCSbrowse shim still uses sudo" ||
 
 hr "what a helper cannot do"
 out="$(helper_sudo -u root true 2>&1)" && bad "helper reached root" "$out" || pass "helper cannot run anything as root"
+# Helpers act as the minecraft user, as a mod does. The sudo rule gives them no shell directly, and MCSconf's editor
+# is nano in restricted mode, which can't run commands. (A jar they import still runs as minecraft: like any mod.)
 out="$(helper_sudo -u minecraft -H /bin/sh -c true 2>&1)" && bad "helper ran a shell as minecraft" "$out" ||
-  pass "helper cannot run a shell as minecraft"
+  pass "the sudo rule gives a helper no shell"
+grep -q 'nano --restricted' "$PROG_DIR/lib/MCS/MCS.lib" && pass "MCSconf's editor under sudo is nano --restricted" ||
+  bad "MCSconf's editor under sudo is not restricted"
 out="$(helper_sudo -u minecraft -H "$PROG_DIR/bin/MCSdelete" smoke 2>&1 </dev/null)" &&
   bad "helper ran MCSdelete" "$out" || pass "helper cannot run MCSdelete"
 # These ask for sudo as root themselves; the helper has no root rule, so each one must fail.

@@ -1065,6 +1065,7 @@ async function openHelp() {
   const mcs = h("pre", { class: "console helptext" }, "Loading…");
   const list = (lines) => h("ul", {}, ...lines.map((l) => h("li", {}, rich(l))));
   const bg = modal(h("div", {}, h("h2", {}, "Help"),
+    h("p", {}, "Step-by-step guides are on the ", outLink("https://github.com/snkiz/Magrathea/wiki", "Magrathea wiki"), "."),
     h("h3", { class: "group" }, "What this page can do"), list(HELP_PAGE),
     h("h3", { class: "group" }, "What needs someone at the machine"),
     h("p", { class: "muted small" }, "These are typed on the server itself, or over SSH. The ones with sudo need the operator."), list(HELP_MACHINE),

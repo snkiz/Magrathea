@@ -767,7 +767,7 @@ class Resolver:
             for dep in v.get("dependencies", []):
                 pid, vid = dep.get("project_id"), dep.get("version_id")
                 if not pid and vid:
-                    pid = api_get("modrinth", f"/version/{vid}")["project_id"]
+                    pid = api_get("modrinth", f"/version/{urllib.parse.quote(vid)}")["project_id"]
                 if not pid:
                     continue
                 if dep["dependency_type"] == "required":
@@ -1063,7 +1063,7 @@ def needs_modrinth(rs: Resolver, key: str, missing: set[str]) -> None:
     for dep in v.get("dependencies", []):
         pid, vid = dep.get("project_id"), dep.get("version_id")
         if not pid and vid:
-            pid = api_get("modrinth", f"/version/{vid}")["project_id"]
+            pid = api_get("modrinth", f"/version/{urllib.parse.quote(vid)}")["project_id"]
         if pid and dep["dependency_type"] == "required":
             rs.add_modrinth(pid, key, vid, force=f"modrinth:{pid}" in missing)
 

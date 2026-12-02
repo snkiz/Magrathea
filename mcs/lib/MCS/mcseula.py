@@ -76,7 +76,9 @@ def agreed() -> bool:
 def _write(path: Path, text: str) -> None:
     """Write a whole file in one step (a half-written token must never be read)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}")
+    # The web page writes from more than one thread (a person's yes, the daily check), so the temp name carries
+    # the thread too: two writes at once each finish whole, and the last one wins.
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}")
     tmp.write_text(text, encoding="utf-8")
     os.chmod(tmp, 0o660)
     os.replace(tmp, path)
