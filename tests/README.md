@@ -63,6 +63,7 @@ sudo bash tests/server/helpers.sh                             # helpers in the m
 sudo bash tests/server/delete.sh                              # MCSdelete, on a copy of smoke
 sudo bash tests/keys/cred.sh                                  # the key broker (removes any key set with MCScred)
 sudo bash tests/server/init.sh                                # the server jar completes server.properties
+sudo bash tests/server/velocity.sh                            # a Velocity proxy: made, downloaded, started, stopped
 sudo bash tests/install/install-check.sh                      # the install check spots bad rules (plants, then removes)
 sudo SUDO_USER=$USER bash tests/install/reinstall-links.sh    # running MCSuser again does not follow planted links
 sudo SUDO_USER=$USER bash tests/install/full.sh teardown      # remove everything again

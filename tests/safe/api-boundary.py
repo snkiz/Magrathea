@@ -122,7 +122,7 @@ def paper_pick(*builds):
     """The jar MCS would take if Paper listed these (number, channel) builds."""
     listed = [{"id": n, "channel": c, "downloads": {"server:default": {
         "name": f"paper-{n}.jar", "url": "u", "checksums": {"sha256": "s"}}}} for n, c in builds]
-    m.paper_versions = lambda: ["1.21"]
+    m.fill_versions = lambda project: ["1.21"]
     m.mojang_java = lambda mc: 21
     m.api_get = lambda platform, route="", params=None: listed
     return m.resolve_jar("paper", "1.21")
@@ -133,6 +133,24 @@ check("Paper: the newest stable build, not a newer test build", got["file"] == "
 got = paper_pick((4, "ALPHA"), (5, "BETA"))
 check("Paper: with no stable build, the newest, and it says so", got["file"] == "paper-5.jar" and "BETA" in got["note"])
 check("Paper: a version with no builds is a clear error", refused(paper_pick, "no builds"))
+
+
+def fill_pick(kind, version, java_reply):
+    """What MCS would take for Folia or Velocity: the same PaperMC service as Paper, with one stable build."""
+    listed = [{"id": 3, "channel": "STABLE", "downloads": {"server:default": {
+        "name": f"{kind}-3.jar", "url": "u", "checksums": {"sha256": "s"}}}}]
+    m.fill_versions = lambda project: [version] if project == kind else []
+    m.mojang_java = lambda mc: 21
+    m.api_get = lambda platform, route="", params=None: listed if route.endswith("/builds") else java_reply
+    return m.resolve_jar(kind, version)
+
+
+got = fill_pick("folia", "1.21", {})
+check("Folia: comes from PaperMC like Paper, Java from Mojang", got["file"] == "folia-3.jar" and got["java"] == 21)
+got = fill_pick("velocity", "4.3.1", {"version": {"java": {"version": {"minimum": 25}}}})
+check("Velocity: Java comes from PaperMC, not Mojang (its version is not Minecraft's)", got["java"] == 25)
+got = fill_pick("velocity", "4.3.1", {"version": {"java": {"version": {"minimum": "25; rm -rf"}}}})
+check("Velocity: a Java answer that is not a number is ignored", got["java"] is None)
 
 print(f"\nfailures: {failures}")
 sys.exit(1 if failures else 0)

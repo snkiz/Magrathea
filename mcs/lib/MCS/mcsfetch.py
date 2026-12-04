@@ -7,6 +7,8 @@ command line tool, and importable by the web front end.
   versions  list Minecraft versions a server type supports
   jar       download a server jar into an instance, point service.conf at it
             and pick the Java version that Minecraft version needs
+            (vanilla, paper, folia, fabric, or velocity for a proxy)
+  proxy     make a new Velocity proxy: no EULA, world or server.properties
   search    search Modrinth / CurseForge
   add       install mods (or Paper plugins) plus their required dependencies
   list      show what MCSfetch installed in an instance
@@ -74,6 +76,8 @@ PLATFORMS = {
     "mojang": {"base": "https://piston-meta.mojang.com", "cache": 0},
     "mojang-profile": {"base": "https://api.mojang.com", "cache": 0},
     "paper": {"base": "https://fill.papermc.io/v3/projects/paper", "cache": 300},
+    "folia": {"base": "https://fill.papermc.io/v3/projects/folia", "cache": 300},
+    "velocity": {"base": "https://fill.papermc.io/v3/projects/velocity", "cache": 300},
     "fabric": {"base": "https://meta.fabricmc.net/v2/versions", "cache": 0},
     "modrinth": {"base": "https://api.modrinth.com/v2", "cache": 0},
     # CurseForge's API terms (3.1e) forbid saving or caching anything from it. Leave this at 0.
@@ -90,8 +94,17 @@ MR_LOADERS = {
     "fabric": ["fabric"], "quilt": ["quilt", "fabric"],
     "forge": ["forge"], "neoforge": ["neoforge"],
     "paper": ["paper", "spigot", "bukkit"],
+    # Folia runs only the plugins that say they support it: most Paper plugins break on it.
+    "folia": ["folia"],
+    "velocity": ["velocity"],  # proxy plugins: also in plugins/, but not Paper's kind
 }
-JAR_TYPES = ("vanilla", "paper", "fabric")
+JAR_TYPES = ("vanilla", "paper", "folia", "fabric", "velocity")
+FILL_TYPES = ("paper", "folia", "velocity")  # what PaperMC's download service (Fill) publishes
+FILL_NAMES = {"paper": "Paper", "folia": "Folia", "velocity": "Velocity"}
+PLUGIN_TYPES = ("paper", "folia", "velocity")  # their add-ons go in plugins/, not mods/
+# Velocity is a proxy: players connect to it and it passes them on to game servers. It has no world, no EULA and no
+# server.properties; its own settings are in velocity.toml. A folder is a proxy or a game server from the start.
+PROXY = "velocity"
 NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 
 
@@ -445,11 +458,115 @@ def set_conf(path: Path, key: str, value: str) -> None:
     write_atomic(path, "\n".join(lines) + "\n")
 
 
-def ensure_conf(d: Path) -> Path:
+# A proxy only passes packets along, so it needs far less memory than a game server. Sized for 120 players (six
+# game servers at the stock max-players=20). PaperMC's rule is about 512 MB per 500 players plus 1 GB of room,
+# so 1 GB covers that with plenty to spare. The flags are the ones PaperMC recommends for Velocity
+# (https://docs.papermc.io/velocity/tuning/), plus the same safety net as the game server's (IgnoreUnrecognized...).
+# The heap is grabbed in full at start (-Xms equal to -Xmx, and AlwaysPreTouch), so it never has to grow mid-game.
+PROXY_RAM = "-Xmx1G -Xms1G"
+PROXY_ARGS = ("-XX:+IgnoreUnrecognizedVMOptions -XX:+UseG1GC -XX:G1HeapRegionSize=4M -XX:+UnlockExperimentalVMOptions "
+              "-XX:+ParallelRefProcEnabled -XX:+AlwaysPreTouch -XX:MaxInlineLevel=15")
+
+
+def ensure_conf(d: Path, proxy: bool = False) -> Path:
+    """Make service.conf from the template if there is none. A new proxy gets the proxy's memory and flags."""
     conf = d / "service.conf"
     if not conf.exists():
         write_atomic(conf, (LIB_DIR / "service.conf").read_text(encoding="utf-8"))
+        if proxy:
+            set_conf(conf, "RAM", PROXY_RAM)
+            set_conf(conf, "ARGS", PROXY_ARGS)
     return conf
+
+
+# --------------------------------------------------------------------------
+# Velocity (a proxy): made as one from the start, and its port lives in velocity.toml
+# --------------------------------------------------------------------------
+VELOCITY_TOML = "velocity.toml"
+# The line in velocity.toml that says where players connect, such as:  bind = "0.0.0.0:25565"
+BIND_RE = re.compile(r'^(bind\s*=\s*"[^"\n]*:)(\d{1,5})(")', re.M)
+
+
+def is_proxy(meta: dict) -> bool:
+    return meta.get("type") == PROXY
+
+
+def same_kind(name: str, meta: dict, kind: str) -> None:
+    """A folder stays what it was made as. A game server's world and a proxy's settings don't mix."""
+    if kind == PROXY and not is_proxy(meta):
+        raise McsError(f"{name} is a game server. Velocity needs a folder of its own: make a new server and "
+                       "choose Velocity proxy (on the web page), or run MCScreate --proxy.")
+    if kind != PROXY and is_proxy(meta):
+        raise McsError(f"{name} is a Velocity proxy. A game server needs a folder of its own: make a new server.")
+
+
+PROXY_PORT = 25565  # Minecraft's own port: what players reach without typing one. The proxy is the door.
+
+
+def door_note(port: int, skip: str | None = None) -> str:
+    """If a game server already uses the proxy's port: what to do about it, else ""."""
+    other = used_ports(skip).get(port)
+    if not other:
+        return ""
+    return (f"port {port} is used by {other!r}, so the proxy can't start until one of them moves. The proxy is the "
+            f"door players knock on: usually it keeps {port}, and {other} moves to another port (its server-port "
+            f"setting; {suggest_port()} is free) and goes behind the proxy.")
+
+
+def make_proxy(name: str, port: int = PROXY_PORT) -> tuple[Path, str]:
+    """A new, empty Velocity server: its folder, service.conf and a note in mcs.json that it is a proxy.
+    No EULA, no world and no server.properties: Velocity has none. The port waits in mcs.json until the jar is
+    downloaded, which writes velocity.toml. A port already in use is allowed (warn, don't block): the second
+    value says which server to move."""
+    if not NAME_RE.match(name or ""):
+        raise McsError("names may only use letters, numbers, dot, underscore and dash")
+    d = INSTANCES / name
+    if d.exists():
+        raise McsError(f"{name} already exists")
+    if not 1024 <= port <= 65535:
+        raise McsError("the port must be between 1024 and 65535")
+    note = door_note(port)
+    INSTANCES.mkdir(parents=True, exist_ok=True)
+    d.mkdir()
+    os.chmod(d, 0o2770)
+    ensure_conf(d, proxy=True)
+    save_meta(d, {"type": PROXY, "port": port})
+    return d, note
+
+
+def write_velocity_toml(d: Path, jar: Path, port: int) -> bool:
+    """Give a new proxy its velocity.toml before the first start: Velocity's own default file, read from inside the
+    jar (nothing in it is run), with only the port changed. Velocity would write the same file itself, but on port
+    25565, which a game server here may already use. Returns False if the jar has no such file."""
+    try:
+        with zipfile.ZipFile(jar) as z:
+            if z.getinfo("default-velocity.toml").file_size > 262144:
+                raise ValueError("too big")
+            text = z.read("default-velocity.toml").decode("utf-8")
+    except (OSError, KeyError, ValueError, zipfile.BadZipFile, zlib.error, RuntimeError, NotImplementedError):
+        return False
+    text, found = BIND_RE.subn(lambda m: f"{m.group(1)}{port}{m.group(3)}", text, count=1)
+    if not found:
+        return False
+    write_atomic(d / VELOCITY_TOML, text)
+    return True
+
+
+def game_port(d: Path) -> int | None:
+    """The port players connect to: server-port for a game server, bind in velocity.toml for a proxy."""
+    try:
+        meta = load_meta(d)
+    except McsError:
+        meta = {}
+    if is_proxy(meta):
+        toml = d / VELOCITY_TOML
+        if toml.is_file():
+            found = BIND_RE.search(toml.read_text(encoding="utf-8", errors="replace"))
+            return int(found.group(2)) if found else None
+        pending = meta.get("port")
+        return pending if isinstance(pending, int) else None
+    v = read_prop(d, "server-port", "25565")
+    return int(v) if v.isdigit() else None
 
 
 def find_java(major: int) -> str | None:
@@ -487,9 +604,17 @@ def is_release(v: str) -> bool:
     return re.fullmatch(r"\d+(\.\d+)*", v) is not None
 
 
-def paper_versions() -> list[str]:
+def fill_java(version: str) -> int | None:
+    """The oldest Java a Velocity version runs on, as PaperMC lists it."""
+    info = api_get(PROXY, f"/versions/{urllib.parse.quote(version)}")
+    found = (((info.get("version") or {}).get("java") or {}).get("version") or {}).get("minimum")
+    return found if isinstance(found, int) and not isinstance(found, bool) else None
+
+
+def fill_versions(project: str) -> list[str]:
+    """Every version PaperMC lists for paper, folia or velocity, newest first (test builds included)."""
     out: list[str] = []
-    for group in api_get("paper")["versions"].values():
+    for group in api_get(project)["versions"].values():
         out.extend(group)
     return out
 
@@ -497,8 +622,8 @@ def paper_versions() -> list[str]:
 def list_versions(kind: str) -> list[str]:
     if kind == "vanilla":
         return [v["id"] for v in mojang_manifest()["versions"] if v["type"] == "release"]
-    if kind == "paper":
-        return [v for v in paper_versions() if is_release(v)]
+    if kind in FILL_TYPES:  # "4.3.1-SNAPSHOT" and "1.21.11-pre1" are test builds: left out
+        return [v for v in fill_versions(kind) if is_release(v)]
     if kind == "fabric":
         return [g["version"] for g in api_get("fabric", "/game") if g["stable"]]
     raise McsError(f"unknown server type {kind!r}")
@@ -511,7 +636,8 @@ def resolve_jar(kind: str, mc: str) -> dict:
         if not vs:
             raise McsError(f"no {kind} versions found")
         mc = vs[0]
-    java = mojang_java(mc)
+    # Velocity's version is its own (4.3.1), not Minecraft's, so Mojang can't say which Java it needs. PaperMC can.
+    java = fill_java(mc) if kind == PROXY else mojang_java(mc)
     if kind == "vanilla":
         entry = next((v for v in mojang_manifest()["versions"] if v["id"] == mc), None)
         if not entry:
@@ -521,17 +647,18 @@ def resolve_jar(kind: str, mc: str) -> dict:
             raise McsError(f"{mc} has no server download")
         return {"mc": mc, "url": srv["url"], "file": f"minecraft_server.{mc}.jar",
                 "hashes": {"sha1": srv["sha1"]}, "java": java, "note": ""}
-    if kind == "paper":
-        if mc not in paper_versions():
-            raise McsError(f"Paper has no version {mc!r}")
-        builds = api_get("paper", f"/versions/{urllib.parse.quote(mc)}/builds")
+    if kind in FILL_TYPES:  # Paper, Folia and Velocity come from the same PaperMC service, in the same shape
+        name = FILL_NAMES[kind]
+        if mc not in fill_versions(kind):
+            raise McsError(f"{name} has no version {mc!r}")
+        builds = api_get(kind, f"/versions/{urllib.parse.quote(mc)}/builds")
         if not builds:
-            raise McsError(f"Paper has no builds for {mc!r}")
+            raise McsError(f"{name} has no builds for {mc!r}")
         # The newest stable build. Only a version with none at all gets a test build, and the note says so.
         # (Not "builds/latest": that is the newest of any channel.)
         b = max([x for x in builds if x.get("channel") == "STABLE"] or builds, key=lambda x: x["id"])
         dl = b["downloads"]["server:default"]
-        note = "" if b.get("channel") == "STABLE" else f"this Paper build is on the {b.get('channel')} channel"
+        note = "" if b.get("channel") == "STABLE" else f"this {name} build is on the {b.get('channel')} channel"
         return {"mc": mc, "url": dl["url"], "file": dl["name"],
                 "hashes": {"sha256": dl["checksums"]["sha256"]}, "java": java, "note": note}
     if kind == "fabric":
@@ -575,6 +702,8 @@ def jar_mc_version(jar: Path) -> str | None:
 
 def settings_blocker(d: Path, jar: str) -> str | None:
     """Why the jar must not be asked to write its settings, or None if it is safe to."""
+    if is_proxy(load_meta(d)):
+        return "this is a Velocity proxy: its settings are in velocity.toml, not server.properties"
     if (d / (read_prop(d, "level-name", "world") or "world")).exists():
         return "the world already exists"
     if not jar or jar == "NULL" or not (d / jar).is_file():
@@ -634,6 +763,8 @@ def cmd_versions(a) -> int:
 
 def cmd_jar(a) -> int:
     d = inst_dir(a.instance)
+    same_kind(a.instance, load_meta(d), a.type)
+    proxy = a.type == PROXY
     r = resolve_jar(a.type, a.mc)
     say(f"{a.type} {r['mc']}: {r['file']}" + (f"  (needs Java {r['java']})" if r["java"] else ""))
     if r["note"]:
@@ -651,11 +782,12 @@ def cmd_jar(a) -> int:
             set_conf(conf, "JAVA_HOME", home)
             say(f"service.conf: SERVER={r['file']}  JAVA_HOME={home}")
         else:
-            warn(f"Minecraft {r['mc']} needs Java {r['java']} but it is not installed under /usr/lib/jvm. "
+            warn(f"{'Velocity' if proxy else 'Minecraft'} {r['mc']} needs Java {r['java']} but it is not installed under /usr/lib/jvm. "
                  f"Install it (Debian: sudo apt install openjdk-{r['java']}-jre-headless) "
                  f"and set JAVA_HOME in service.conf.")
     meta = load_meta(d)
     prev = meta.get("mc")
+    # On a proxy "mc" is Velocity's own version (such as 4.3.1): one Velocity serves many Minecraft versions.
     meta.update({"type": a.type, "mc": r["mc"], "jar": r["file"], "jar_sha256": sha})
     meta.pop("jar_changed", None)  # a fresh download
     if checked_with(r["hashes"]):
@@ -665,9 +797,20 @@ def cmd_jar(a) -> int:
     if a.type == "vanilla":
         meta.pop("loader", None)  # vanilla takes no mods
     else:
-        meta["loader"] = a.type  # "paper" or "fabric"
+        meta["loader"] = a.type  # "paper", "folia", "fabric" or "velocity"
     if prev and prev != r["mc"] and meta.get("mods"):
         warn(f"Minecraft version changed {prev} -> {r['mc']}; run 'MCSfetch update {a.instance}' to move your mods.")
+    if proxy:
+        if not (d / VELOCITY_TOML).exists():
+            port = meta.get("port") if isinstance(meta.get("port"), int) else PROXY_PORT
+            if write_velocity_toml(d, d / r["file"], port):
+                say(f"velocity.toml written: players connect to port {port}. Change it there (bind = ...).")
+                meta.pop("port", None)  # from now on velocity.toml says which port
+            else:
+                warn(f"could not find Velocity's default settings in the jar. Velocity writes velocity.toml itself "
+                     f"on the first start, on port 25565: change bind in it to {port} (or another free port).")
+        save_meta(d, meta)
+        return 0  # no server.properties to complete: a proxy has none
     save_meta(d, meta)
     if INSTANCES == mcspaths.MCS_HOME / "instance" and not settings_blocker(d, r["file"]):
         write_settings(a.instance)
@@ -678,7 +821,7 @@ def cmd_jar(a) -> int:
 # Mods / plugins
 # --------------------------------------------------------------------------
 def target_dir(d: Path, meta: dict) -> Path:
-    return d / ("plugins" if meta.get("type") == "paper" else "mods")
+    return d / ("plugins" if meta.get("type") in PLUGIN_TYPES else "mods")
 
 
 def cmd_record(a) -> int:
@@ -689,6 +832,7 @@ def cmd_record(a) -> int:
         raise McsError(f"{a.instance} is already recorded as {meta['type']} {meta['mc']}; use 'MCSfetch jar' to change what it runs")
     if not MC_VERSION_RE.fullmatch(a.mc):
         raise McsError("give the Minecraft version the server actually runs, such as 1.21.11")
+    same_kind(a.instance, meta, a.type)
     meta.update({"type": a.type, "mc": a.mc})
     if a.type == "vanilla":
         meta.pop("loader", None)
@@ -736,15 +880,18 @@ class Resolver:
         return self._projects[ref]
 
     def mr_version(self, project: str, title: str) -> dict:
-        vs = api_get("modrinth", f"/project/{urllib.parse.quote(project)}/version", {
-            "loaders": json.dumps(MR_LOADERS[self.loader]), "game_versions": json.dumps([self.mc])})
+        # A Velocity plugin is not tied to one Minecraft version, and the proxy's "mc" is Velocity's own version.
+        ask = {"loaders": json.dumps(MR_LOADERS[self.loader])}
+        if self.loader != PROXY:
+            ask["game_versions"] = json.dumps([self.mc])
+        vs = api_get("modrinth", f"/project/{urllib.parse.quote(project)}/version", ask)
         vs.sort(key=lambda v: v["date_published"], reverse=True)
         pick = [v for v in vs if v["version_type"] == "release"]
         if not pick and self.allow_beta:
             pick = vs
         if not pick:
             hint = f" ({BETA_HINT})" if vs else ""
-            raise McsError(f"{title}: no {self.loader} build for Minecraft {self.mc}{hint}")
+            raise McsError(f"{title}: no {self.loader} build" + ("" if self.loader == PROXY else f" for Minecraft {self.mc}") + hint)
         return pick[0]
 
     def add_modrinth(self, ref: str, by: str | None, version_id: str | None = None, force: bool = False) -> None:
@@ -788,7 +935,7 @@ class Resolver:
         return self._projects[ref]
 
     def add_curseforge(self, ref: str, by: str | None, force: bool = False) -> None:
-        if self.loader == "paper":
+        if self.loader in PLUGIN_TYPES:
             raise McsError("CurseForge mods are not Paper plugins; use --source modrinth for plugins")
         mod = self.cf_mod(ref)
         key = f"curseforge:{mod['id']}"
@@ -1232,9 +1379,9 @@ def search_rows(query: str, mc: str | None, loader: str | None, source: str = "m
     description, icon (image URL or ""), url (the project's page, for linking out)."""
     rows: list[dict] = []
     if source in ("modrinth", "both"):
-        facets = [["project_type:plugin" if loader == "paper" else "project_type:mod"],
+        facets = [["project_type:plugin" if loader in PLUGIN_TYPES else "project_type:mod"],
                   ["server_side:required", "server_side:optional"]]
-        if mc:
+        if mc and loader != PROXY:  # a proxy's "mc" is Velocity's own version, which Modrinth doesn't list
             facets.append([f"versions:{mc}"])
         if loader:
             facets.append([f"categories:{x}" for x in MR_LOADERS.get(loader, [loader])])
@@ -1358,9 +1505,9 @@ def used_ports(skip: str | None = None) -> dict[int, str]:
         for d in sorted(INSTANCES.iterdir()):
             # NAME_RE keeps out the hidden restore-staging folder, which is not a server
             if d.is_dir() and NAME_RE.match(d.name) and d.name != skip:
-                v = read_prop(d, "server-port", "25565")
-                if v.isdigit():
-                    out[int(v)] = d.name
+                port = game_port(d)
+                if port:
+                    out[port] = d.name
     return out
 
 
@@ -1396,6 +1543,14 @@ def cmd_player(a) -> int:
     return 0
 
 
+def cmd_proxy(a) -> int:
+    d, note = make_proxy(a.instance, a.port)
+    say(f"made {d}: a Velocity proxy on port {a.port}. Next: MCSfetch jar {a.instance} --type velocity")
+    if note:
+        warn(note)
+    return 0
+
+
 def cmd_port(a) -> int:
     say(str(suggest_port(a.skip)))
     return 0
@@ -1425,7 +1580,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="MCSfetch", description=__doc__.split("\n\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    s = sub.add_parser("versions", help="list Minecraft versions for a server type")
+    s = sub.add_parser("versions", help="list Minecraft versions for a server type (Velocity: its own versions)")
     s.add_argument("type", choices=JAR_TYPES)
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--json", action="store_true")
@@ -1434,7 +1589,7 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("jar", help="download a server jar into an instance")
     s.add_argument("instance")
     s.add_argument("--type", choices=JAR_TYPES, required=True)
-    s.add_argument("--mc", default="latest", help="Minecraft version (default: latest release)")
+    s.add_argument("--mc", default="latest", help="Minecraft version, or Velocity's own (default: latest release)")
     s.add_argument("-n", "--dry-run", action="store_true")
     s.set_defaults(fn=cmd_jar)
 
@@ -1509,6 +1664,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("name", help="Minecraft player name")
     s.add_argument("--op", action="store_true", help="also make them an operator")
     s.set_defaults(fn=cmd_player)
+
+    s = sub.add_parser("proxy", help="make a new, empty Velocity proxy (no EULA, world or server.properties)")
+    s.add_argument("instance")
+    s.add_argument("--port", type=int, default=PROXY_PORT, help=f"the port players connect to (default {PROXY_PORT})")
+    s.set_defaults(fn=cmd_proxy)
 
     s = sub.add_parser("port", help="print the next free game port")
     s.add_argument("--skip", help="ignore this instance (the one being created)")

@@ -6,6 +6,42 @@ source "$LIB/MCS.lib"
 ### Var ###
 EULA="$LIB/eula.txt"
 CHOOSE="What would you like your server to be called? "
+fetch="$(cd "$LIB/../../bin" && pwd)/MCSfetch"
+###############################################################################
+pick_name () {  ### Ask for a name until it is valid and not taken. Sets INSTANCE.
+  chooser
+  while ! valid_name "$INSTANCE" || in_list "$INSTANCE"; do
+    if valid_name "$INSTANCE"; then
+      echo -e "\n$INSTANCE already exists. Use MCSimport, MCSconf and MCSbrowse to edit an existing instance."
+    else
+      echo -e "\nNames may only use letters, numbers, dot, underscore and dash."
+    fi
+    read -rp " $CHOOSE or Ctrl-C to exit: " INSTANCE
+  done
+}
+###############################################################################
+### MCScreate --proxy [name]: a Velocity proxy instead of a game server ###
+# A Velocity proxy sits in front of game servers: players connect to it and it passes them on. It has no world,
+# no EULA, no whitelist and no server.properties, so it skips most of the steps further down.
+if [[ "$INSTANCE" == "--proxy" ]]; then
+  INSTANCE="${2:-}"
+  pick_name
+  # The proxy is the door, so it starts on Minecraft's own port. If a game server has it, MCSfetch says which.
+  while :; do
+    read -rp "Port players connect to [25565]: " port || { echo "No input; stopping." >&2; exit 1; }
+    port="${port:-25565}"
+    [[ "$port" =~ ^[0-9]+$ ]] && "$fetch" proxy "$INSTANCE" --port "$port" && break
+  done
+  # The newest Velocity, its Java, and velocity.toml (Velocity's own default file with your port in it).
+  if ! "$fetch" jar "$INSTANCE" --type velocity; then
+    echo "The download did not work. Try again with: MCSfetch jar $INSTANCE --type velocity" >&2
+    exit 1
+  fi
+  echo -e "\nYour Velocity proxy $INSTANCE is ready. Its settings are in $mcsHI/$INSTANCE/velocity.toml. \n\
+Until the game servers behind it are set up for it, don't open its port to the internet. \n\
+Use 'systemctl start MCS@$INSTANCE' to run it. See MCShelp for details"
+  exit 0
+fi
 ###############################################################################
 ### EULA check ###
 # One yes for the whole install, kept by mcseula.py (EULA.token in the data folder). At most once a day it also looks
@@ -22,15 +58,7 @@ if ! python3 "$LIB/mcseula.py" agreed; then
   python3 "$LIB/mcseula.py" agree || exit 1
 fi
 ### ask for the name of the server <instance> if it wasn't named on start ###
-chooser
-while ! valid_name "$INSTANCE" || in_list "$INSTANCE"; do
-  if valid_name "$INSTANCE"; then
-    echo -e "\n$INSTANCE already exists. Use MCSimport, MCSconf and MCSbrowse to edit an existing instance."
-  else
-    echo -e "\nNames may only use letters, numbers, dot, underscore and dash."
-  fi
-  read -rp " $CHOOSE or Ctrl-C to exit: " INSTANCE
-done
+pick_name
 ### create <instance> folder ###
 mkdir -- "$mcsHI/$INSTANCE" || exit 1
 # The token records your agreement. The template eula.txt (in the read-only program
@@ -46,7 +74,6 @@ echo -e "\nExperimental options must be set in server.properties \n\
 before the world is made (the first start)."
 conf
 ### game port and first player ###
-fetch="$(cd "$LIB/../../bin" && pwd)/MCSfetch"
 suggest="$("$fetch" port --skip "$INSTANCE")"
 echo -e "
 Each server needs its own game port. A port other than 25565 cuts down random scanner 

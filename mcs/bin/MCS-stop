@@ -9,13 +9,19 @@ say () {  # timeout so a hung server can't block the stop forever
   timeout 5 sh -c 'printf "%s\n" "$1" > "$2"' _ "$1" "$fifo"
 }
 
-say "say ${SIGNOFF//@TIMER@/$timer}"
-sleep "$timer"
-say "say ${SAVEnX}"
-sleep 2
-say "save-all"
-sleep 2
-say "stop"
+# A Velocity proxy (it keeps velocity.toml here, and has no server.properties) has no world to save and no "say".
+# Its "shutdown" sends everyone off with a message and stops it; they can reconnect when it is back.
+if [[ -f velocity.toml && ! -f server.properties ]]; then
+  say "shutdown"
+else
+  say "say ${SIGNOFF//@TIMER@/$timer}"
+  sleep "$timer"
+  say "say ${SAVEnX}"
+  sleep 2
+  say "save-all"
+  sleep 2
+  say "stop"
+fi
 
 # Wait up to 90s for the wrapper (MAINPID) to finish; systemd kills it after that.
 for _ in $(seq 1 90); do

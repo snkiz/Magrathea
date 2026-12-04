@@ -43,6 +43,8 @@
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 ##                               ~~~~MCS Tools~~~~                              ##
 ## MCScreate    # Runs everything to create a new instance.                     ##
+## MCScreate --proxy  # The same for a Velocity proxy (no EULA, world or        ##
+##              # whitelist). Its settings are in velocity.toml.                ##
 ## MCSimport    # Opens the import folder so you can copy in your jar, mods and ##
 ##              # configs (in a file manager if you have a desktop).            ##
 ## MCSconf      # Copies the service.conf and server.properties                 ##
@@ -52,7 +54,9 @@
 ##              # then http://localhost:8080. Sign in with a personal key       ##
 ##              # (see MCSkey below).                                           ##
 ## MCSfetch     # Downloads server jars and mods. MCSfetch --help for more.     ##
-##   MCSfetch jar <instance> --type vanilla|paper|fabric [--mc <version>]       ##
+##   MCSfetch jar <instance> --type vanilla|paper|folia|fabric [--mc <version>] ##
+##   MCSfetch proxy <name> --port <port>  # a new Velocity proxy, then:         ##
+##   MCSfetch jar <name> --type velocity  # (writes velocity.toml with the port)##
 ##   MCSfetch search <text> --instance <instance>                               ##
 ##   MCSfetch add <instance> <mod> ...     # also fetches required mods         ##
 ##   MCSfetch list|update|remove <instance>                                     ##

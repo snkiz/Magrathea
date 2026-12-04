@@ -222,11 +222,9 @@ def read_props(d: Path) -> list[dict]:
     return items
 
 
-def server_port(d: Path) -> int:
-    for it in read_props(d):
-        if it["key"] == "server-port" and it["value"].isdigit():
-            return int(it["value"])
-    return 25565
+def server_port(d: Path) -> int | None:
+    """server-port for a game server, bind in velocity.toml for a proxy. None: a proxy whose port can't be read."""
+    return mf.game_port(d)
 
 
 def unit_states(names: list[str]) -> dict[str, dict]:
@@ -257,7 +255,7 @@ def describe(name: str, st: dict | None = None) -> dict:
             "result": st.get("Result", ""), "status_text": st.get("StatusText", ""),
             "enabled": st.get("UnitFileState", "") == "enabled", "pid": int(st.get("MainPID", "0") or 0),
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
-            "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
+            "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d), "proxy": mf.is_proxy(meta),
             "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL")}
 
 
@@ -384,13 +382,18 @@ def eula_changed() -> None:
     if not web_settings()["eula_say"]:
         return
     for name in instance_names():
-        with contextlib.suppress(ApiError, OSError):
-            send_console(name, "say The Minecraft EULA has changed. This server is not affected and keeps running.")
+        with contextlib.suppress(ApiError, OSError, mf.McsError):
+            if not mf.is_proxy(mf.load_meta(INSTANCES / name)):  # Velocity has no "say", and its players are on the servers
+                send_console(name, "say The Minecraft EULA has changed. This server is not affected and keeps running.")
 
 
-def create_instance(name: str, agree: bool, port: int | None = None, op_name: str = "", seed: str = "") -> None:
+def create_instance(name: str, agree: bool, port: int | None = None, op_name: str = "", seed: str = "",
+                    kind: str = "game") -> str:
+    """Returns a warning for the person, or "" (a proxy on a port a game server already uses)."""
     if not mf.NAME_RE.match(name or ""):
         raise ApiError(400, "names may only use letters, numbers, dot, underscore and dash")
+    if kind == "proxy":  # Velocity: no EULA, world, whitelist or server.properties. Its jar comes next, on the Mods tab.
+        return mf.make_proxy(name, port if port is not None else mf.PROXY_PORT)[1]
     if len(seed) > 128 or re.search(r"[\x00-\x1f\x7f]", seed):
         raise ApiError(400, "the world seed can be up to 128 characters, on one line")
     d = INSTANCES / name
@@ -422,6 +425,7 @@ def create_instance(name: str, agree: bool, port: int | None = None, op_name: st
     except Exception:
         shutil.rmtree(d, ignore_errors=True)
         raise
+    return ""
 
 
 # --------------------------------------------------------------------------
@@ -546,7 +550,9 @@ def list_files(name: str) -> dict:
             if p.is_file() and not p.name.startswith(".") and (not exts or p.suffix.lower() in exts):
                 out.append({"name": p.name, "size": p.stat().st_size, "managed": p.name in managed and sub in ("mods", "plugins")})
         return out
-    return {"root": listing("", {".jar"}), "mods": listing("mods"), "plugins": listing("plugins"), "config": listing("config")}
+    root = [f for f in listing("", {".jar", ".toml"}) if f["name"].endswith(".jar") or
+            (mf.is_proxy(meta) and f["name"] == mf.VELOCITY_TOML)]
+    return {"root": root, "mods": listing("mods"), "plugins": listing("plugins"), "config": listing("config")}
 
 
 def safe_upload_name(name: str, exts: set[str]) -> str:
@@ -623,20 +629,24 @@ def api_create(h, m, q, body):
         port = None
     elif isinstance(port, bool) or not str(port).isdigit():
         raise ApiError(400, "the game port must be a number")
-    create_instance(str(body.get("name", "")), bool(body.get("agree")), int(port) if port is not None else None,
-                    str(body.get("op_name", "")).strip(), str(body.get("seed", "")).strip())
-    return {"ok": True}
+    note = create_instance(str(body.get("name", "")), bool(body.get("agree")), int(port) if port is not None else None,
+                           str(body.get("op_name", "")).strip(), str(body.get("seed", "")).strip(),
+                           "proxy" if body.get("kind") == "proxy" else "game")
+    return {"ok": True, "warning": note}
 
 
 @route("GET", "/api/newserver")
 def api_newserver(h, m, q, body):
-    return {"agreed": eula_agreed(), "url": eula.URL, "port": mf.suggest_port()}
+    # door: what a new proxy would say about its default port (who already uses 25565), if anything
+    return {"agreed": eula_agreed(), "url": eula.URL, "port": mf.suggest_port(), "proxy_port": mf.PROXY_PORT,
+            "door": mf.door_note(mf.PROXY_PORT)}
 
 
 @route("POST", r"/api/instances/([^/]+)/players")
 def api_players(h, m, q, body):
     name, pname, op = m.group(1), str(body.get("name", "")).strip(), bool(body.get("op"))
-    inst(name)  # 404 for a server that does not exist
+    if mf.is_proxy(mf.load_meta(inst(name))):  # inst(): 404 for a server that does not exist
+        raise ApiError(400, "a Velocity proxy has no whitelist of its own: add players on the game servers behind it")
     if describe(name)["state"] == "active":
         # A running server rewrites whitelist.json and ops.json itself (a file edit made now can be lost when it
         # stops), so ask the server to do it through its own console.
@@ -665,8 +675,8 @@ def api_instance(h, m, q, body):
     files = list_files(name)
     # Jars put in by hand that the last update check could not match to a site, with the reason. Only the ones
     # still in the folder: a file deleted since then is no longer worth a line.
-    here = {f["name"] for f in files["plugins" if meta.get("loader") == "paper" else "mods"]}
-    info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"]], jdks=list_jdks(),
+    here = {f["name"] for f in files["plugins" if meta.get("type") in mf.PLUGIN_TYPES else "mods"]}
+    info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"] if f["name"].endswith(".jar")], jdks=list_jdks(),
                 properties=read_props(d), mods=meta.get("mods", {}),
                 untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here},
                 needs_from=sorted(mf.NEEDS))  # the sites that can say what a mod needs (#22)
@@ -711,6 +721,8 @@ def api_service(h, m, q, body):
 def api_properties(h, m, q, body):
     values = values_object(body)
     d = inst(m.group(1))
+    if mf.is_proxy(mf.load_meta(d)):
+        raise ApiError(400, "a Velocity proxy has no server.properties: its settings are in velocity.toml")
     if "server-port" in values:
         v = str(values["server-port"])
         if not v.isdigit():
@@ -751,11 +763,13 @@ def api_upload(h, m, q, body):
     if where not in UPLOAD_DIRS:
         raise ApiError(400, "dir must be root, mods, plugins or config")
     sub, exts = UPLOAD_DIRS[where]
-    name = safe_upload_name(q.get("name", [""])[0], exts)
+    proxy_toml = where == "root" and q.get("name", [""])[0] == mf.VELOCITY_TOML and mf.is_proxy(mf.load_meta(d))
+    # A proxy's settings file is the one extra thing its main folder takes (no settings page for it yet).
+    name = mf.VELOCITY_TOML if proxy_toml else safe_upload_name(q.get("name", [""])[0], exts)
     limits = f"upload must be 1 byte to {MAX_UPLOAD >> 20} MiB"
     length = content_length(h.headers, MAX_UPLOAD, limits)
-    if length == 0:
-        raise ApiError(400, limits)
+    if length == 0 or (proxy_toml and length > 1 << 20):
+        raise ApiError(400, "velocity.toml must be 1 byte to 1 MiB" if proxy_toml else limits)
     dest = d / sub if sub else d
     if not dest.is_dir():
         dest.mkdir(parents=True)

@@ -37,7 +37,8 @@ ln -sf "$real" "$name"
 "$name" $RAM $ARGS -Dmcs.instance="$inst" -jar "$SERVER" nogui 2>&1 \
   | while IFS= read -r line; do
       printf '%s\n' "$line"
-      if [[ "$line" == *'For help, type "help"'* ]]; then
+      # A game server says 'For help, type "help"' when it is up. Velocity (a proxy) only says 'Done (1.23s)!'.
+      if [[ "$line" == *'For help, type "help"'* || "$line" == *'INFO]: Done ('*'s)!'* ]]; then
         systemd-notify --ready --status="Server is up"
       fi
     done

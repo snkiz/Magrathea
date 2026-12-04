@@ -70,8 +70,22 @@ WARNING - the import folder is emptied on completion."
 stamp () {  ### sed expression: give line 2 of a Minecraft file today's date, as Minecraft writes it
  printf '2s/^#.*/#%s/' "$(LC_ALL=C date '+%a %b %d %H:%M:%S %Z %Y')"
 }
+is_proxy () {  ### True if INSTANCE is a Velocity proxy: no EULA, world or server.properties (see MCSfetch proxy).
+ # mcs.json is written by Python with this exact spacing; velocity.toml is there from the first jar download on.
+ grep -qs '"type": "velocity"' "$mcsHI/$INSTANCE/mcs.json" || [[ -f "$mcsHI/$INSTANCE/velocity.toml" ]]
+}
 conf () {  ### service and properties files
  local d="$mcsHI/$INSTANCE" jars=()
+ if is_proxy; then
+   echo -e "\n$INSTANCE is a Velocity proxy: it has no server.properties. Its own settings are in $d/velocity.toml."
+   read -rp "Would you like to edit the service.conf (jar, Java, memory)? Y or n: " -n 1
+   echo
+   if [[ $REPLY =~ ^[Yy]$ ]]; then edit_file "$d/service.conf"; fi
+   read -rp "Would you like to edit velocity.toml? Y or n: " -n 1
+   echo
+   if [[ $REPLY =~ ^[Yy]$ ]]; then edit_file "$d/velocity.toml"; fi
+   return 0
+ fi
  mapfile -t jars < <(find "$d" -maxdepth 1 -name '*.jar' -printf '%f\n')
  if [[ ! -f "$d/server.properties" ]]; then
    echo -e "\nserver.properties not found! Installing..."
@@ -112,7 +126,7 @@ unit_do () {  ### unit_do start|stop: what the web page's Start and Stop buttons
  if [[ "$1" == start ]]; then
    jar="$(sed -n 's/^SERVER=//p' "$mcsHI/$INSTANCE/service.conf" 2>/dev/null | head -n 1)"
    if [[ -z "$jar" || "$jar" == NULL ]]; then
-     echo "No server jar is set for $INSTANCE yet. Get one with: MCSfetch jar $INSTANCE --type vanilla|paper|fabric" >&2
+     echo "No server jar is set for $INSTANCE yet. Get one with: MCSfetch jar $INSTANCE --type vanilla|paper|folia|fabric (velocity for a proxy)" >&2
      return 1
    fi
    # After two failed starts in a minute systemd refuses more until this is cleared. The web page does the same.

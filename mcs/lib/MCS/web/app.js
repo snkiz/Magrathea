@@ -285,6 +285,11 @@ async function refreshServers() {
   else if (!state.current) renderHome();
 }
 
+/* A Velocity proxy (#88) has no world, whitelist or server.properties: players pass through it to game servers. */
+const portText = (s) => s.port ? `port ${s.port}` : "port not set (see velocity.toml)";
+const kindText = (s) => s.type ? `${s.type} ${s.mc}` : s.proxy ? "Velocity proxy, no jar yet" : s.configured ? "version not recorded" : "no server jar yet";
+const PAPERMC = ["paper", "folia", "velocity"];
+
 /* ---------- home: one card per server, and a tile to make a new one ---------- */
 function renderHome() {
   const main = document.getElementById("main");
@@ -294,7 +299,7 @@ function renderHome() {
   main.dataset.home = sig;
   const card = (s) => {
     const up = s.state === "active";
-    const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
+    const bits = [kindText(s), portText(s)];
     if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
     return h("a", { class: "srv-card", href: `#/s/${encodeURIComponent(s.name)}/console` },
       h("span", { class: "nm" }, s.name),
@@ -316,7 +321,7 @@ function renderSide() {
   side.replaceChildren(h("div", { class: "side-in" }, h("a", { class: "srv home-link", href: "#/", "aria-current": state.current ? false : "page" }, "All servers"), h("h3", {}, "Servers"),
     ...state.servers.map((s) => h("button", { class: "srv", "aria-current": s.name === state.current ? "page" : false, onclick: () => { location.hash = `#/s/${s.name}/${state.tab}`; } },
       h("span", { class: "dot " + s.state }),
-      h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet")))),
+      h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, kindText(s))))),
     h("button", { class: "btn small", onclick: openCreate }, "+ New server")));
 }
 
@@ -372,7 +377,7 @@ function updateHeader(s) {
   head.dataset.sig = sig;
   const busy = ["activating", "deactivating"].includes(s.state);
   const up = s.state === "active";
-  const bits = [`port ${s.port}`];
+  const bits = [portText(s)];
   if (s.type) bits.unshift(`${s.type} ${s.mc}`);
   if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
   head.replaceChildren(h("h1", { class: "grow" }, s.name),
@@ -524,6 +529,14 @@ function propKit(s, info, redraw) {
 async function tabSettings(body, s) {
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
+  if (info.proxy) {
+    body.append(runNote(s.name), h("div", { class: "card" }, h("h2", {}, "Velocity proxy"),
+      h("p", {}, "Velocity's settings are in velocity.toml, in this server's folder. A settings page for it is coming. Until then, change the file on the server computer (",
+        h("code", { class: "mono" }, `MCSbrowse ${s.name}`), ") or upload a new velocity.toml on the Files tab."),
+      h("p", { class: "muted small" }, "Velocity has no world, whitelist or server.properties. Players and operators are set on the game servers behind it.")),
+      h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`), " on the server computer. It keeps one final backup."));
+    return;
+  }
   const { byKey, grid, propForm, has, section } = propKit(s, info, () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } });
   const grouped = new Set(Object.values(PROP_GROUPS).flat());
 
@@ -572,6 +585,10 @@ async function fillPlayers(s) {
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { panel.replaceChildren(top, h("p", { class: "err" }, e.message)); return; }
   if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
+  if (info.proxy) {
+    panel.replaceChildren(top, h("p", { class: "muted small" }, "A Velocity proxy passes players on to the game servers behind it. Whitelists, operators and player limits are set on those servers."));
+    return;
+  }
   const { grid, propForm, has } = propKit(s, info);
   const pname = h("input", { type: "text", maxlength: "16", placeholder: "Minecraft name", "aria-label": "Minecraft name" });
   const pop = h("input", { type: "checkbox", id: "pop" });
@@ -643,7 +660,7 @@ function runtimeForm(s, info) {
   return serviceForm(s, f, ["SERVER", "JAVA_HOME", "RAM", "ARGS"], "Save runtime settings",
     h("h3", { class: "group" }, "Runtime"),
     h("div", { class: "grid" }, f.fld("SERVER", "Server jar", info.jars.length ? null : "No jar yet. Download one above."), f.fld("JAVA_HOME", "Java", "Newer Minecraft needs newer Java."),
-      f.fld("RAM", "Memory", "Keep -Xmx and -Xms equal, e.g. -Xmx4G -Xms4G")),
+      f.fld("RAM", "Memory", info.proxy ? "A proxy needs little: -Xmx1G -Xms1G is plenty for 120 players (six servers of 20)" : "Keep -Xmx and -Xms equal, e.g. -Xmx4G -Xms4G")),
     h("details", {}, h("summary", {}, "Advanced: Java arguments"), f.fld("ARGS", "Java arguments", "Leave alone unless you know why.")));
 }
 async function tabMods(body, s) {
@@ -651,7 +668,7 @@ async function tabMods(body, s) {
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
   const refresh = () => { const b = document.getElementById("tabbody"); if (b && state.tab === "mods") { b.replaceChildren(); tabMods(b, s); } };
   const serverBusy = ["active", "activating", "deactivating"].includes(s.state);
-  const isPlugin = info.loader === "paper";
+  const isPlugin = PAPERMC.includes(info.loader);
   const noun = isPlugin ? "plugin" : "mod";
   const changed = (reason) => (j) => { if (j && j.state === "done") markPending(s.name, reason); refresh(); };
   body.append(runNote(s.name));
@@ -686,10 +703,11 @@ async function tabMods(body, s) {
   const startType = info.type || found.type || "";
   const startMc = info.mc || found.mc || "";
   const choose = (label) => h("option", { value: "", selected: true, disabled: true }, label);
+  /* A folder is a proxy or a game server from the start, so each gets only its own kind of jar. */
   const typeSel = h("select", { "aria-label": "Server type" }, carried && !startType ? choose("Choose a type") : null,
-    ["vanilla", "paper", "fabric"].map((t) => h("option", { value: t, selected: t === startType }, t)));
+    (info.proxy ? ["velocity"] : ["vanilla", "paper", "folia", "fabric"]).map((t) => h("option", { value: t, selected: t === startType }, t)));
   /* Start on the version this server already runs: picking up "latest" by accident would upgrade the world for good. */
-  const verSel = h("select", { "aria-label": "Minecraft version" });
+  const verSel = h("select", { "aria-label": info.proxy ? "Velocity version" : "Minecraft version" });
   async function loadVersions() {
     const fill = (list) => verSel.replaceChildren(...[
       carried && !startMc ? choose("Choose a version") : null,
@@ -715,9 +733,10 @@ async function tabMods(body, s) {
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
     recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""), " ",
       info.jar_changed ? h("span", { class: "tag warn", title: "This jar is not the file Magrathea downloaded. If you replaced it yourself, that is fine." }, "changed since checked")
-        : hashMark(info.jar_checked, info.type === "paper" ? "PaperMC" : "Mojang"))
+        : hashMark(info.jar_checked, PAPERMC.includes(info.type) ? "PaperMC" : "Mojang"))
       : carried ? h("div", { class: "note warn" }, "Magrathea has no record of what this server runs. " + (guess ? `Its files suggest: ${guess}. Check it, change it if it is wrong, then press Use this.` : "Its files do not say. Choose what it actually runs, then press Use this.") + " That only writes it down: nothing is downloaded.")
-        : h("div", { class: "note" }, "No server jar yet. Pick a type and version, then download. The right Java version is chosen for you."),
+        : h("div", { class: "note" }, info.proxy ? "No Velocity jar yet. Download one: the right Java version is chosen for you, and velocity.toml is written with the port you picked."
+          : "No server jar yet. Pick a type and version, then download. The right Java version is chosen for you."),
     h("div", { class: "row" }, h("div", { class: "grow" }, typeSel), h("div", { class: "grow" }, verSel),
       carried ? h("button", { class: "btn primary", onclick: () => {
         if (verSel.value === "latest") { toast("Choose the version this server actually runs, not \"latest\".", true); return; }
@@ -728,14 +747,15 @@ async function tabMods(body, s) {
         if (info.mods && Object.keys(info.mods).length && !confirm("Changing the Minecraft version can break installed mods. Continue?")) return;
         startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value }), refresh);
       } }, "Download")),
-    h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."),
+    h("p", { class: "muted small" }, (info.proxy ? "" : "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. ") + "Stop the server before changing its jar."),
     runtimeForm(s, info));
   body.append(jarCard);
 
-  if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods) or Paper (plugins) above." : `Mod search appears once Magrathea knows what this server runs.`)); return; }
+  if (!info.loader) { body.append(h("div", { class: "note" }, recorded ? "Vanilla servers take no mods. Choose Fabric (mods), or Paper or Folia (plugins) above." : `Mod search appears once Magrathea knows what this server runs.`)); return; }
 
   /* search */
-  const q = h("input", { type: "text", placeholder: `Search ${noun}s for ${info.mc}…`, "aria-label": `Search ${noun}s`, maxlength: "100" });
+  const forWhat = info.proxy ? "Velocity" : info.mc;  /* a Velocity plugin is not tied to one Minecraft version */
+  const q = h("input", { type: "text", placeholder: `Search ${noun}s for ${forWhat}…`, "aria-label": `Search ${noun}s`, maxlength: "100" });
   const src = h("select", { "aria-label": "Source" }, h("option", { value: "modrinth" }, "Modrinth"),
     !isPlugin && state.settings.curseforge_available ? h("option", { value: "curseforge" }, "CurseForge") : null,
     !isPlugin && state.settings.curseforge_available ? h("option", { value: "both" }, "Both") : null);
@@ -743,10 +763,10 @@ async function tabMods(body, s) {
   /* Off every time the tab is drawn: test builds are a choice made for this install, not a setting that stays on. */
   const beta = h("input", { type: "checkbox" });
   const betaRow = h("div", {}, h("label", { class: "chip" }, beta, ` Allow test builds (beta and alpha)`),
-    h("p", { class: "muted small" }, `Only used when a ${noun} has no finished release for ${info.mc}, for installing and updating. Test builds can crash the server or damage the world: back up first.`));
+    h("p", { class: "muted small" }, `Only used when a ${noun} has no finished release${info.proxy ? "" : ` for ${info.mc}`}, for installing and updating. Test builds can crash the server or damage the world: back up first.`));
   /* Plain link-outs to the sites themselves: MCS never embeds or proxies their pages. */
   const mrBrowse = isPlugin ? "https://modrinth.com/plugins" : "https://modrinth.com/mods";
-  const mrQuery = "?" + [info.loader ? `g=categories:${encodeURIComponent(info.loader)}` : "", info.mc ? `v=${encodeURIComponent(info.mc)}` : ""].filter(Boolean).join("&");
+  const mrQuery = "?" + [info.loader ? `g=categories:${encodeURIComponent(info.loader)}` : "", info.mc && !info.proxy ? `v=${encodeURIComponent(info.mc)}` : ""].filter(Boolean).join("&");
   const browseLink = (href, label) => h("a", { class: "btn small", href, target: "_blank", rel: "noopener noreferrer" }, `${label} ↗`);
   const searchCard = h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow" }, `Add ${noun}s`),
     browseLink(mrBrowse + mrQuery, "Browse Modrinth"),
@@ -827,12 +847,14 @@ function tabLogs(body) {
 }
 
 /* ---------- files ---------- */
-const FILE_REASON = { mods: "mod files changed", plugins: "plugin files changed", config: "config files changed", root: "the server jar changed" };
+const FILE_REASON = { mods: "mod files changed", plugins: "plugin files changed", config: "config files changed", root: "files in the server folder changed" };
 async function tabFiles(body, s) {
   let files;
   try { files = await api("GET", `/api/instances/${s.name}/files`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
   const refresh = () => { const b = document.getElementById("tabbody"); if (b && state.tab === "files") { b.replaceChildren(); tabFiles(b, s); } };
-  const dest = h("select", { "aria-label": "Upload to" }, [["mods", "Mods"], ["plugins", "Plugins"], ["config", "Config"], ["root", "Server jar"]].map(([v, l]) => h("option", { value: v }, l)));
+  /* A proxy takes plugins, its jar and velocity.toml (a file with exactly that name). */
+  const dests = s.proxy ? [["plugins", "Plugins"], ["root", "Server jar or velocity.toml"]] : [["mods", "Mods"], ["plugins", "Plugins"], ["config", "Config"], ["root", "Server jar"]];
+  const dest = h("select", { "aria-label": "Upload to" }, dests.map(([v, l]) => h("option", { value: v }, l)));
   const pick = h("input", { type: "file", multiple: true, "aria-label": "Files to upload" });
   const prog = h("progress", { max: "100", value: "0", class: "hidden" });
   function upload(file) {
@@ -860,7 +882,8 @@ async function tabFiles(body, s) {
     files[key].length ? h("div", { class: "list" }, files[key].map((f) => h("div", { class: "item" }, h("div", { class: "grow" }, f.name, " ", f.managed ? h("span", { class: "tag" }, "managed") : null), h("span", { class: "muted small" }, fmtBytes(f.size)),
       canDelete ? h("button", { class: "btn small danger", onclick: async () => { if (!confirm(`Delete ${f.name}?`) || !okToChange(s.name, `Deleting ${f.name}`)) return; try { await api("DELETE", `/api/instances/${s.name}/files?dir=${key}&name=${encodeURIComponent(f.name)}`); markPending(s.name, FILE_REASON[key]); refresh(); } catch (e) { toast(e.message, true); } } }, "Delete") : null)))
       : h("p", { class: "muted" }, "Nothing here."));
-  body.append(group("root", "Server jars", false), group("mods", "mods/", true), group("plugins", "plugins/", true), group("config", "config/", true));
+  body.append(...(s.proxy ? [group("root", "Server jars and velocity.toml", false), group("plugins", "plugins/", true)]
+    : [group("root", "Server jars", false), group("mods", "mods/", true), group("plugins", "plugins/", true), group("config", "config/", true)]));
 }
 
 /* ---------- backups ---------- */
@@ -984,16 +1007,39 @@ async function openCreate() {
   const port = h("input", { type: "number", id: "pt", min: "1024", max: "65535", value: String(eula.port || 25565), required: true });
   const agree = h("input", { type: "checkbox", id: "ag" });
   const err = h("div", { class: "err", role: "alert" });
-  const bg = modal(h("form", { onsubmit: async (e) => {
-    e.preventDefault(); err.textContent = "";
-    try { await api("POST", "/api/instances", { name: name.value.trim(), agree: agree.checked, op_name: op.value.trim(), port: Number(port.value), seed: seed.value.trim() }); bg.remove(); await refreshServers(); location.hash = `#/s/${name.value.trim()}/mods`; toast("Server created. Pick its software next."); } catch (x) { err.textContent = x.message; }
-  } }, h("h2", {}, "New server"),
-    h("div", { class: "field" }, h("label", { for: "nn" }, "Name"), name, h("div", { class: "muted small" }, "Letters, numbers, dot, underscore, dash.")),
+  /* A game server, or a Velocity proxy: a proxy has no world, whitelist or EULA, so those fields go away. */
+  const game = h("input", { type: "radio", name: "kind", id: "k-game", value: "game", checked: true });
+  const proxy = h("input", { type: "radio", name: "kind", id: "k-proxy", value: "proxy" });
+  const gameOnly = h("div", {},
     h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later on the Settings tab.")),
     h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It cannot be changed later for this world.")),
-    h("div", { class: "field" }, h("label", { for: "pt" }, "Game port"), port, h("div", { class: "muted small" }, "Each server needs its own. A port other than 25565 cuts down random scanner traffic, but it is not security.")),
     eula.agreed ? h("p", { class: "muted small" }, "You have already accepted the Minecraft EULA on this machine.")
-      : h("div", { class: "field" }, h("label", {}, agree, " I accept the ", h("a", { href: eula.url, target: "_blank", rel: "noopener noreferrer" }, "Minecraft EULA ↗")), h("div", { class: "muted small" }, "Required by Mojang to run a server. Nothing is set without your yes.")),
+      : h("div", { class: "field" }, h("label", {}, agree, " I accept the ", h("a", { href: eula.url, target: "_blank", rel: "noopener noreferrer" }, "Minecraft EULA ↗")), h("div", { class: "muted small" }, "Required by Mojang to run a server. Nothing is set without your yes.")));
+  const proxyNote = h("div", { class: "note warn hidden" }, "Velocity sits in front of your game servers: players connect to it, and it passes them on. ",
+    "Its settings (velocity.toml) are set by hand for now. Until the game servers behind it are set up for it, don't open its port to the internet.",
+    eula.door ? h("p", {}, h("strong", {}, "Port: "), eula.door.charAt(0).toUpperCase() + eula.door.slice(1)) : null);
+  /* The proxy is the door, so it starts on Minecraft's own port. Switching back gives the next free port again. */
+  const pick = () => {
+    const p = proxy.checked; gameOnly.classList.toggle("hidden", p); proxyNote.classList.toggle("hidden", !p); op.required = !p;
+    port.value = String(p ? (eula.proxy_port || 25565) : (eula.port || 25565));
+  };
+  game.addEventListener("change", pick); proxy.addEventListener("change", pick);
+  const bg = modal(h("form", { onsubmit: async (e) => {
+    e.preventDefault(); err.textContent = "";
+    try {
+      const r = await api("POST", "/api/instances", { name: name.value.trim(), kind: proxy.checked ? "proxy" : "game", agree: agree.checked, op_name: op.value.trim(), port: Number(port.value), seed: seed.value.trim() });
+      bg.remove(); await refreshServers(); location.hash = `#/s/${name.value.trim()}/mods`;
+      if (r.warning) toast("Proxy created. Note: " + r.warning, true);
+      else toast(proxy.checked ? "Proxy created. Download Velocity next." : "Server created. Pick its software next.");
+    } catch (x) { err.textContent = x.message; }
+  } }, h("h2", {}, "New server"),
+    h("fieldset", { class: "field" }, h("legend", {}, "Kind"),
+      h("label", { for: "k-game", class: "chip" }, game, " Minecraft server"), " ",
+      h("label", { for: "k-proxy", class: "chip" }, proxy, " Velocity proxy")),
+    proxyNote,
+    h("div", { class: "field" }, h("label", { for: "nn" }, "Name"), name, h("div", { class: "muted small" }, "Letters, numbers, dot, underscore, dash.")),
+    h("div", { class: "field" }, h("label", { for: "pt" }, "Port"), port, h("div", { class: "muted small" }, "The port players connect to. Each server needs its own. A port other than 25565 cuts down random scanner traffic, but it is not security.")),
+    gameOnly,
     err, h("div", { class: "row end" }, h("button", { class: "btn", type: "button", onclick: () => bg.remove() }, "Cancel"), h("button", { class: "btn primary", type: "submit" }, "Create"))));
 }
 
