@@ -745,7 +745,7 @@ function propKit(s, info, redraw) {
     const desc = locked ? "Set on the server with MCSrcon." : meta.desc;
     const flag = offSafe(key) ? h("span", { class: "flag" }, `⚠ Safe choice: ${words(PROP_SUGGEST[key])}`) : null;
     return h("div", { class: "field prop" + (side ? " beside" : ""), "data-key": key },
-      h("label", { for: id }, key, flag),
+      h("label", { for: id }, h("span", { class: "prop-name" }, key), flag),  // the name is kept whole; the flag drops below it when short of room
       h("div", { class: "ctl-cell" }, ctl),
       h("div", { class: "desc muted small" }, desc || ""),
       meta.more ? h("details", { class: "more small" }, h("summary", {}, "More"), h("p", {}, meta.more)) : h("div"));
