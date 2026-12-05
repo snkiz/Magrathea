@@ -451,8 +451,9 @@ const PROP_GROUPS = {
     "region-file-compression", "entity-broadcast-range-percentage"],
   /* Proxies and addresses (#50). online-mode stays here: a fold opens by itself when a value in it is not the safe one. */
   network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
-  /* Shown in the players panel, not on the Settings tab. */
-  players: ["white-list", "enforce-whitelist", "max-players", "pvp", "player-idle-timeout"],
+  /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
+  whitelist: ["white-list", "enforce-whitelist"],
+  players: ["max-players", "pvp", "player-idle-timeout"],
 };
 /* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
    are left out until 26.4 is released: until then they land in Advanced, without a description. */
