@@ -130,7 +130,12 @@ function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
       h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
+      /* The whole machine at a glance (#18). Placeholders for now: the server side does not report these yet. */
       h("span", { class: "spacer" }),
+      h("div", { class: "sys-stats", id: "sysstats", "aria-label": "This machine" },
+        [["RAM", "Free memory on this machine"], ["Swap", "Swap in use"], ["Disk", "Free space on the disk that holds the servers"],
+         ["Load", "Load average over 1, 5 and 15 minutes, as in top or htop"]].map(([label, title]) =>
+          h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " –"))),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       iconBtn("settings", "Settings", { onclick: openSettings }),
       iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
@@ -355,7 +360,8 @@ function renderServer() {
   const keep = old && old.dataset.server === s.name;
   const panel = keep ? old : h("aside", { class: "players", id: "players", "aria-label": "Players", "data-server": s.name });
   main.replaceChildren(h("div", { class: "srv-layout" }, h("div", { class: "srv-main" },
-    h("div", { class: "row", id: "head" }),
+    h("div", { class: "srv-head", id: "head" }),
+    h("div", { class: "srv-controls", id: "controls" }),
     h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) =>
       h("button", { class: "tab", role: "tab", "aria-selected": String(id === state.tab), onclick: () => { location.hash = `#/s/${s.name}/${id}`; } }, label))),
     body), panel));
@@ -364,25 +370,52 @@ function renderServer() {
   ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
 }
 
+/* The server page header. Two parts:
+   - the title bar (#head): the server's icon, its name and state, and a line with memory and disk use under the name.
+     It stays at the top while the page scrolls, so the server's name and state are always in sight.
+   - the controls (#controls): Start, Restart, Stop on one row with start-at-boot and proxy status, and a line under them
+     with the version, jar and port. These scroll away with the page.
+   Drawn first, hooked up after: the icon (#63), disk use (#18) and proxy status (Velocity) are placeholders for now. */
 function updateHeader(s) {
-  const head = document.getElementById("head");
-  if (!head) return;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.type, s.mc, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]);
+  const head = document.getElementById("head"), controls = document.getElementById("controls");
+  if (!head || !controls) return;
+  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
   const busy = ["activating", "deactivating"].includes(s.state);
   const up = s.state === "active";
-  const bits = [`port ${s.port}`];
-  if (s.type) bits.unshift(`${s.type} ${s.mc}`);
-  if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
-  head.replaceChildren(h("h1", { class: "grow" }, s.name),
+  /* one figure in the stats line: a quiet label, then the value */
+  const stat = (label, value, title) => h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " ", value);
+  head.replaceChildren(
+    /* Placeholder for server-icon.png (#63): a blank tile with the state dot, which stays as the fallback. */
+    /* top row: icon, name, Players button (narrow screens only) */
+    h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state })),
+    h("h1", { class: "srv-name" }, s.name),
     iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
-    h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" && s.status_text ? s.status_text : s.state),
-    h("span", { class: "muted small" }, bits.join(" · ")),
-    h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
-    h("button", { class: "btn", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
-    h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"));
-  if (s.state === "failed" && s.result) head.append(h("div", { class: "note warn grow", style: false }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
+    /* second row, under the name: memory and disk, with the state (or "3 players online") at the right end */
+    h("div", { class: "srv-stats small" },
+      stat("RAM", up && s.memory ? fmtBytes(s.memory) : "–", up ? "Memory the server is using now" : "Shown while the server runs"),
+      stat("Disk", "–", "Coming soon: how much room the server's folder takes, and what is left on the disk"),
+      /* On wide screens the players card shows who is online (#54), so the badge there says only the state. */
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }),
+        up && s.status_text ? [h("span", { class: "on-narrow" }, s.status_text), h("span", { class: "on-wide" }, "running")] : s.state)));
+  /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
+     is in the Help box. These two are plain indicators, not buttons. */
+  const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
+  /* Placeholder until Velocity support: no server is behind a proxy yet. */
+  const proxy = h("span", { class: "status-chip" }, h("span", { class: "dot inactive" }), "Proxy Off");
+  const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet"];
+  /* Later: when Geyser/Floodgate is on, its version goes here too (comes with the Geyser work). */
+  bits.push(`port ${s.port}`);
+  controls.replaceChildren(
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
+      h("button", { class: "btn", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
+      h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
+      h("span", { class: "status-stack" }, boot, proxy)),
+    h("div", { class: "muted small srv-jar" }, bits.join(" · ")));
+  if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
+  fitConsole();  // the header can change height (the failed note), which moves the console
 }
 
 async function serverAction(name, action) {
@@ -407,6 +440,16 @@ function lineClass(t) {
   return "";
 }
 
+/* The command that reports the tick rate, which differs by server type. Who is online and the whitelist are in the
+   players panel, so the console chips leave them out. From memory, not checked against each version: Paper has its own
+   "tps"; vanilla and Fabric have "tick query" from Minecraft 1.20.3 on, and nothing before. */
+function tickCommand(s) {
+  if (s.type === "paper") return "tps";
+  const [major, minor = 0, patch = 0] = String(s.mc || "").split(".").map((n) => parseInt(n, 10) || 0);
+  const newEnough = major > 1 || (major === 1 && (minor > 20 || (minor === 20 && patch >= 3)));  // year versions (26.1) count
+  return s.type && newEnough ? "tick query" : null;
+}
+
 function tabConsole(body, s) {
   const log = h("div", { class: "console", tabindex: "0", role: "log", "aria-label": "Server console" });
   const input = h("input", { type: "text", placeholder: "Type a command, e.g. list, say hi, op <name>", "aria-label": "Console command", autocomplete: "off", maxlength: "1000" });
@@ -422,7 +465,13 @@ function tabConsole(body, s) {
   });
   body.append(h("div", { class: "card" }, log,
     h("form", { class: "cmd", onsubmit: (e) => { e.preventDefault(); send(input.value); input.value = ""; } }, input, h("button", { class: "btn primary", type: "submit" }, "Send")),
-    h("div", { class: "chips" }, ["list", "save-all", "whitelist list", "tps"].map((c) => h("button", { class: "btn small", onclick: () => send(c) }, c)))));
+    h("div", { class: "chips" },
+      /* these two are always safe, so a click sends them */
+      ["save-all", tickCommand(s)].filter(Boolean).map((c) => h("button", { class: "btn small", onclick: () => send(c) }, c)),
+      /* these need a value or a second look: a click puts them in the box, and Send (or Enter) runs them */
+      [tickCommand(s) === "tick query" ? "tick rate 20" : null, "say ", "time set day", "weather clear", "gamerule "].filter(Boolean).map((c) =>
+        h("button", { class: "btn small fill-chip", title: "Puts this in the command box", onclick: () => { input.value = c; input.focus(); input.setSelectionRange(c.length, c.length); } },
+          c.trim(), h("span", { "aria-hidden": "true" }, " …"))))));
   const es = new EventSource(`/api/instances/${encodeURIComponent(s.name)}/console?n=300`);
   state.es = es;
   let lines = 0;
@@ -433,7 +482,24 @@ function tabConsole(body, s) {
     if (stick) log.scrollTop = log.scrollHeight;
   };
   es.onerror = () => { if (es.readyState === EventSource.CLOSED) log.append(document.createTextNode("[console disconnected]\n")); };
+  fitConsole();
 }
+
+/* On wide, tall windows (where the footer is pinned, see style.css) the console grows to fill the window down to the
+   footer. Below 800 pixels tall the footer goes back to the end of the page and the console keeps its usual size. */
+const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 800px)");
+function fitConsole() {
+  const log = document.querySelector("#tabbody .console");
+  if (!log) return;
+  log.style.height = "";
+  if (!PINNED.matches) return;
+  const card = log.closest(".card"), foot = document.querySelector(".foot");
+  const top = log.getBoundingClientRect().top + window.scrollY;  // where the console starts on the page
+  const below = card.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;  // command box and chips under it
+  const room = window.innerHeight - top - below - (foot ? foot.offsetHeight : 0) - 16;
+  log.style.height = Math.max(240, room) + "px";  // never smaller than a few lines
+}
+window.addEventListener("resize", fitConsole);
 
 /* ---------- settings ---------- */
 /* server.properties, laid out in cards by what a setting is for (#15). Each group shows only the keys this server's
