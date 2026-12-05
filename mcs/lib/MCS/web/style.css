@@ -200,6 +200,45 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-fa
 .login .foot p { margin-inline: auto; }
 .cl.err { color: var(--con-err); } .cl.warn { color: var(--con-warn); } .cl.chat { color: var(--con-chat); } .cl.join { color: var(--con-join); } .cl.dim { color: var(--con-dim); }
 
+/* server.properties settings (#15, #87). Each setting is four rows: name, box, one line on what it does, "More".
+   The grid shares those rows across a line of settings (subgrid), so boxes side by side stay level even when one
+   name or description wraps. */
+.grid.props { row-gap: 0; column-gap: 16px; }
+.grid.props > .field.prop { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 4px; margin-bottom: 14px; }
+.field.prop > label { margin: 0; align-self: end; overflow-wrap: anywhere; }
+.field.prop .desc { line-height: 1.35; }
+@media (min-width: 801px) {  /* wide screens: the line is clamped at two; anything longer belongs in "More" */
+  .field.prop .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+}
+.more > summary { color: var(--accent); width: max-content; }
+.more > p { margin: 4px 0 0; }
+input[type=number].num { max-width: 10rem; }
+/* a switch: a native checkbox drawn as a sliding pill, with "on"/"off" written beside it */
+.ctl { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+input.switch { appearance: none; width: 42px; height: 24px; margin: 0; flex: none; border-radius: 99px; background: var(--panel-2);
+  border: 1px solid var(--muted); position: relative; cursor: pointer; transition: background .15s; }
+input.switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--muted); transition: transform .15s; }
+input.switch:checked { background: var(--accent-fill); border-color: var(--accent-edge); }
+input.switch:checked::before { transform: translateX(18px); background: var(--accent-ink); }
+/* a setting that is not the safe choice: quiet, in the warning colour, with a sign and words so colour is not the only cue */
+.flag { margin-left: 8px; font-weight: 500; font-size: .78rem; color: var(--warn); white-space: nowrap; }
+.fold { margin-top: 6px; }
+.fold > summary { padding: 4px 0; }
+.fold > summary > h3.group { margin: 10px 0 8px; }
+.fold[open] > summary { margin-bottom: 4px; }
+.note.small { font-size: .85rem; }
+.field.prop .tag { margin-left: 8px; font-weight: 500; }
+input.switch:disabled { opacity: .5; cursor: not-allowed; }
+/* Switches and number boxes sit to the right of the name, centred on the name and its line; "More" goes under both. */
+.grid.props > .field.prop.beside { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-content: start; }
+.field.prop.beside > label { grid-column: 1; grid-row: 1; align-self: end; }
+.field.prop.beside > .desc { grid-column: 1; grid-row: 2 / 4; align-self: start; }
+.field.prop.beside > .ctl-cell { grid-column: 2; grid-row: 1 / 4; align-self: center; }
+.field.prop.beside > :last-child { grid-column: 1 / -1; grid-row: 4; }
+.field.prop.beside .ctl { min-height: 0; }
+.field.prop.beside input[type=number].num { width: 7.5rem; }
+.field.prop.beside .desc { display: block; overflow: visible; }  /* beside a box the line is narrower: never cut it */
 /* server page header: the title bar (icon, name, state, memory and disk) stays at the top while the page scrolls;
    the controls under it (Start/Restart/Stop, start at boot, proxy, then the jar line) scroll with the page.
    The title bar takes the page colour so what scrolls under it is hidden, and sits under the top bar (30). */
