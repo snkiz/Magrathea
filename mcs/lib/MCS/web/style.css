@@ -226,7 +226,8 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-fa
 .pinfo .uuid { display: block; font-size: .7rem; }
 .badge.small { padding: 0 6px; font-size: .7rem; }
 /* Wide screens: the panel stays put while the page scrolls, and scrolls on its own (Corey 2026-12-05). Sticky was not
-   enough: it lets go when the server's own page is short. Its grid column stays, empty, so nothing slides under it. */
+   enough: it lets go when the server's own page is short. Its grid column stays, empty, so nothing slides under it.
+   --foot-h is the footer's height where the footer is pinned to the bottom (wide, tall windows); 0 elsewhere. */
 @media (min-width: 1101px) {
-  .players { position: fixed; top: calc(var(--top-h) + 20px); bottom: 20px; right: 20px; width: 320px; max-height: none; overscroll-behavior: contain; }
+  .players { position: fixed; top: calc(var(--top-h) + 20px); bottom: calc(var(--foot-h, 0px) + 20px); right: 20px; width: 320px; max-height: none; overscroll-behavior: contain; }
 }
