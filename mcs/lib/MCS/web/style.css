@@ -199,3 +199,53 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-fa
 .login .foot { border: 0; text-align: center; margin-top: 14px; padding: 0; }
 .login .foot p { margin-inline: auto; }
 .cl.err { color: var(--con-err); } .cl.warn { color: var(--con-warn); } .cl.chat { color: var(--con-chat); } .cl.join { color: var(--con-join); } .cl.dim { color: var(--con-dim); }
+
+/* server page header: the title bar (icon, name, state, memory and disk) stays at the top while the page scrolls;
+   the controls under it (Start/Restart/Stop, start at boot, proxy, then the jar line) scroll with the page.
+   The title bar takes the page colour so what scrolls under it is hidden, and sits under the top bar (30). */
+.srv-head { position: sticky; top: var(--top-h); z-index: 25; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 4px 12px; margin: -20px 0 0; padding: 14px 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.srv-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line); image-rendering: pixelated; }  /* 64 x 64 icon, shown at 40 */
+.srv-head .srv-stats { grid-column: 2 / -1; margin-top: 0; }  /* under the name, out to the right edge */
+.srv-head .on-wide { display: none; }
+@media (min-width: 1101px) {  /* wide: there is room for the bigger icon, and the players card is always open */
+  .srv-icon { width: 48px; height: 48px; grid-row: span 2; }
+  .srv-head .on-narrow { display: none; }
+  .srv-head .on-wide { display: inline; }
+  /* the players card shows no count (the server does not answer status pings): keep the status text here instead */
+  .srv-layout:has(#players .pcount:empty) .srv-head .on-narrow { display: inline; }
+  .srv-layout:has(#players .pcount:empty) .srv-head .on-wide { display: none; }
+}
+.srv-name { overflow-wrap: anywhere; }
+.srv-stats { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+.srv-stats > .badge { margin-left: auto; }  /* the state sits at the right end of the line */
+.srv-controls { padding-top: 12px; }
+.srv-controls > .row { gap: 8px; }
+.srv-jar { margin-top: 8px; overflow-wrap: anywhere; }
+.srv-main > .tabs { margin-top: 4px; }  /* the tabs sit close under the version line */
+.fill-chip { border-style: dashed; }  /* fills the command box instead of sending */
+/* machine-wide stats in the top bar, at the right before the buttons: two rows of two, small */
+.sys-stats { display: grid; grid-template-columns: auto auto; gap: 0 14px; margin-right: 8px; font-size: .72rem; line-height: 1.35; white-space: nowrap; }
+@media (max-width: 760px) { .sys-stats { gap: 0 8px; font-size: .66rem; margin-right: 0; } .topbar { gap: 6px; padding: 0 10px; } }
+.srv-controls .note { margin: 10px 0 0; }
+/* AutoStart and Proxy stacked beside the Start/Restart/Stop buttons, same width so they line up */
+.status-stack { display: inline-grid; gap: 2px; margin-left: auto; }  /* right end of the row */
+.status-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); white-space: nowrap; }  /* text, not a button */
+@media (max-width: 800px) {
+  .srv-head { margin-top: -14px; padding-top: 10px; }
+  .srv-icon { width: 34px; height: 34px; }
+  .srv-controls > .row { flex-wrap: nowrap; gap: 6px; }  /* keep the indicators beside the buttons on a phone */
+  .srv-controls > .row > .btn { padding: 8px 10px; }
+}
+
+/* footer, wide and tall windows: pinned to the bottom of the window, tightened to three or four short lines.
+   --foot-h is its height, so anything fixed to the bottom (the players card) can stop above it. */
+@media (min-width: 1101px) and (min-height: 800px) {
+  :root { --foot-h: 78px; }  /* four short lines at 1280 wide, three on wider screens */
+  .foot { position: sticky; bottom: 0; z-index: 20; height: var(--foot-h); overflow: hidden; padding: 6px 16px; background: var(--panel);
+    font-size: .72rem; line-height: 1.4; display: flex; flex-wrap: wrap; align-content: center; column-gap: 1.5em; }
+  .foot p { margin: 0; max-width: none; }
+  .foot .links { margin: 0; }
+  .main { padding-bottom: 0; }  /* the console fills the window down to the footer, with no extra scroll */
+}
