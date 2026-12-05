@@ -22,6 +22,7 @@ Security model
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import datetime
 import glob
@@ -68,7 +69,8 @@ KEYS_FILE = mf.mcspaths.CONF_DIR / "keys.json"
 WEB_SETTINGS = CONF_DIR / "web.json"
 # release_check: ask GitHub once a day whether a new Magrathea is out (#52).
 # eula_check: look once a day whether Mojang changed the EULA text (#26). eula_say: also tell players in game (off).
-WEB_DEFAULTS = {"release_check": True, "eula_check": True, "eula_say": False}
+# player_skins: show players' skins in the players panel, fetched from Mojang by this program (#54).
+WEB_DEFAULTS = {"release_check": True, "eula_check": True, "eula_say": False, "player_skins": True}
 ORIG_ERR = sys.stderr
 
 SESSION_SECONDS = 12 * 3600
@@ -633,22 +635,102 @@ def api_newserver(h, m, q, body):
     return {"agreed": eula_agreed(), "url": eula.URL, "port": mf.suggest_port()}
 
 
+def online_mode(d: Path) -> bool:
+    return mf.read_prop(d, "online-mode", "true").lower() != "false"
+
+
+def skin_data(uuid: str) -> dict:
+    """A player's skin for the page, as a data: address so the page never loads a picture from outside
+    (the page's CSP stays 'self'). {"skin": None} when skins are off, the player uses a default skin,
+    or Mojang could not be reached: the name and UUID are what count, the picture is a help."""
+    if not web_settings()["player_skins"]:
+        return {"skin": None, "slim": False, "off": True}
+    try:
+        r = mf.player_skin(uuid)
+    except mf.McsError:
+        return {"skin": None, "slim": False}
+    skin = "data:image/png;base64," + base64.b64encode(r["png"]).decode() if r["png"] else None
+    return {"skin": skin, "slim": r["slim"]}
+
+
+@route("GET", r"/api/instances/([^/]+)/players")
+def api_player_list(h, m, q, body):
+    """The whitelist and operators, for the players panel. No skins here: the page asks for each one after."""
+    name = m.group(1)
+    d = inst(name)
+    # How many are on now: asked the way the game's server list asks (the backup tool's check). None when the server
+    # is stopped or does not answer (enable-status=false), so the page shows no number rather than a wrong one.
+    online = mb.players_online(name) if describe(name)["state"] == "active" else None
+    return {"players": mf.list_players(d), "online_mode": online_mode(d),
+            "whitelist": mf.read_prop(d, "white-list", "false").lower() == "true",
+            "online": online, "max": mf.read_prop(d, "max-players", "")}
+
+
+@route("GET", r"/api/instances/([^/]+)/players/lookup")
+def api_player_lookup(h, m, q, body):
+    """Look a player up BEFORE adding them (#54): by name or UUID, and show who it is. Nothing is saved here."""
+    d = inst(m.group(1))
+    online = online_mode(d)
+    uuid, exact = mf.find_player(q.get("q", [""])[0], online)
+    row = next((r for r in mf.list_players(d) if r["uuid"] == uuid), None)
+    out = {"uuid": uuid, "name": exact, "online_mode": online,
+           "listed": bool(row and row["listed"]), "op": bool(row and row["op"])}
+    out.update(skin_data(uuid) if online else {"skin": None, "slim": False})
+    return out
+
+
+@route("GET", r"/api/skins/([0-9a-fA-F-]{32,36})")
+def api_skin(h, m, q, body):
+    """One player's skin, for the faces in the whitelist."""
+    if not mf.UUID_RE.match(m.group(1)):
+        raise ApiError(400, "bad UUID")
+    return skin_data(m.group(1))
+
+
 @route("POST", r"/api/instances/([^/]+)/players")
 def api_players(h, m, q, body):
     name, pname, op = m.group(1), str(body.get("name", "")).strip(), bool(body.get("op"))
-    inst(name)  # 404 for a server that does not exist
+    expect = str(body.get("uuid") or "").strip() or None  # the UUID the page showed before Add was pressed
+    if expect and not mf.UUID_RE.match(expect):
+        raise ApiError(400, "bad UUID")
+    d = inst(name)  # 404 for a server that does not exist
     if describe(name)["state"] == "active":
         # A running server rewrites whitelist.json and ops.json itself (a file edit made now can be lost when it
         # stops), so ask the server to do it through its own console.
         if not mf.PLAYER_RE.match(pname):
             raise ApiError(400, "a Minecraft name is 3-16 letters, numbers or underscores")
+        if expect:  # the server looks the name up itself; make sure it is still the player that was shown
+            uuid, pname = mf.lookup_player(pname, online_mode(d))
+            mf.check_expected(uuid, expect)
+            if not mf.PLAYER_RE.match(pname):  # Mojang's spelling goes into a console command: plain names only
+                raise ApiError(400, "Mojang sent back a name that is not a plain Minecraft name")
         send_console(name, f"whitelist add {pname}")
         if op:
             send_console(name, f"op {pname}")
         return {"name": pname, "live": True}
-    r = mf.add_player(inst(name), pname, op=op)
+    r = mf.add_player(d, pname, op=op, expect=expect)
     r["note"] = "A running server needs 'whitelist reload' (or a restart) to pick this up."
     return r
+
+
+@route("POST", r"/api/instances/([^/]+)/players/remove")
+def api_player_remove(h, m, q, body):
+    """Take a player off the whitelist and the operator list."""
+    name, uuid = m.group(1), str(body.get("uuid", "")).strip().lower()
+    if not mf.UUID_RE.match(uuid) or "-" not in uuid:
+        raise ApiError(400, "bad UUID")
+    d = inst(name)
+    if describe(name)["state"] == "active":
+        row = next((r for r in mf.list_players(d) if r["uuid"] == uuid), None)
+        if not row:
+            raise ApiError(404, "that player is not on the whitelist or the operator list")
+        if not mf.PLAYER_RE.match(row["name"]):  # the name goes into a console command: only a plain name
+            raise ApiError(409, "that entry has an odd name; stop the server and remove it here")
+        send_console(name, f"whitelist remove {row['name']}")
+        if row["op"]:
+            send_console(name, f"deop {row['name']}")
+        return {"name": row["name"], "live": True}
+    return mf.remove_player(d, uuid)
 
 
 @route("GET", "/api/eula")

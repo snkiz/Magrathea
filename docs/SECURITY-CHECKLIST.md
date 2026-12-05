@@ -128,6 +128,10 @@ the management server, TLS or a reverse proxy.
       One known exception: the EULA check (`mcseula.py`, #26) makes its own single GET to aka.ms and minecraft.net
       with the short User-Agent `Magrathea/<version>`, because minecraft.net refused the longer one. It keeps every
       other rule here: HTTPS only, redirects only to those hosts over HTTPS, a timeout, a size cap, no cookies.
+      A second: the player skin picture (#54) is fetched by `_skin_png()` in `mcsfetch.py`, not `api_get()`, because it
+      is a picture, not JSON. It uses the same opener (redirects checked against the allowed hosts), the full
+      User-Agent, HTTPS only to textures.minecraft.net, a timeout and a 64 KB cap, and keeps the bytes only if they are
+      a 64 x 64 or 64 x 32 PNG. The page gets it as a `data:` picture, so the page's CSP is unchanged.
 - [ ] HTTPS only, allowlisted hosts only, and redirects followed only to allowlisted hosts? Can user input never
       build an arbitrary URL?
 - [ ] Is every download checked against the hash the platform publishes (sha256 recorded when there is none),

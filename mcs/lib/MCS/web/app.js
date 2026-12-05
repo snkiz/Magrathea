@@ -562,31 +562,188 @@ async function tabSettings(body, s) {
 }
 
 /* ---------- players panel: on the right of a server's page on wide screens, a panel from the players button on narrow ones ----------
-   For now it holds the whitelist, the player limits and the shutdown messages. Who is online and the tick rate come later (#54, #64). */
+   Three tabs that share one place: Online (who is on now; #54 step 3, later), Whitelist (look a player up, see their
+   skin, then add; the list with faces and Remove) and Settings (player limits and the shutdown messages). */
+const PLAYER_TABS = [["online", "Online"], ["whitelist", "Whitelist"], ["settings", "Settings"]];
 async function fillPlayers(s) {
   const panel = document.getElementById("players");
   if (!panel) return;
   const close = h("button", { class: "btn small players-close", onclick: () => togglePlayers(false, true) }, "Close");
-  const top = h("div", { class: "row" }, h("h2", { class: "grow" }, "Players"), close);
+  /* The title carries the same icon as the players button, and how many are on now ("3 / 20") once it is known. */
+  const count = h("span", { class: "pcount muted" });
+  const top = h("div", { class: "row" }, h("h2", { class: "grow ptitle" }, icon("players"), "Players", count), close);
   panel.replaceChildren(top, h("p", { class: "muted small" }, "Loading…"));
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { panel.replaceChildren(top, h("p", { class: "err" }, e.message)); return; }
   if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
   const { grid, propForm, has } = propKit(s, info);
-  const pname = h("input", { type: "text", maxlength: "16", placeholder: "Minecraft name", "aria-label": "Minecraft name" });
-  const pop = h("input", { type: "checkbox", id: "pop" });
-  const addPlayer = h("form", { onsubmit: async (e) => {
-    e.preventDefault(); if (!pname.value.trim()) return;
-    try { const r = await api("POST", `/api/instances/${s.name}/players`, { name: pname.value.trim(), op: pop.checked }); toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`); pname.value = ""; pop.checked = false; } catch (x) { toast(x.message, true); }
-  } }, h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
-    h("div", { class: "field" }, pname), h("div", { class: "row" }, h("label", { for: "pop", class: "grow" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
   const playIn = {};
   const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
   const f = serviceFields(info);
   const shut = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
     h("h3", { class: "group" }, "When the server shuts down"),
     f.fld("TIMER", "Warning (seconds)"), f.fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), f.fld("SAVEnX", "Goodbye message"));
-  panel.replaceChildren(...[top, h("p", { class: "muted small" }, "Who is online will show here once the server can report it."), addPlayer, limits, shut].filter(Boolean));
+  const pages = {
+    online: h("div", {}, h("p", { class: "muted small" }, "Who is online will show here once the server can report it.")),
+    whitelist: whitelistPage(s, info, count),
+    settings: h("div", {}, ...[limits, shut].filter(Boolean)),
+  };
+  const pick = panel.dataset.tab && pages[panel.dataset.tab] ? panel.dataset.tab : "whitelist";
+  const tabs = h("div", { class: "tabs ptabs", role: "tablist", "aria-label": "Players" });
+  const show = (id, focus) => {
+    panel.dataset.tab = id;
+    for (const b of tabs.children) { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
+    for (const [k, el] of Object.entries(pages)) el.hidden = k !== id;
+  };
+  PLAYER_TABS.forEach(([id, label], i) => tabs.append(h("button", { class: "tab", role: "tab", id: `ptab-${id}`, "aria-controls": `ppage-${id}`, "data-id": id,
+    onclick: () => show(id),
+    /* arrow keys move between tabs, as screen reader users expect from a tab list */
+    onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(PLAYER_TABS[(i + d + PLAYER_TABS.length) % PLAYER_TABS.length][0], true); } } }, label)));
+  for (const [k, el] of Object.entries(pages)) { el.id = `ppage-${k}`; el.setAttribute("role", "tabpanel"); el.setAttribute("aria-labelledby", `ptab-${k}`); }
+  panel.replaceChildren(h("div", { class: "phead" }, top, tabs), ...Object.values(pages));  // the heading and tabs stay at the top while the panel scrolls
+  show(pick);
+}
+
+/* The Whitelist tab. Adding is two steps on purpose (#54): look the player up, see their skin, name and UUID, and
+   only then add. A name typed wrong, or a name that looks like someone else's, shows up as a stranger's skin. */
+function whitelistPage(s, info, count) {
+  const page = h("div", {});
+  const status = h("p", { class: "muted small" });
+  /* The whitelist switches (white-list, enforce-whitelist) live here and nowhere else. Saving one redraws the line
+     above, through propKit's redraw (it fires for settings that have a suggested value). */
+  const wlIn = {}, wlKit = propKit(s, info, () => loadList());
+  const switches = PROP_GROUPS.whitelist && wlKit.has("whitelist") ? wlKit.propForm("Save whitelist settings", wlIn, wlKit.grid(PROP_GROUPS.whitelist, wlIn)) : null;
+  const list = h("ul", { class: "plist", "aria-label": "On the whitelist" }, h("li", { class: "muted small" }, "Loading…"));
+  const query = h("input", { type: "text", maxlength: "36", placeholder: "Name or UUID", "aria-label": "Minecraft name or UUID", autocomplete: "off", spellcheck: "false" });
+  const found = h("div", { class: "found", "aria-live": "polite" });
+  const lookup = h("form", { class: "row", onsubmit: async (e) => {
+    e.preventDefault();
+    const q = query.value.trim();
+    if (!q) return;
+    found.replaceChildren(h("p", { class: "muted small" }, "Looking up…"));
+    try { showFound(await api("GET", `/api/instances/${s.name}/players/lookup?q=${encodeURIComponent(q)}`)); } catch (x) { found.replaceChildren(h("p", { class: "err small" }, x.message)); }
+  } }, h("div", { class: "grow" }, query), h("button", { class: "btn primary", type: "submit" }, "Look up"));
+
+  function showFound(p) {
+    const op = h("input", { type: "checkbox", id: "pop", checked: p.op });
+    const fig = h("div", { class: "skinfig" });
+    if (p.skin) drawSkin(fig, p.skin, p.slim, p.name);
+    else fig.append(h("p", { class: "muted small" }, p.off ? "Skins are turned off in Magrathea's settings." : p.online_mode ? "No skin to show: this player uses a default skin, or Mojang could not be reached." : "No skin: online-mode is off, so players are not checked with Mojang."));
+    const add = h("button", { class: "btn primary", type: "button", onclick: async () => {
+      add.disabled = true;
+      try {
+        const r = await api("POST", `/api/instances/${s.name}/players`, { name: p.name, op: op.checked, uuid: p.uuid });
+        toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`);
+        query.value = ""; found.replaceChildren(); setTimeout(loadList, r.live ? 1200 : 0);  // a running server writes its file a moment later
+      } catch (x) { toast(x.message, true); add.disabled = false; }
+    } }, p.listed ? `Update ${p.name}` : `Add ${p.name}`);
+    found.replaceChildren(h("div", { class: "bubble" },
+      fig,
+      h("div", { class: "pname" }, p.name),
+      h("div", { class: "uuid small" }, p.uuid),
+      p.listed || p.op ? h("p", { class: "small" }, `Already ${p.listed ? "on the whitelist" : ""}${p.listed && p.op ? " and " : ""}${p.op ? "an operator" : ""}.`) : null,
+      p.online_mode ? null : h("div", { class: "note warn small" }, "online-mode is off: this UUID is made from the name, and anyone can join with this name."),
+      h("p", { class: "muted small" }, "A skin can be copied, so it is a check, not proof. The UUID is what identifies the account."),
+      h("div", { class: "field" }, h("label", { for: "pop" }, op, " Operator")),
+      h("div", { class: "row end" }, h("button", { class: "btn", type: "button", onclick: () => { found.replaceChildren(); query.focus(); } }, "Cancel"), add)));
+    add.focus();
+  }
+
+  async function loadList() {
+    let r;
+    try { r = await api("GET", `/api/instances/${s.name}/players`); } catch (x) { list.replaceChildren(h("li", { class: "err small" }, x.message)); return; }
+    showCount(r);
+    status.textContent = r.whitelist ? "The whitelist is on: only these players can join." : "The whitelist is off: anyone can join. This list does nothing until it is turned back on.";
+    if (!r.players.length) { list.replaceChildren(h("li", { class: "muted small" }, "Nobody yet.")); return; }
+    const faces = [];
+    list.replaceChildren(...r.players.map((p) => {
+      const face = h("span", { class: "face" });
+      if (r.online_mode) faces.push([face, p]);
+      return h("li", { class: "prow" }, face,
+        h("span", { class: "grow pinfo" }, h("span", { class: "pname" }, p.name || "(no name)"), " ", p.op ? h("span", { class: "badge small" }, "Op") : null, p.listed ? null : h("span", { class: "muted small" }, " not on the whitelist"),
+          h("span", { class: "uuid small" }, p.uuid)),
+        h("button", { class: "btn small danger", "aria-label": `Remove ${p.name}`, onclick: () => removePlayer(p) }, "Remove"));
+    }));
+    /* Faces come one at a time after the list is up, so a slow answer from Mojang never holds up the list. */
+    for (const [face, p] of faces) {
+      if (!face.isConnected) return;
+      try { const sk = await api("GET", `/api/skins/${p.uuid}`); if (sk.off) return; if (sk.skin) drawFace(face, sk.skin, p.name); } catch { /* the name is still there */ }
+    }
+  }
+
+  function showCount(r) {
+    const on = r.online != null;
+    count.textContent = on ? `${r.online}${r.max ? " / " + r.max : ""}` : "";
+    count.title = on ? `${r.online} on now${r.max ? ", room for " + r.max : ""}` : "";
+    count.setAttribute("aria-label", count.title);
+  }
+  /* The count is asked for again every 30 seconds while this panel is on the page. */
+  const tick = setInterval(async () => {
+    if (!page.isConnected) { clearInterval(tick); return; }
+    try { showCount(await api("GET", `/api/instances/${s.name}/players`)); } catch { /* keep the last number */ }
+  }, 30000);
+
+  async function removePlayer(p) {
+    if (!confirm(`Remove ${p.name} from the whitelist${p.op ? " and the operator list" : ""}? They will not be able to join.`)) return;
+    try { const r = await api("POST", `/api/instances/${s.name}/players/remove`, { uuid: p.uuid }); toast(r.live ? `Removed ${r.name} through the server console.` : `Removed ${r.name}.`); setTimeout(loadList, r.live ? 1200 : 0); } catch (x) { toast(x.message, true); }
+  }
+
+  page.append(...[status, switches, lookup, found].filter(Boolean), h("h3", { class: "group" }, "On the list"), list);
+  loadList();
+  return page;
+}
+
+/* Skins are drawn here from the 64 x 64 skin picture, part by part, so the page needs nothing from outside.
+   Each body part is a rectangle in the picture (the layout Minecraft uses); the outer layer (hat, jacket, sleeves,
+   trousers) is drawn on top of the base layer. Old 64 x 32 skins have no left arm or leg: the right ones are mirrored. */
+function skinImage(src) {
+  return new Promise((ok, bad) => { const img = new Image(); img.onload = () => ok(img); img.onerror = bad; img.src = src; });
+}
+function skinCanvas(w, hgt, scale, label) {
+  const c = h("canvas", { width: w * scale, height: hgt * scale, role: "img", "aria-label": label });
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  return [c, ctx];
+}
+function part(ctx, img, scale, sx, sy, w, hgt, dx, dy, mirror) {
+  ctx.save();
+  if (mirror) { ctx.translate((dx + w) * scale, dy * scale); ctx.scale(-1, 1); ctx.drawImage(img, sx, sy, w, hgt, 0, 0, w * scale, hgt * scale); }
+  else ctx.drawImage(img, sx, sy, w, hgt, dx * scale, dy * scale, w * scale, hgt * scale);
+  ctx.restore();
+}
+async function drawFace(box, src, name) {
+  let img; try { img = await skinImage(src); } catch { return; }
+  const [c, ctx] = skinCanvas(8, 8, 4, `${name}'s face`);
+  part(ctx, img, 4, 8, 8, 8, 8, 0, 0); part(ctx, img, 4, 40, 8, 8, 8, 0, 0);
+  box.replaceChildren(c);
+}
+async function drawSkin(box, src, slim, name) {
+  let img; try { img = await skinImage(src); } catch { box.append(h("p", { class: "muted small" }, "The skin picture could not be read.")); return; }
+  const old = img.height === 32, aw = slim ? 3 : 4, sc = 5;
+  /* one limb: its picture's corner (ox, oy), width w; front or back face of it */
+  const limb = (ctx, ox, oy, w, back, dx, dy, mirror) => part(ctx, img, sc, back ? ox + 8 + w : ox + 4, oy + 4, w, 12, dx, dy, mirror);
+  const view = (back) => {
+    const [c, ctx] = skinCanvas(16, 32, sc, `${name}'s skin, ${back ? "back" : "front"}`);
+    const L = 4 - aw, R = 12;  // where the arms go: the arm on the viewer's left, and on the right
+    for (const layer of [0, 1]) {
+      const o = layer * 16;  // the outer layer sits 16 rows below the base one (or, for the head, 32 columns across)
+      part(ctx, img, sc, (back ? 24 : 8) + layer * 32, 8, 8, 8, 4, 0);  // head (old skins have the hat layer too)
+      if (old && layer) break;  // ...but nothing else on the outer layer
+      part(ctx, img, sc, back ? 32 : 20, 20 + o, 8, 12, 4, 8);  // body
+      /* right arm/leg: corner (40,16)/(0,16), outer layer 16 lower. Left: (32,48)/(16,48), outer (48,48)/(0,48). */
+      const rArm = [40, 16 + o], rLeg = [0, 16 + o];
+      const lArm = old ? rArm : layer ? [48, 48] : [32, 48], lLeg = old ? rLeg : layer ? [0, 48] : [16, 48];
+      if (!back) {  // facing us: their right is on our left
+        limb(ctx, ...rArm, aw, false, L, 8); limb(ctx, ...lArm, aw, false, R, 8, old);
+        limb(ctx, ...rLeg, 4, false, 4, 20); limb(ctx, ...lLeg, 4, false, 8, 20, old);
+      } else {
+        limb(ctx, ...lArm, aw, true, L, 8, old); limb(ctx, ...rArm, aw, true, R, 8);
+        limb(ctx, ...lLeg, 4, true, 4, 20, old); limb(ctx, ...rLeg, 4, true, 8, 20);
+      }
+    }
+    return c;
+  };
+  box.replaceChildren(view(false), view(true));
 }
 const playersOpen = () => !!document.querySelector(".shell.players-open");
 function togglePlayers(open = !playersOpen(), refocus = false) {
@@ -1014,7 +1171,7 @@ async function openSettings() {
     catch (e) { box.checked = !box.checked; toast(e.message, true); }
     box.disabled = false;
   } }); return box; };
-  const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say");
+  const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say"), skins = serverSwitch("player_skins");
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
     h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
@@ -1024,6 +1181,8 @@ async function openSettings() {
       h("div", { class: "muted small" }, "Once a day the server reads the EULA page (minecraft.net). If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server. This setting is for everyone who uses this page.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaSay, " Also tell players in game when the EULA changes"),
       h("div", { class: "muted small" }, "Sends one message to everyone on each running server, not just operators. Off by default.")),
+    h("div", { class: "field" }, h("label", { class: "chip" }, skins, " Show players' skins"),
+      h("div", { class: "muted small" }, "In the players panel, so you can see who a name belongs to before you add them. The server fetches each skin from Mojang (sessionserver.mojang.com, textures.minecraft.net) and keeps it for an hour; your browser contacts nobody. Off: only names and UUIDs are shown. This setting is for everyone who uses this page.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
     h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
@@ -1037,7 +1196,7 @@ async function openSettings() {
    read from the server, so the page and MCShelp always say the same thing. Text in `backticks` is shown as code. */
 const HELP_PAGE = [
   "Start, stop and restart a server, and watch and type in its console.",
-  "Change the game and server settings, and add players to the whitelist (Players).",
+  "Change the game and server settings, and look players up (with their skin) before adding them to the whitelist (Players).",
   "Pick the server software, and find, add, update and remove mods (Mods & jar).",
   "Upload jars and config files, and delete them (Files).",
   "Make, restore and test backups, and set when they run (Backups).",
