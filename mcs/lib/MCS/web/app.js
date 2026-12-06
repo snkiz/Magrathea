@@ -511,7 +511,7 @@ const PROP_GROUPS = {
   visibility: ["enable-status", "hide-online-players", "enable-query"],
   pack: ["resource-pack", "resource-pack-sha1", "resource-pack-id", "require-resource-pack", "resource-pack-prompt"],
   world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "max-world-size",
-    "enforce-secure-profile", "op-permission-level"],
+    "op-permission-level"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
   newworld: ["level-seed", "level-type", "generator-settings", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
   performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold",
@@ -520,7 +520,7 @@ const PROP_GROUPS = {
   network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
   /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
   whitelist: ["white-list", "enforce-whitelist"],
-  players: ["max-players", "pvp", "player-idle-timeout"],
+  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile"],  // enforce-secure-profile: who may join
 };
 /* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
    are left out until 26.4 is released: until then they land in Advanced, without a description. */
@@ -858,7 +858,7 @@ async function fillPlayers(s) {
   if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
   const { grid, propForm, has } = propKit(s, info);
   const playIn = {};
-  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
+  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player rules"), grid(PROP_GROUPS.players, playIn)) : null;
   const f = serviceFields(info);
   const shut = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
     h("h3", { class: "group" }, "When the server shuts down"),
@@ -933,7 +933,12 @@ function whitelistPage(s, info, count) {
     let r;
     try { r = await api("GET", `/api/instances/${s.name}/players`); } catch (x) { list.replaceChildren(h("li", { class: "err small" }, x.message)); return; }
     showCount(r);
-    status.textContent = r.whitelist ? "The whitelist is on: only these players can join. Leave it on unless you know why." : "The whitelist is off: anyone can join. This list does nothing until it is turned back on.";
+    /* What the whitelist does right now goes in the white-list switch's own description; the line above the
+       switches is only used when this server's file has no white-list key to show. */
+    const said = r.whitelist ? "On: only these players can join. Leave it on unless you know why."
+      : "Off: anyone can join. This list does nothing until it is turned back on.";
+    const desc = switches && switches.querySelector('[data-key="white-list"] .desc');
+    if (desc) { desc.textContent = said; status.hidden = true; } else status.textContent = "The whitelist is " + said.charAt(0).toLowerCase() + said.slice(1);
     if (!r.players.length) { list.replaceChildren(h("li", { class: "muted small" }, "Nobody yet.")); return; }
     const faces = [];
     list.replaceChildren(...r.players.map((p) => {
