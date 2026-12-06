@@ -486,8 +486,9 @@ function tabConsole(body, s) {
 }
 
 /* On wide, tall windows (where the footer is pinned, see style.css) the console grows to fill the window down to the
-   footer. Below 800 pixels tall the footer goes back to the end of the page and the console keeps its usual size. */
-const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 800px)");
+   footer. Below 700 pixels tall (page pixels, after Windows scaling and browser zoom) the footer goes back to the end
+   of the page and the console keeps its usual size. */
+const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 700px)");
 function fitConsole() {
   const log = document.querySelector("#tabbody .console");
   if (!log) return;
@@ -497,7 +498,7 @@ function fitConsole() {
   const top = log.getBoundingClientRect().top + window.scrollY;  // where the console starts on the page
   const below = card.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;  // command box and chips under it
   const room = window.innerHeight - top - below - (foot ? foot.offsetHeight : 0) - 16;
-  log.style.height = Math.max(240, room) + "px";  // never smaller than a few lines
+  log.style.height = Math.max(160, room) + "px";  // never smaller than about eight lines
 }
 window.addEventListener("resize", fitConsole);
 
@@ -510,7 +511,7 @@ const PROP_GROUPS = {
   visibility: ["enable-status", "hide-online-players", "enable-query"],
   pack: ["resource-pack", "resource-pack-sha1", "resource-pack-id", "require-resource-pack", "resource-pack-prompt"],
   world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "max-world-size",
-    "enforce-secure-profile", "op-permission-level"],
+    "op-permission-level"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
   newworld: ["level-seed", "level-type", "generator-settings", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
   performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold",
@@ -519,7 +520,7 @@ const PROP_GROUPS = {
   network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
   /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
   whitelist: ["white-list", "enforce-whitelist"],
-  players: ["max-players", "pvp", "player-idle-timeout"],
+  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile"],  // enforce-secure-profile: who may join
 };
 /* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
    are left out until 26.4 is released: until then they land in Advanced, without a description. */
@@ -649,10 +650,10 @@ const PROP_INFO = {
   "rate-limit": { desc: "Kicks a player who floods the server with messages. 0 turns it off.", min: 0 },
   /* players panel */
   "white-list": {
-    desc: "Only players on the list can join. Leave this on unless you know why.",
+    desc: "Only players on the list can join.",
     more: "Operators can always join.",
   },
-  "enforce-whitelist": { desc: "Kicks a player who is online when they are taken off the list." },
+  "enforce-whitelist": { desc: "Kicks a player when they are taken off the list." },
   "max-players": { desc: "How many players can be on at once.", min: 0 },
   "pvp": { desc: "Players can hurt each other." },
   "player-idle-timeout": { desc: "Kicks players who do nothing for this many minutes. 0 never kicks.", min: 0 },
@@ -745,7 +746,7 @@ function propKit(s, info, redraw) {
     const desc = locked ? "Set on the server with MCSrcon." : meta.desc;
     const flag = offSafe(key) ? h("span", { class: "flag" }, `⚠ Safe choice: ${words(PROP_SUGGEST[key])}`) : null;
     return h("div", { class: "field prop" + (side ? " beside" : ""), "data-key": key },
-      h("label", { for: id }, key, flag),
+      h("label", { for: id }, h("span", { class: "prop-name" }, key), flag ? " " : null, flag),  // the space lets the flag drop below the name, instead of the name breaking at a hyphen
       h("div", { class: "ctl-cell" }, ctl),
       h("div", { class: "desc muted small" }, desc || ""),
       meta.more ? h("details", { class: "more small" }, h("summary", {}, "More"), h("p", {}, meta.more)) : h("div"));
@@ -857,7 +858,7 @@ async function fillPlayers(s) {
   if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
   const { grid, propForm, has } = propKit(s, info);
   const playIn = {};
-  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
+  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player rules"), grid(PROP_GROUPS.players, playIn)) : null;
   const f = serviceFields(info);
   const shut = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
     h("h3", { class: "group" }, "When the server shuts down"),
@@ -932,7 +933,12 @@ function whitelistPage(s, info, count) {
     let r;
     try { r = await api("GET", `/api/instances/${s.name}/players`); } catch (x) { list.replaceChildren(h("li", { class: "err small" }, x.message)); return; }
     showCount(r);
-    status.textContent = r.whitelist ? "The whitelist is on: only these players can join." : "The whitelist is off: anyone can join. This list does nothing until it is turned back on.";
+    /* What the whitelist does right now goes in the white-list switch's own description; the line above the
+       switches is only used when this server's file has no white-list key to show. */
+    const said = r.whitelist ? "On: only these players can join. Leave it on unless you know why."
+      : "Off: anyone can join. This list does nothing until it is turned back on.";
+    const desc = switches && switches.querySelector('[data-key="white-list"] .desc');
+    if (desc) { desc.textContent = said; status.hidden = true; } else status.textContent = "The whitelist is " + said.charAt(0).toLowerCase() + said.slice(1);
     if (!r.players.length) { list.replaceChildren(h("li", { class: "muted small" }, "Nobody yet.")); return; }
     const faces = [];
     list.replaceChildren(...r.players.map((p) => {
@@ -1452,18 +1458,18 @@ async function openSettings() {
   } }); return box; };
   const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say"), skins = serverSwitch("player_skins");
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
-    h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
+  h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.\n These settings are for the server unless noted.`),
+    h("div", { class: "field" }, h("label", { class: "chip" }, season, " Seasonal colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, releases, " Tell me when a new Magrathea is out"),
-      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. Once a day the server asks GitHub (api.github.com) for the list of releases. Nothing is downloaded or installed. This setting is for everyone who uses this page.`)),
+      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. This checks GitHub (api.github.com) once a day for the list of releases. Nothing is downloaded or installed.`)),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaCheck, " Tell me when Mojang changes the Minecraft EULA"),
-      h("div", { class: "muted small" }, "Once a day the server reads the EULA page (minecraft.net). If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server. This setting is for everyone who uses this page.")),
+      h("div", { class: "muted small" }, "Checks the EULA (minecraft.net) once a day. If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaSay, " Also tell players in game when the EULA changes"),
       h("div", { class: "muted small" }, "Sends one message to everyone on each running server, not just operators. Off by default.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, skins, " Show players' skins"),
-      h("div", { class: "muted small" }, "In the players panel, so you can see who a name belongs to before you add them. The server fetches each skin from Mojang (sessionserver.mojang.com, textures.minecraft.net) and keeps it for an hour; your browser contacts nobody. Off: only names and UUIDs are shown. This setting is for everyone who uses this page.")),
+      h("div", { class: "muted small" }, "In the players panel, so you can see who a name belongs to before you add them. Skins are fetched from Mojang (sessionserver.mojang.com, textures.minecraft.net) and cached for an hour. Off: only names and UUIDs are shown.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
-    h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
       h("button", { class: "btn small", onclick: (e) => { try { localStorage.removeItem("mcs-dismissed"); } catch { /* nothing stored */ } e.target.disabled = true; e.target.textContent = "Shown again"; refreshNotices(); } }, "Show hidden notices again")) : null,
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { bg.remove(); openHelp(); } }, "Help"),

@@ -227,14 +227,18 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-fa
 .badge.small { padding: 0 6px; font-size: .7rem; }
 /* Wide screens: the panel stays put while the page scrolls, and scrolls on its own (Corey 2026-12-05). Sticky was not
    enough: it lets go when the server's own page is short. Its grid column stays, empty, so nothing slides under it.
-   --foot-h is the footer's height where the footer is pinned to the bottom (wide, tall windows); 0 elsewhere. */
+   It runs the full height: where the footer is pinned, the footer stays under the left column (footer block, at the end). */
 @media (min-width: 1101px) {
-  .players { position: fixed; top: calc(var(--top-h) + 20px); bottom: calc(var(--foot-h, 0px) + 20px); right: 20px; width: 320px; max-height: none; overscroll-behavior: contain; }
+  .players { position: fixed; top: calc(var(--top-h) + 20px); bottom: 20px; right: 20px; width: 320px; max-height: none; overscroll-behavior: contain; }
+}
 
 /* server.properties settings (#15, #87). Each setting is four rows: name, box, one line on what it does, "More".
    The grid shares those rows across a line of settings (subgrid), so boxes side by side stay level even when one
    name or description wraps. */
-.grid.props { row-gap: 0; column-gap: 16px; }
+/* Columns at least 330px wide: three on a full-width laptop window (aimed at 115% scaling with 90% zoom), one on a
+   phone. Every setting name fits on one line beside its box; only the longest, entity-broadcast-range-percentage,
+   may break at a hyphen when the columns are near their narrowest. */
+.grid.props { row-gap: 0; column-gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
 .grid.props > .field.prop { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 4px; margin-bottom: 14px; }
 .field.prop > label { margin: 0; align-self: end; overflow-wrap: anywhere; }
 .field.prop .desc { line-height: 1.35; }
@@ -268,7 +272,7 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 .field.prop.beside > .ctl-cell { grid-column: 2; grid-row: 1 / 4; align-self: center; }
 .field.prop.beside > :last-child { grid-column: 1 / -1; grid-row: 4; }
 .field.prop.beside .ctl { min-height: 0; }
-.field.prop.beside input[type=number].num { width: 7.5rem; }
+.field.prop.beside input[type=number].num { width: 6rem; }  /* room for 8 digits (max-world-size) */
 .field.prop.beside .desc { display: block; overflow: visible; }  /* beside a box the line is narrower: never cut it */
 /* server page header: the title bar (icon, name, state, memory and disk) stays at the top while the page scrolls;
    the controls under it (Start/Restart/Stop, start at boot, proxy, then the jar line) scroll with the page.
@@ -279,8 +283,9 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
   background: var(--panel-2); border: 1px solid var(--line); image-rendering: pixelated; }  /* 64 x 64 icon, shown at 40 */
 .srv-head .srv-stats { grid-column: 2 / -1; margin-top: 0; }  /* under the name, out to the right edge */
 .srv-head .on-wide { display: none; }
-@media (min-width: 1101px) {  /* wide: there is room for the bigger icon, and the players card is always open */
-  .srv-icon { width: 48px; height: 48px; grid-row: span 2; }
+/* above the phone layout there is room for the bigger icon, beside both lines */
+@media (min-width: 801px) { .srv-icon { width: 48px; height: 48px; grid-row: span 2; } }
+@media (min-width: 1101px) {  /* wide: the players card is always open and shows who is online */
   .srv-head .on-narrow { display: none; }
   .srv-head .on-wide { display: inline; }
   /* the players card shows no count (the server does not answer status pings): keep the status text here instead */
@@ -309,13 +314,14 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
   .srv-controls > .row > .btn { padding: 8px 10px; }
 }
 
-/* footer, wide and tall windows: pinned to the bottom of the window, tightened to three or four short lines.
-   --foot-h is its height, so anything fixed to the bottom (the players card) can stop above it. */
-@media (min-width: 1101px) and (min-height: 800px) {
-  :root { --foot-h: 78px; }  /* four short lines at 1280 wide, three on wider screens */
-  .foot { position: sticky; bottom: 0; z-index: 20; height: var(--foot-h); overflow: hidden; padding: 6px 16px; background: var(--panel);
+/* footer, wide and tall windows: pinned to the bottom of the window, tightened to three to five short lines.
+   The console measures it (fitConsole in app.js), so its height can follow the window width. */
+@media (min-width: 1101px) and (min-height: 700px) {
+  .foot { position: sticky; bottom: 0; z-index: 20; padding: 6px 16px; background: var(--panel);
     font-size: .72rem; line-height: 1.4; display: flex; flex-wrap: wrap; align-content: center; column-gap: 1.5em; }
   .foot p { margin: 0; max-width: none; }
   .foot .links { margin: 0; }
   .main { padding-bottom: 0; }  /* the console fills the window down to the footer, with no extra scroll */
+  /* On a server's page the footer stays under the left column, and the players card keeps the full height beside it. */
+  .shell:has(#players) .foot { margin-right: 360px; border-right: 1px solid var(--line); }
 }
