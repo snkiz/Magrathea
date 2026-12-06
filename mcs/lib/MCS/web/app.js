@@ -650,10 +650,10 @@ const PROP_INFO = {
   "rate-limit": { desc: "Kicks a player who floods the server with messages. 0 turns it off.", min: 0 },
   /* players panel */
   "white-list": {
-    desc: "Only players on the list can join. Leave this on unless you know why.",
+    desc: "Only players on the list can join.",
     more: "Operators can always join.",
   },
-  "enforce-whitelist": { desc: "Kicks a player who is online when they are taken off the list." },
+  "enforce-whitelist": { desc: "Kicks a player when they are taken off the list." },
   "max-players": { desc: "How many players can be on at once.", min: 0 },
   "pvp": { desc: "Players can hurt each other." },
   "player-idle-timeout": { desc: "Kicks players who do nothing for this many minutes. 0 never kicks.", min: 0 },
@@ -933,7 +933,7 @@ function whitelistPage(s, info, count) {
     let r;
     try { r = await api("GET", `/api/instances/${s.name}/players`); } catch (x) { list.replaceChildren(h("li", { class: "err small" }, x.message)); return; }
     showCount(r);
-    status.textContent = r.whitelist ? "The whitelist is on: only these players can join." : "The whitelist is off: anyone can join. This list does nothing until it is turned back on.";
+    status.textContent = r.whitelist ? "The whitelist is on: only these players can join. Leave it on unless you know why." : "The whitelist is off: anyone can join. This list does nothing until it is turned back on.";
     if (!r.players.length) { list.replaceChildren(h("li", { class: "muted small" }, "Nobody yet.")); return; }
     const faces = [];
     list.replaceChildren(...r.players.map((p) => {
@@ -1453,18 +1453,18 @@ async function openSettings() {
   } }); return box; };
   const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say"), skins = serverSwitch("player_skins");
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
-    h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
+  h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.\n These settings are for the server unless noted.`),
+    h("div", { class: "field" }, h("label", { class: "chip" }, season, " Seasonal colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, releases, " Tell me when a new Magrathea is out"),
-      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. Once a day the server asks GitHub (api.github.com) for the list of releases. Nothing is downloaded or installed. This setting is for everyone who uses this page.`)),
+      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. This checks GitHub (api.github.com) once a day for the list of releases. Nothing is downloaded or installed.`)),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaCheck, " Tell me when Mojang changes the Minecraft EULA"),
-      h("div", { class: "muted small" }, "Once a day the server reads the EULA page (minecraft.net). If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server. This setting is for everyone who uses this page.")),
+      h("div", { class: "muted small" }, "Checks the EULA (minecraft.net) once a day. If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaSay, " Also tell players in game when the EULA changes"),
       h("div", { class: "muted small" }, "Sends one message to everyone on each running server, not just operators. Off by default.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, skins, " Show players' skins"),
-      h("div", { class: "muted small" }, "In the players panel, so you can see who a name belongs to before you add them. The server fetches each skin from Mojang (sessionserver.mojang.com, textures.minecraft.net) and keeps it for an hour; your browser contacts nobody. Off: only names and UUIDs are shown. This setting is for everyone who uses this page.")),
+      h("div", { class: "muted small" }, "In the players panel, so you can see who a name belongs to before you add them. Skins are fetched from Mojang (sessionserver.mojang.com, textures.minecraft.net) and cached for an hour. Off: only names and UUIDs are shown.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
-    h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
       h("button", { class: "btn small", onclick: (e) => { try { localStorage.removeItem("mcs-dismissed"); } catch { /* nothing stored */ } e.target.disabled = true; e.target.textContent = "Shown again"; refreshNotices(); } }, "Show hidden notices again")) : null,
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { bg.remove(); openHelp(); } }, "Help"),
