@@ -486,8 +486,9 @@ function tabConsole(body, s) {
 }
 
 /* On wide, tall windows (where the footer is pinned, see style.css) the console grows to fill the window down to the
-   footer. Below 800 pixels tall the footer goes back to the end of the page and the console keeps its usual size. */
-const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 800px)");
+   footer. Below 700 pixels tall (page pixels, after Windows scaling and browser zoom) the footer goes back to the end
+   of the page and the console keeps its usual size. */
+const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 700px)");
 function fitConsole() {
   const log = document.querySelector("#tabbody .console");
   if (!log) return;
@@ -497,7 +498,7 @@ function fitConsole() {
   const top = log.getBoundingClientRect().top + window.scrollY;  // where the console starts on the page
   const below = card.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;  // command box and chips under it
   const room = window.innerHeight - top - below - (foot ? foot.offsetHeight : 0) - 16;
-  log.style.height = Math.max(240, room) + "px";  // never smaller than a few lines
+  log.style.height = Math.max(160, room) + "px";  // never smaller than about eight lines
 }
 window.addEventListener("resize", fitConsole);
 
@@ -745,7 +746,7 @@ function propKit(s, info, redraw) {
     const desc = locked ? "Set on the server with MCSrcon." : meta.desc;
     const flag = offSafe(key) ? h("span", { class: "flag" }, `⚠ Safe choice: ${words(PROP_SUGGEST[key])}`) : null;
     return h("div", { class: "field prop" + (side ? " beside" : ""), "data-key": key },
-      h("label", { for: id }, h("span", { class: "prop-name" }, key), flag),  // the name is kept whole; the flag drops below it when short of room
+      h("label", { for: id }, h("span", { class: "prop-name" }, key), flag ? " " : null, flag),  // the space lets the flag drop below the name, instead of the name breaking at a hyphen
       h("div", { class: "ctl-cell" }, ctl),
       h("div", { class: "desc muted small" }, desc || ""),
       meta.more ? h("details", { class: "more small" }, h("summary", {}, "More"), h("p", {}, meta.more)) : h("div"));
