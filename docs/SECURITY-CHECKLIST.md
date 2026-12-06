@@ -116,8 +116,9 @@ the management server, TLS or a reverse proxy.
 
 ### Remote control (RCON and the management server)
 
-- [ ] Can the web page still not set or read `enable-rcon`, `rcon.*` or the management-server settings, with the
-      password masked? (F-1)
+- [ ] Can the web page still not set or read `enable-rcon`, `rcon.*` or the management-server settings (its TLS
+      settings included), with the password masked? (F-1)
+- [ ] Does any text still call the management server unencrypted when its TLS is on? RCON stays "unencrypted". (#75)
 - [ ] Is turning either on still owner-only (`sudo MCSrcon enable`), kept in the root-owned `/etc/MCS/remote.json`,
       applied by `MCS-run` at every start, with a loud log line while it is on?
 

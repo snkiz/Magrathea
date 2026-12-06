@@ -508,22 +508,28 @@ window.addEventListener("resize", fitConsole);
 const PROP_GROUPS = {
   identity: ["motd", "level-name", "server-port"],
   /* What strangers can see, even if they cannot join: folded, with a caution line. */
-  visibility: ["enable-status", "hide-online-players", "enable-query"],
+  visibility: ["enable-status", "hide-online-players", "enable-query", "enable-legacy-status",
+    "status-contact-details"],
   pack: ["resource-pack", "resource-pack-sha1", "resource-pack-id", "require-resource-pack", "resource-pack-prompt"],
   world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "max-world-size",
-    "op-permission-level"],
+    "op-permission-level",
+    /* Older versions only: Minecraft 1.21.9 made these game rules, so newer files do not have them. */
+    "allow-nether", "spawn-monsters", "spawn-animals", "spawn-npcs", "enable-command-block"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
   newworld: ["level-seed", "level-type", "generator-settings", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
   performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold",
     "region-file-compression", "entity-broadcast-range-percentage"],
   /* Proxies and addresses (#50). online-mode stays here: a fold opens by itself when a value in it is not the safe one. */
-  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
+  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit",
+    "key-rotation-period-seconds"],
   /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
   whitelist: ["white-list", "enforce-whitelist"],
-  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile"],  // enforce-secure-profile: who may join
+  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile",  // enforce-secure-profile: who may join
+    "allowed-connection-ids"],  // 26.4: one plain list for now; ids per player, with the whitelist, can come later
 };
-/* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
-   are left out until 26.4 is released: until then they land in Advanced, without a description. */
+/* Minecraft 26.4 (in pre-release as this is written) adds allowed-connection-ids, enable-legacy-status,
+   key-rotation-period-seconds and status-contact-details. Like every key here, each shows only once the server's
+   own file has it, so older versions look the same as before. */
 
 /* The safe choice for a private server. When a setting differs, a quiet label says so; nothing is forced. */
 const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true",
@@ -553,6 +559,15 @@ const PROP_INFO = {
   "hide-online-players": { desc: "Keeps the names of who is online out of the server list." },
   "enable-query": { desc: "Tells query tools who is online, and more, on its own port. Off unless you use one." },
   "query.port": { desc: "The port query answers on (UDP), when it is on.", min: 1, max: 65534 },
+  "enable-legacy-status": {
+    desc: "Answers the server list of very old game versions (before 1.7). Off looks offline to them.",
+    more: "Only matters while enable-status is on. Players on newer versions are not affected either way.",
+  },
+  "status-contact-details": {
+    desc: "A way to reach you, sent with the server's status. Anyone who can see the server can read it.",
+    more: "The game itself does not show it: it is for people and tools that come across the server and want to tell "
+      + "you something, such as a problem. Leave it blank, or use an address you are happy to make public.",
+  },
   /* resource pack */
   "resource-pack": {
     desc: "A web address the game downloads the pack from.",
@@ -580,6 +595,14 @@ const PROP_INFO = {
     more: "1 protects a 3 × 3 square, 2 a 5 × 5, and so on. With no operators, nothing is protected.",
   },
   "max-world-size": { desc: "How far from the centre the world border can go, in blocks.", min: 1, max: 29999984 },
+  "allow-nether": { desc: "Nether portals work. Off keeps everyone in the Overworld and the End." },
+  "spawn-monsters": { desc: "Hostile mobs spawn. Peaceful difficulty has none either way." },
+  "spawn-animals": { desc: "Animals spawn." },
+  "spawn-npcs": { desc: "Villagers spawn." },
+  "enable-command-block": {
+    desc: "Command blocks run. Only operators can place or change them.",
+    more: "A command block runs commands with an operator's power, so a mistake in one affects the whole server.",
+  },
   "enforce-secure-profile": {
     desc: "Only players whose chat Mojang has signed can join, so their messages can be reported.",
     more: "Off lets players without signed chat join. Their messages cannot be reported, and the game warns players about it.",
@@ -648,6 +671,11 @@ const PROP_INFO = {
   },
   "server-ip": { desc: "Which of this computer's addresses to listen on. Blank means all of them, the usual choice." },
   "rate-limit": { desc: "Kicks a player who floods the server with messages. 0 turns it off.", min: 0 },
+  "key-rotation-period-seconds": {
+    desc: "How often (seconds) the server makes a new key for encrypting new connections. 0: one per connection.",
+    min: 0,
+    more: "The game's default is 60. 0 costs a little more work for each player who joins.",
+  },
   /* players panel */
   "white-list": {
     desc: "Only players on the list can join.",
@@ -657,9 +685,23 @@ const PROP_INFO = {
   "max-players": { desc: "How many players can be on at once.", min: 0 },
   "pvp": { desc: "Players can hurt each other." },
   "player-idle-timeout": { desc: "Kicks players who do nothing for this many minutes. 0 never kicks.", min: 0 },
+  "allowed-connection-ids": {
+    desc: "Only players who put one of these ids and an @ in front of the address can see or join. Blank: anyone.",
+    more: "Separate ids with commas. With friends here, players add the server as friends@ and then the usual address. "
+      + "Without it the server looks offline to everyone, operators too. An id is not a password: it can be passed on, "
+      + "and it says nothing about who the player is. Use the whitelist for that.",
+  },
   /* advanced */
   "broadcast-console-to-ops": { desc: "Operators in the game see what console commands print." },
   "broadcast-rcon-to-ops": { desc: "Operators in the game see what RCON commands print." },
+  "chat-spam-threshold-seconds": {
+    desc: "Kicks players who send chat messages too fast. Higher allows more; 0 never kicks.",
+    min: 0,
+  },
+  "command-spam-threshold-seconds": {
+    desc: "Kicks players who send commands too fast. Higher allows more; 0 never kicks.",
+    min: 0,
+  },
   "bug-report-link": { desc: "A web address for the pause menu's bug report link. Blank leaves the link out." },
   "enable-code-of-conduct": {
     desc: "Shows players a code of conduct from the codeofconduct folder.",
@@ -815,7 +857,7 @@ async function tabSettings(body, s) {
   });
   const advanced = restKeys.length || remoteCount ? h("details", { class: "fold" },
     h("summary", {}, h("h3", { class: "group inline" }, "Advanced"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
-    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are set on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ". They are not shown here.") : null,
+    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are allowed on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ", and their settings are changed there. They are not shown here.") : null,
     restKeys.length ? h("div", { class: "field" }, filter) : null, restGrid) : null;
   const netIn = {};
   /* Bedrock players (Geyser + Floodgate) and a Velocity proxy: only places in the layout for now, not hooked up.

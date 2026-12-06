@@ -197,6 +197,12 @@ grep -q 's3cretvalue' <<<"$BODY" && bad "RCON password reaches the web page" || 
 req PUT /api/instances/smoke/properties '{"values":{"enable-rcon":"true"}}'; want "web cannot switch RCON on" 400 'MCSrcon'
 req PUT /api/instances/smoke/properties '{"values":{"rcon.password":"x"}}'; want "web cannot set the RCON password" 400
 req PUT /api/instances/smoke/properties '{"values":{"management-server-enabled":"true"}}'; want "web cannot switch the management server on" 400
+req PUT /api/instances/smoke/properties '{"values":{"management-server-tls-enabled":"false"}}'; want "web cannot switch the management server's TLS off (#75)" 400 'MCSrcon'
+req PUT /api/instances/smoke/properties '{"values":{"management-server-tls-keystore":"/tmp/x.p12"}}'; want "web cannot set the management server's keystore" 400
+su minecraft -s /bin/bash -c "sed -i '/^management-server-tls-keystore-password=/d' $RP; echo 'management-server-tls-keystore-password=k3ystorepw' >> $RP"
+req GET /api/instances/smoke; want "instance details load" 200
+grep -q 'k3ystorepw' <<<"$BODY" && bad "the keystore password reaches the web page" || pass "the keystore password is hidden"
+su minecraft -s /bin/bash -c "sed -i '/^management-server-tls-keystore-password=/d' $RP"
 req PUT /api/instances/smoke/properties '{"values":{"motd":"a enable-rcon=true"}}'; want "a hidden line break in a value is refused" 400
 su minecraft -s /bin/bash -c "sed -i 's/^rcon.password=.*/rcon.password=/' $RP"
 

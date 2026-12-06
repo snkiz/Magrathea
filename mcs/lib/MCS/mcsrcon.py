@@ -51,8 +51,10 @@ WARNING = {
             "server console, and it keeps working after a web login key is revoked. Do not open its\n"
             "port to the internet.",
     "management": "The management server can op and kick players and stop the server. Anyone who gets its\n"
-                  "secret can do the same, and it keeps working after a web login key is revoked. MCS does\n"
-                  "not set it up: configure the management-server-* lines in server.properties yourself.",
+                  "secret can do the same, and it keeps working after a web login key is revoked.\n"
+                  "Minecraft encrypts it with TLS unless management-server-tls-enabled is false, and with TLS\n"
+                  "on the server will not start until management-server-tls-keystore names a PKCS12 keystore.\n"
+                  "MCS does not set it up: configure the management-server-* lines in server.properties yourself.",
 }
 
 
@@ -139,6 +141,17 @@ def save(servers: dict[str, list[str]]) -> None:
     os.replace(tmp, STATE_FILE)
 
 
+def management_tls(now: dict[str, str]) -> str:
+    """What the management server's TLS lines mean, in one line. Minecraft's default is TLS on (1.21.9 and newer)."""
+    if now.get("management-server-tls-enabled", "true").strip().lower() == "false":
+        return ("management-server-tls-enabled is false: the management server's secret and every command "
+                "go over the network UNENCRYPTED.")
+    if not now.get("management-server-tls-keystore", "").strip():
+        return ("the management server uses TLS (encrypted), but management-server-tls-keystore is blank: "
+                "Minecraft will not start until it names a keystore.")
+    return "the management server uses TLS (encrypted) with the keystore set in server.properties."
+
+
 # --- at server start (runs as the minecraft user, in the server's folder) ------------------
 def apply(name: str, path: Path = Path("server.properties")) -> int:
     allowed = load().get(name, [])
@@ -163,10 +176,12 @@ def apply(name: str, path: Path = Path("server.properties")) -> int:
         if now.get("rcon.password"):
             new["rcon.password"] = ""  # an old password must not come back to life later
 
+    # The management server's TLS lines (management-server-tls-*) are the owner's: the off switch leaves them alone.
     if "management" in allowed:
         if on["management"]:
             print("MCS WARNING: the management server is ON for this server (allowed with MCSrcon). "
                   f"Turn it off: sudo MCSrcon disable {name} management")
+            print("MCS WARNING: " + management_tls(now))
     elif on["management"]:
         new["management-server-enabled"] = "false"
         print("MCS: switched the management server off; it was set on without the owner allowing it "
