@@ -130,7 +130,12 @@ function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
       h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
+      /* The whole machine at a glance (#18). Placeholders for now: the server side does not report these yet. */
       h("span", { class: "spacer" }),
+      h("div", { class: "sys-stats", id: "sysstats", "aria-label": "This machine" },
+        [["RAM", "Free memory on this machine"], ["Swap", "Swap in use"], ["Disk", "Free space on the disk that holds the servers"],
+         ["Load", "Load average over 1, 5 and 15 minutes, as in top or htop"]].map(([label, title]) =>
+          h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " –"))),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       iconBtn("settings", "Settings", { onclick: openSettings }),
       iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
@@ -360,7 +365,8 @@ function renderServer() {
   const keep = old && old.dataset.server === s.name;
   const panel = keep ? old : h("aside", { class: "players", id: "players", "aria-label": "Players", "data-server": s.name });
   main.replaceChildren(h("div", { class: "srv-layout" }, h("div", { class: "srv-main" },
-    h("div", { class: "row", id: "head" }),
+    h("div", { class: "srv-head", id: "head" }),
+    h("div", { class: "srv-controls", id: "controls" }),
     h("div", { class: "tabs", role: "tablist" }, TABS.map(([id, label]) =>
       h("button", { class: "tab", role: "tab", "aria-selected": String(id === state.tab), onclick: () => { location.hash = `#/s/${s.name}/${id}`; } }, label))),
     body), panel));
@@ -369,25 +375,53 @@ function renderServer() {
   ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
 }
 
+/* The server page header. Two parts:
+   - the title bar (#head): the server's icon, its name and state, and a line with memory and disk use under the name.
+     It stays at the top while the page scrolls, so the server's name and state are always in sight.
+   - the controls (#controls): Start, Restart, Stop on one row with start-at-boot and proxy status, and a line under them
+     with the version, jar and port. These scroll away with the page.
+   Drawn first, hooked up after: the icon (#63), disk use (#18) and proxy status (Velocity) are placeholders for now. */
 function updateHeader(s) {
-  const head = document.getElementById("head");
-  if (!head) return;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.type, s.mc, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]);
+  const head = document.getElementById("head"), controls = document.getElementById("controls");
+  if (!head || !controls) return;
+  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
   const busy = ["activating", "deactivating"].includes(s.state);
   const up = s.state === "active";
-  const bits = [portText(s)];
-  if (s.type) bits.unshift(`${s.type} ${s.mc}`);
-  if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
-  head.replaceChildren(h("h1", { class: "grow" }, s.name),
+  /* one figure in the stats line: a quiet label, then the value */
+  const stat = (label, value, title) => h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " ", value);
+  head.replaceChildren(
+    /* Placeholder for server-icon.png (#63): a blank tile with the state dot, which stays as the fallback. */
+    /* top row: icon, name, Players button (narrow screens only) */
+    h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state })),
+    h("h1", { class: "srv-name" }, s.name),
     iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
-    h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" && s.status_text ? s.status_text : s.state),
-    h("span", { class: "muted small" }, bits.join(" · ")),
-    h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
-    h("button", { class: "btn", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
-    h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"));
-  if (s.state === "failed" && s.result) head.append(h("div", { class: "note warn grow", style: false }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
+    /* second row, under the name: memory and disk, with the state (or "3 players online") at the right end */
+    h("div", { class: "srv-stats small" },
+      stat("RAM", up && s.memory ? fmtBytes(s.memory) : "–", up ? "Memory the server is using now" : "Shown while the server runs"),
+      stat("Disk", "–", "Coming soon: how much room the server's folder takes, and what is left on the disk"),
+      /* On wide screens the players card shows who is online (#54), so the badge there says only the state. */
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }),
+        up && s.status_text ? [h("span", { class: "on-narrow" }, s.status_text), h("span", { class: "on-wide" }, "running")] : s.state)));
+  /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
+     is in the Help box. These two are plain indicators, not buttons. */
+  const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
+  /* Placeholder until Velocity support: no server is behind a proxy yet. */
+  /* A proxy itself is never behind one, so it gets no chip. */
+  const proxy = s.proxy ? null : h("span", { class: "status-chip" }, h("span", { class: "dot inactive" }), "Proxy Off");
+  const bits = [kindText(s)];
+  /* Later: when Geyser/Floodgate is on, its version goes here too (comes with the Geyser work). */
+  bits.push(portText(s));
+  controls.replaceChildren(
+    h("div", { class: "row" },
+      h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
+      h("button", { class: "btn", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
+      h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
+      h("span", { class: "status-stack" }, boot, proxy)),
+    h("div", { class: "muted small srv-jar" }, bits.join(" · ")));
+  if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
+  fitConsole();  // the header can change height (the failed note), which moves the console
 }
 
 async function serverAction(name, action) {
@@ -412,6 +446,16 @@ function lineClass(t) {
   return "";
 }
 
+/* The command that reports the tick rate, which differs by server type. Who is online and the whitelist are in the
+   players panel, so the console chips leave them out. From memory, not checked against each version: Paper has its own
+   "tps"; vanilla and Fabric have "tick query" from Minecraft 1.20.3 on, and nothing before. */
+function tickCommand(s) {
+  if (s.type === "paper") return "tps";
+  const [major, minor = 0, patch = 0] = String(s.mc || "").split(".").map((n) => parseInt(n, 10) || 0);
+  const newEnough = major > 1 || (major === 1 && (minor > 20 || (minor === 20 && patch >= 3)));  // year versions (26.1) count
+  return s.type && newEnough ? "tick query" : null;
+}
+
 function tabConsole(body, s) {
   const log = h("div", { class: "console", tabindex: "0", role: "log", "aria-label": "Server console" });
   const input = h("input", { type: "text", placeholder: "Type a command, e.g. list, say hi, op <name>", "aria-label": "Console command", autocomplete: "off", maxlength: "1000" });
@@ -427,7 +471,13 @@ function tabConsole(body, s) {
   });
   body.append(h("div", { class: "card" }, log,
     h("form", { class: "cmd", onsubmit: (e) => { e.preventDefault(); send(input.value); input.value = ""; } }, input, h("button", { class: "btn primary", type: "submit" }, "Send")),
-    h("div", { class: "chips" }, ["list", "save-all", "whitelist list", "tps"].map((c) => h("button", { class: "btn small", onclick: () => send(c) }, c)))));
+    h("div", { class: "chips" },
+      /* these two are always safe, so a click sends them */
+      ["save-all", tickCommand(s)].filter(Boolean).map((c) => h("button", { class: "btn small", onclick: () => send(c) }, c)),
+      /* these need a value or a second look: a click puts them in the box, and Send (or Enter) runs them */
+      [tickCommand(s) === "tick query" ? "tick rate 20" : null, "say ", "time set day", "weather clear", "gamerule "].filter(Boolean).map((c) =>
+        h("button", { class: "btn small fill-chip", title: "Puts this in the command box", onclick: () => { input.value = c; input.focus(); input.setSelectionRange(c.length, c.length); } },
+          c.trim(), h("span", { "aria-hidden": "true" }, " …"))))));
   const es = new EventSource(`/api/instances/${encodeURIComponent(s.name)}/console?n=300`);
   state.es = es;
   let lines = 0;
@@ -438,34 +488,211 @@ function tabConsole(body, s) {
     if (stick) log.scrollTop = log.scrollHeight;
   };
   es.onerror = () => { if (es.readyState === EventSource.CLOSED) log.append(document.createTextNode("[console disconnected]\n")); };
+  fitConsole();
 }
 
+/* On wide, tall windows (where the footer is pinned, see style.css) the console grows to fill the window down to the
+   footer. Below 700 pixels tall (page pixels, after Windows scaling and browser zoom) the footer goes back to the end
+   of the page and the console keeps its usual size. */
+const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 700px)");
+function fitConsole() {
+  const log = document.querySelector("#tabbody .console");
+  if (!log) return;
+  log.style.height = "";
+  if (!PINNED.matches) return;
+  const card = log.closest(".card"), foot = document.querySelector(".foot");
+  const top = log.getBoundingClientRect().top + window.scrollY;  // where the console starts on the page
+  const below = card.getBoundingClientRect().bottom - log.getBoundingClientRect().bottom;  // command box and chips under it
+  const room = window.innerHeight - top - below - (foot ? foot.offsetHeight : 0) - 16;
+  log.style.height = Math.max(160, room) + "px";  // never smaller than about eight lines
+}
+window.addEventListener("resize", fitConsole);
+
 /* ---------- settings ---------- */
-/* server.properties is split by what a setting is for. Each group shows only the keys this server's file has (they
-   change between Minecraft versions); everything else is under "All settings". */
+/* server.properties, laid out in cards by what a setting is for (#15). Each group shows only the keys this server's
+   file has (they change between Minecraft versions); everything else is under "Advanced". */
 const PROP_GROUPS = {
-  identity: ["motd", "level-name"],
-  network: ["online-mode", "white-list", "enforce-whitelist", "enforce-secure-profile", "hide-online-players", "enable-status"],
-  performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold"],
-  /* Shown in the players panel, not on the Settings tab. */
-  players: ["max-players", "pvp", "player-idle-timeout"],
-  world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "op-permission-level"],
+  identity: ["motd", "level-name", "server-port"],
+  /* What strangers can see, even if they cannot join: folded, with a caution line. */
+  visibility: ["enable-status", "hide-online-players", "enable-query"],
+  pack: ["resource-pack", "resource-pack-sha1", "resource-pack-id", "require-resource-pack", "resource-pack-prompt"],
+  world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "max-world-size",
+    "op-permission-level"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
-  newworld: ["level-seed", "level-type", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
-  pack: ["resource-pack", "resource-pack-sha1", "require-resource-pack", "resource-pack-prompt"],
+  newworld: ["level-seed", "level-type", "generator-settings", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
+  performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold",
+    "region-file-compression", "entity-broadcast-range-percentage"],
+  /* Proxies and addresses (#50). online-mode stays here: a fold opens by itself when a value in it is not the safe one. */
+  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
+  /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
+  whitelist: ["white-list", "enforce-whitelist"],
+  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile"],  // enforce-secure-profile: who may join
 };
-/* accepts-transfers stays under "All settings" on purpose: it belongs with proxies (#50), done the careful way. */
-/* Housekeeping: the safe choice for a private server. Shown next to the setting when it differs; never forced. */
-const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true", "hide-online-players": "true", "enable-status": "true" };
-const PROP_HINT = {
-  "level-seed": "Only used when a NEW world is made. Changing it does not change a world that already exists. To use it, make a backup, then delete the world folder in Files and start the server. Blank = random.",
-  "white-list": "Only listed players can join. Leave this on unless you know why.",
-  "hide-online-players": "Hides who is online from the server list, so strangers cannot see names.",
-  "resource-pack": "A web address the game downloads the pack from. Uploading a pack here is not supported yet.",
-  "initial-enabled-packs": "Data packs and experiments to switch on in a new world, separated by commas (for example vanilla,trade_rebalance). A list to pick from is coming (#33, #53).",
-  "accepts-transfers": "Lets other servers send players here. Part of running behind a proxy: leave it off unless you are setting one up.",
+/* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
+   are left out until 26.4 is released: until then they land in Advanced, without a description. */
+
+/* The safe choice for a private server. When a setting differs, a quiet label says so; nothing is forced. */
+const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true",
+  "hide-online-players": "true", "enable-status": "true", "enable-query": "false" };
+
+/* What each setting does (#87). desc is one line under the box; more goes in a "More" fold under it.
+   Written for this page (the Minecraft Wiki's text is CC BY-NC-SA, which cannot be copied into an AGPL project).
+   min/max: limits for a number box. options: a dropdown, as values or [value, words] pairs. */
+const PROP_INFO = {
+  /* identity */
+  "motd": {
+    desc: "The line under the server's name in the players' server list.",
+    more: "Keep it under about 59 characters, or the list may show an error. Colour codes (§) work.",
+  },
+  "level-name": { desc: "The world folder. A name with no folder behind it makes a new world on the next start." },
+  "server-port": {
+    desc: "The port players connect to. Each server on this computer needs its own.",
+    min: 1,
+    max: 65534,
+    more: "Players outside your home reach it only if the router forwards this port to this computer.",
+  },
+  /* visibility */
+  "enable-status": {
+    desc: "Shows the server as online in the server list. Off looks offline, but players can still join.",
+    more: "Behind a proxy, leave this on: the proxy asks the server for its version this way.",
+  },
+  "hide-online-players": { desc: "Keeps the names of who is online out of the server list." },
+  "enable-query": { desc: "Tells query tools who is online, and more, on its own port. Off unless you use one." },
+  "query.port": { desc: "The port query answers on (UDP), when it is on.", min: 1, max: 65534 },
+  /* resource pack */
+  "resource-pack": {
+    desc: "A web address the game downloads the pack from.",
+    more: "Uploading a pack here is not supported yet.",
+  },
+  "resource-pack-sha1": { desc: "The pack's SHA-1 fingerprint, so the game can check it got the right file." },
+  "resource-pack-id": { desc: "An ID (UUID) that tells this pack apart from others. Optional." },
+  "require-resource-pack": { desc: "Players who say no to the pack are disconnected." },
+  "resource-pack-prompt": { desc: "Your own message on the \"use this pack?\" screen. Blank uses the game's." },
+  /* world rules */
+  "difficulty": {
+    desc: "How hard mobs hit and how hunger bites. Peaceful has no hostile mobs.",
+    options: ["peaceful", "easy", "normal", "hard"],
+  },
+  "gamemode": { desc: "The game mode players start in.", options: ["survival", "creative", "adventure", "spectator"] },
+  "force-gamemode": { desc: "Puts everyone back in that game mode each time they join." },
+  "hardcore": { desc: "One life: a player who dies can only watch." },
+  "allow-flight": {
+    desc: "Lets players fly in survival with a flying mod. Off kicks anyone who floats too long.",
+    more: "On makes griefing easier. It does nothing in creative, where flying is normal.",
+  },
+  "spawn-protection": {
+    desc: "Only operators can build this close to spawn, in blocks. 0 turns it off.",
+    min: 0,
+    more: "1 protects a 3 × 3 square, 2 a 5 × 5, and so on. With no operators, nothing is protected.",
+  },
+  "max-world-size": { desc: "How far from the centre the world border can go, in blocks.", min: 1, max: 29999984 },
+  "enforce-secure-profile": {
+    desc: "Only players whose chat Mojang has signed can join, so their messages can be reported.",
+    more: "Off lets players without signed chat join. Their messages cannot be reported, and the game warns players about it.",
+  },
+  "op-permission-level": {
+    desc: "The level /op gives a new operator by default. Each level includes the ones before it.",
+    more: "Each operator's own level is kept in ops.json, so you can keep 4 for yourself and hand out less.",
+    options: [["1", "1: build in spawn protection"], ["2", "2: cheats and command blocks"], ["3", "3: kick, ban and op players"], ["4", "4: everything, even /stop"]],
+  },
+  /* new world */
+  "level-seed": {
+    desc: "The seed for a new world. Blank picks one at random.",
+    more: "Changing it does not change a world that exists. To use it, make a backup, then delete the world folder in Files and start the server.",
+  },
+  "level-type": {
+    desc: "The shape of a new world.",
+    options: [["minecraft:normal", "normal"], ["minecraft:flat", "flat"], ["minecraft:large_biomes", "large biomes"], ["minecraft:amplified", "amplified"], ["minecraft:single_biome_surface", "single biome"]],
+  },
+  "generator-settings": { desc: "Extra settings for flat and single-biome worlds. Leave {} for the others." },
+  "generate-structures": {
+    desc: "Villages, temples and other structures in new land. A few small ones appear anyway.",
+  },
+  "initial-enabled-packs": {
+    desc: "Data packs and experiments to switch on in a new world, separated by commas.",
+    more: "For example vanilla,trade_rebalance. A list to pick from is coming (#33, #53).",
+  },
+  "initial-disabled-packs": { desc: "Data packs to leave off in a new world, separated by commas." },
+  /* performance */
+  "view-distance": {
+    desc: "How far around each player the world is sent, in chunks. Lower is lighter on the server.",
+    min: 3,
+    max: 32,
+  },
+  "simulation-distance": {
+    desc: "How far around each player mobs, crops and redstone keep moving, in chunks.",
+    min: 3,
+    max: 32,
+  },
+  "pause-when-empty-seconds": {
+    desc: "With nobody online this many seconds, the game pauses to save CPU. -1 never pauses.",
+    more: "While paused nothing grows, moves or happens in the world.",
+  },
+  "network-compression-threshold": {
+    desc: "Messages this big (bytes) or bigger are compressed. -1 turns compression off.",
+    min: -1,
+    more: "Lower saves bandwidth and costs CPU. 0 compresses everything. Below 64 or above about 1500 rarely helps.",
+  },
+  "region-file-compression": {
+    desc: "How the world is packed on disk. Only chunks saved from now on change.",
+    options: ["deflate", "lz4", "none"],
+    more: "deflate is the game's default and the smallest. lz4 is faster and bigger. none is the biggest.",
+  },
+  "entity-broadcast-range-percentage": {
+    desc: "How far away mobs and items are shown, as a percentage of normal. Lower is lighter.",
+    min: 10,
+    max: 1000,
+  },
+  /* networking and proxies */
+  "online-mode": {
+    desc: "Checks every player with Mojang. Off lets anyone join under any name, an operator's too.",
+    more: "Turn it off only behind a proxy that does the checking for you, or on a network with no internet.",
+  },
+  "accepts-transfers": { desc: "Lets another server send players here with /transfer. Not needed behind Velocity: leave off." },
+  "prevent-proxy-connections": {
+    desc: "Kicks players whose network is not the one Mojang saw them on, such as a VPN.",
+  },
+  "server-ip": { desc: "Which of this computer's addresses to listen on. Blank means all of them, the usual choice." },
+  "rate-limit": { desc: "Kicks a player who floods the server with messages. 0 turns it off.", min: 0 },
+  /* players panel */
+  "white-list": {
+    desc: "Only players on the list can join.",
+    more: "Operators can always join.",
+  },
+  "enforce-whitelist": { desc: "Kicks a player when they are taken off the list." },
+  "max-players": { desc: "How many players can be on at once.", min: 0 },
+  "pvp": { desc: "Players can hurt each other." },
+  "player-idle-timeout": { desc: "Kicks players who do nothing for this many minutes. 0 never kicks.", min: 0 },
+  /* advanced */
+  "broadcast-console-to-ops": { desc: "Operators in the game see what console commands print." },
+  "broadcast-rcon-to-ops": { desc: "Operators in the game see what RCON commands print." },
+  "bug-report-link": { desc: "A web address for the pause menu's bug report link. Blank leaves the link out." },
+  "enable-code-of-conduct": {
+    desc: "Shows players a code of conduct from the codeofconduct folder.",
+    more: "One text file per language, named like en_us.txt.",
+  },
+  "enable-jmx-monitoring": { desc: "Lets Java monitoring tools (JMX) read tick times. Needs Java arguments as well." },
+  "function-permission-level": {
+    desc: "The power level data pack functions run with.",
+    options: [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]],
+  },
+  "log-ips": { desc: "Players' IP addresses appear in the console and logs." },
+  "max-chained-neighbor-updates": {
+    desc: "A cap on chain reactions of block updates, against lag machines. Negative removes it.",
+  },
+  "max-tick-time": {
+    desc: "A tick longer than this (milliseconds) stops the server as frozen. -1 never does.",
+    min: -1,
+  },
+  "sync-chunk-writes": { desc: "Waits for each chunk to reach the disk. Safer after a crash, a little slower." },
+  "text-filtering-config": { desc: "Chat filtering used by Realms. Leave alone." },
+  "text-filtering-version": { desc: "Chat filtering used by Realms. Leave alone." },
+  "status-heartbeat-interval": {
+    desc: "How often the management server checks in with its clients. 0 is off.",
+    min: 0,
+  },
+  "use-native-transport": { desc: "Uses Linux's faster networking. Leave on." },
 };
-const PROP_SELECT = { difficulty: ["peaceful", "easy", "normal", "hard"], gamemode: ["survival", "creative", "adventure", "spectator"] };
 
 /* The service settings (the instance's conf file), shared by the Settings and Mods & jar tabs.
    Each form saves only its own keys: the server accepts a partial update. */
@@ -492,29 +719,50 @@ function serviceForm(s, f, keys, label, ...kids) {
   } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
 }
 
-/* server.properties fields: one small form per group, each saving only its own settings.
+/* server.properties fields: one small form per card, each saving only its own settings.
    Shared by the Settings tab and the players panel. redraw is called when a change affects a warning or suggestion. */
 function propKit(s, info, redraw) {
-  /* One small form per group, each saving only its own settings. */
   const byKey = Object.fromEntries(info.properties.map((p) => [p.key, p]));
+  /* A switch's value is its tick; every other box's is its text. Both come out as the text the file holds. */
+  const valueOf = (el) => el.type === "checkbox" ? String(el.checked) : el.value;
+  const offSafe = (k) => byKey[k] && PROP_SUGGEST[k] && PROP_SUGGEST[k] !== byKey[k].value;
+  const words = (v) => v === "true" ? "on" : v === "false" ? "off" : v;
+  /* One setting: the name, its box, one line on what it does, and a "More" fold when there is more to say. The four
+     always come in that order, so boxes side by side line up (the grid lines them up across a row). */
   function propField(key, inputs) {
     const { value, locked } = byKey[key];
-    let el;
-    if (locked) el = h("input", { type: "text", value, disabled: true });
-    else if (PROP_SELECT[key]) el = h("select", {}, PROP_SELECT[key].map((o) => h("option", { value: o, selected: o === value }, o)));
-    else if (value === "true" || value === "false") el = h("select", {}, ["true", "false"].map((o) => h("option", { value: o, selected: o === value }, o)));
-    else el = h("input", { type: /^\d+$/.test(value) ? "number" : "text", value });
-    el.dataset.orig = value; el.id = "p-" + key; inputs[key] = el;
-    const suggest = PROP_SUGGEST[key] && PROP_SUGGEST[key] !== value ? h("div", { class: "small warn-text" }, `Suggested: ${PROP_SUGGEST[key]}`) : null;
-    return h("div", { class: "field", "data-key": key }, h("label", { for: "p-" + key }, key), el, suggest,
-      locked ? h("div", { class: "muted small" }, "Set on the server with MCSrcon.") : PROP_HINT[key] ? h("div", { class: "muted small" }, PROP_HINT[key]) : null);
+    const meta = PROP_INFO[key] || {};
+    const id = "p-" + key;
+    let el, ctl, side = false;  // side: a switch or number box sits to the right of the name, not under it
+    if (locked) el = ctl = h("input", { type: "text", id, value, disabled: true });
+    else if (value === "true" || value === "false") {
+      /* true/false: a switch with the word beside it, so the state is not shown by colour alone */
+      const word = h("span", { class: "muted small", "aria-hidden": "true" }, words(value));
+      el = h("input", { type: "checkbox", class: "switch", role: "switch", id, checked: value === "true",
+        onchange: () => { word.textContent = words(String(el.checked)); } });
+      ctl = h("div", { class: "ctl" }, el, word); side = true;
+    } else if (meta.options) {
+      const opts = meta.options.map((o) => Array.isArray(o) ? o : [o, o]);
+      if (!opts.some(([v]) => v === value)) opts.unshift([value, value]);  // a value the list doesn't know is kept, not changed
+      el = ctl = h("select", { id }, opts.map(([v, t]) => h("option", { value: v, selected: v === value }, t)));
+    } else if (/^-?\d+$/.test(value) || meta.min != null) {
+      el = ctl = h("input", { type: "number", class: "num", id, value, min: meta.min, max: meta.max }); side = true;
+    } else el = ctl = h("input", { type: "text", id, value });
+    el.dataset.orig = value; inputs[key] = el;
+    const desc = locked ? "Set on the server with MCSrcon." : meta.desc;
+    const flag = offSafe(key) ? h("span", { class: "flag" }, `⚠ Safe choice: ${words(PROP_SUGGEST[key])}`) : null;
+    return h("div", { class: "field prop" + (side ? " beside" : ""), "data-key": key },
+      h("label", { for: id }, h("span", { class: "prop-name" }, key), flag ? " " : null, flag),  // the space lets the flag drop below the name, instead of the name breaking at a hyphen
+      h("div", { class: "ctl-cell" }, ctl),
+      h("div", { class: "desc muted small" }, desc || ""),
+      meta.more ? h("details", { class: "more small" }, h("summary", {}, "More"), h("p", {}, meta.more)) : h("div"));
   }
-  const grid = (keys, inputs) => h("div", { class: "grid" }, keys.filter((k) => byKey[k]).map((k) => propField(k, inputs)));
+  const grid = (keys, inputs) => h("div", { class: "grid props" }, keys.filter((k) => byKey[k]).map((k) => propField(k, inputs)));
   function propForm(label, inputs, ...kids) {
     return h("form", { onsubmit: async (e) => {
       e.preventDefault();
       const values = {};
-      for (const [k, el] of Object.entries(inputs)) if (el.value !== el.dataset.orig) values[k] = el.value;
+      for (const [k, el] of Object.entries(inputs)) if (valueOf(el) !== el.dataset.orig) values[k] = valueOf(el);
       if (!Object.keys(values).length) return toast("Nothing changed");
       try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply.");
         /* redraw only when a warning or suggestion depends on what changed, so edits in the other cards are kept */
@@ -523,7 +771,10 @@ function propKit(s, info, redraw) {
   }
   const has = (g) => PROP_GROUPS[g].some((k) => byKey[k]);
   const section = (g, title, inputs) => has(g) ? [h("h3", { class: "group" }, title), grid(PROP_GROUPS[g], inputs)] : [];
-  return { byKey, propField, grid, propForm, has, section };
+  /* A folded group. It opens by itself when a setting in it is not the safe choice, so a changed value cannot hide. */
+  const fold = (g, title, inputs, open, ...extra) => has(g) ? h("details", { class: "fold", open: open || PROP_GROUPS[g].some(offSafe) },
+    h("summary", {}, h("h3", { class: "group inline" }, title)), ...extra, grid(PROP_GROUPS[g], inputs)) : null;
+  return { byKey, propField, grid, propForm, has, section, fold };
 }
 
 async function tabSettings(body, s) {
@@ -537,50 +788,84 @@ async function tabSettings(body, s) {
       h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`), " on the server computer. It keeps one final backup."));
     return;
   }
-  const { byKey, grid, propForm, has, section } = propKit(s, info, () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } });
-  const grouped = new Set(Object.values(PROP_GROUPS).flat());
+  const { byKey, grid, propForm, has, section, fold } = propKit(s, info, () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } });
+  if (!info.properties.length) {
+    body.append(runNote(s.name), h("div", { class: "card" }, h("h2", {}, "Game server"), h("p", { class: "muted" }, "No server.properties yet. It is created on first run.")));
+    return;
+  }
+  const card = (title, label, inputs, ...kids) => kids.some(Boolean) ? h("div", { class: "card" }, h("h2", {}, title), propForm(label, inputs, ...kids)) : null;
 
+  /* Card 1: what the server is called, what strangers can see, and the resource pack. */
   const mainIn = {};
-  const mainCard = info.properties.length
-    ? h("div", { class: "card" }, h("h2", {}, "Game server"), propForm("Save game server settings", mainIn,
-        ...section("identity", "Identity", mainIn),
-        h("p", { class: "muted small" }, "The picture in the players' server list is server-icon.png (64 × 64) in the server's folder."),
-        ...section("network", "Network and whitelist", mainIn),
-        ...section("performance", "Performance", mainIn)))
-    : h("div", { class: "card" }, h("h2", {}, "Game server"), h("p", { class: "muted" }, "No server.properties yet. It is created on first run."));
-  const worldIn = {};
-  const worldCard = has("world") || has("newworld") ? h("div", { class: "card" }, h("h2", {}, "World"), propForm("Save world settings", worldIn,
-    ...section("world", "World rules", worldIn),
-    ...section("newworld", "New world only", worldIn),
-    has("newworld") ? h("p", { class: "muted small" }, "These are read only when a world is made. Changing them does not change a world that already exists.") : null)) : null;
-  const packIn = {};
-  const packCard = has("pack") ? h("div", { class: "card" }, h("h2", {}, "Resource pack"), propForm("Save resource pack settings", packIn, grid(PROP_GROUPS.pack, packIn))) : null;
+  const mainCard = card("Server", "Save server settings", mainIn,
+    ...section("identity", "Identity", mainIn),
+    has("identity") ? h("p", { class: "muted small" }, "The picture in the players' server list is server-icon.png (64 × 64) in the server's folder.") : null,
+    fold("visibility", "Visibility", mainIn, false,
+      h("div", { class: "note warn small" }, "⚠ Caution: these decide what strangers can see about this server, even if they cannot join.")),
+    fold("pack", "Resource pack", mainIn, false));
 
+  /* Card 2: the rules of the world, and what is read only when a world is made (folded once a world exists). */
+  const worldIn = {};
+  const hasWorld = !!(info.detected && info.detected.world_mc);
+  const worldCard = card("World", "Save world settings", worldIn,
+    fold("newworld", "New world only", worldIn, !hasWorld,
+      h("p", { class: "muted small" }, "These are read only when a world is made. Changing them does not change a world that already exists.")),
+    ...section("world", "World rules", worldIn));
+
+  /* Card 3 */
+  const perfIn = {};
+  const perfCard = card("Performance", "Save performance settings", perfIn, has("performance") ? grid(PROP_GROUPS.performance, perfIn) : null);
+
+  /* Card 4: proxies, and everything else in the file. Remote control (RCON, management server) gets a note, not fields. */
+  const grouped = new Set(Object.values(PROP_GROUPS).flat());
+  const restKeys = info.properties.filter((p) => !grouped.has(p.key) && !p.locked).map((p) => p.key);
+  const remoteCount = info.properties.filter((p) => p.locked).length;
   const restIn = {};
-  const restKeys = info.properties.map((p) => p.key).filter((k) => !grouped.has(k));
   const restGrid = grid(restKeys, restIn);
   const filter = h("input", { type: "text", placeholder: "Filter settings…", "aria-label": "Filter settings" });
   filter.addEventListener("input", () => {
     const q = filter.value.toLowerCase();
     for (const d of restGrid.children) d.classList.toggle("hidden", !d.dataset.key.includes(q));
   });
-  const restCard = restKeys.length ? h("div", { class: "card" }, h("details", {}, h("summary", {}, h("h2", { class: "inline" }, "All settings"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
-    propForm("Save these settings", restIn, h("div", { class: "field" }, filter), restGrid))) : null;
-  const onlineOff = info.properties.some((p) => p.key === "online-mode" && p.value === "false");
+  const advanced = restKeys.length || remoteCount ? h("details", { class: "fold" },
+    h("summary", {}, h("h3", { class: "group inline" }, "Advanced"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
+    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are set on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ". They are not shown here.") : null,
+    restKeys.length ? h("div", { class: "field" }, filter) : null, restGrid) : null;
+  const netIn = {};
+  /* Bedrock players (Geyser + Floodgate) and a Velocity proxy: only places in the layout for now, not hooked up.
+     Later, ticking one sets it up and shows its few settings here (Geyser - Floodgate and Velocity milestones). */
+  const coming = (id, name, desc) => h("div", { class: "field prop beside" },
+    h("label", { for: id }, name, h("span", { class: "tag" }, "coming")),
+    h("div", { class: "ctl-cell" }, h("div", { class: "ctl" }, h("input", { type: "checkbox", class: "switch", role: "switch", id, disabled: true }),
+      h("span", { class: "muted small", "aria-hidden": "true" }, "off"))),
+    h("div", { class: "desc muted small" }, desc + " Not ready yet: this switch does nothing."),
+    h("div"));
+  const proxies = h("div", { class: "grid props" },
+    coming("geyser-soon", "Bedrock players (Geyser + Floodgate)", "Lets phone, tablet and console players join."),
+    coming("velocity-soon", "Behind a Velocity proxy", "Sets this server up to sit behind a Velocity proxy on this computer."));
+  const netCard = card("Networking and advanced", "Save these settings", netIn,
+    fold("network", "Networking and proxies", netIn, false), proxies, advanced);
+  Object.assign(netIn, restIn);  // one form, one Save button for both folds
+
+  const onlineOff = byKey["online-mode"] && byKey["online-mode"].value === "false";
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is false: the server does not check players against Mojang, so anyone can join as any name, including an operator's. Use this only on purpose, for example behind a trusted proxy.") : null;
   // No delete button on purpose (#1): deleting is done on the server computer, where it asks for the name typed.
   const deleteNote = h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`),
     " on the server computer. It keeps one final backup.");
-  body.append(...[runNote(s.name), onlineNote, mainCard, worldCard, packCard, restCard, deleteNote].filter(Boolean));
+  body.append(...[runNote(s.name), onlineNote, mainCard, worldCard, perfCard, netCard, deleteNote].filter(Boolean));
 }
 
 /* ---------- players panel: on the right of a server's page on wide screens, a panel from the players button on narrow ones ----------
-   For now it holds the whitelist, the player limits and the shutdown messages. Who is online and the tick rate come later (#54, #64). */
+   Three tabs that share one place: Online (who is on now; #54 step 3, later), Whitelist (look a player up, see their
+   skin, then add; the list with faces and Remove) and Settings (player limits and the shutdown messages). */
+const PLAYER_TABS = [["online", "Online"], ["whitelist", "Whitelist"], ["settings", "Settings"]];
 async function fillPlayers(s) {
   const panel = document.getElementById("players");
   if (!panel) return;
   const close = h("button", { class: "btn small players-close", onclick: () => togglePlayers(false, true) }, "Close");
-  const top = h("div", { class: "row" }, h("h2", { class: "grow" }, "Players"), close);
+  /* The title carries the same icon as the players button, and how many are on now ("3 / 20") once it is known. */
+  const count = h("span", { class: "pcount muted" });
+  const top = h("div", { class: "row" }, h("h2", { class: "grow ptitle" }, icon("players"), "Players", count), close);
   panel.replaceChildren(top, h("p", { class: "muted small" }, "Loading…"));
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { panel.replaceChildren(top, h("p", { class: "err" }, e.message)); return; }
@@ -590,20 +875,178 @@ async function fillPlayers(s) {
     return;
   }
   const { grid, propForm, has } = propKit(s, info);
-  const pname = h("input", { type: "text", maxlength: "16", placeholder: "Minecraft name", "aria-label": "Minecraft name" });
-  const pop = h("input", { type: "checkbox", id: "pop" });
-  const addPlayer = h("form", { onsubmit: async (e) => {
-    e.preventDefault(); if (!pname.value.trim()) return;
-    try { const r = await api("POST", `/api/instances/${s.name}/players`, { name: pname.value.trim(), op: pop.checked }); toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`); pname.value = ""; pop.checked = false; } catch (x) { toast(x.message, true); }
-  } }, h("p", { class: "muted small" }, "The whitelist is on: only these players can join. Names are checked with Mojang."),
-    h("div", { class: "field" }, pname), h("div", { class: "row" }, h("label", { for: "pop", class: "grow" }, pop, " Operator"), h("button", { class: "btn primary", type: "submit" }, "Add player")));
   const playIn = {};
-  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player limits"), grid(PROP_GROUPS.players, playIn)) : null;
+  const limits = has("players") ? propForm("Save player settings", playIn, h("h3", { class: "group" }, "Player rules"), grid(PROP_GROUPS.players, playIn)) : null;
   const f = serviceFields(info);
   const shut = serviceForm(s, f, ["TIMER", "SIGNOFF", "SAVEnX"], "Save shutdown messages",
     h("h3", { class: "group" }, "When the server shuts down"),
     f.fld("TIMER", "Warning (seconds)"), f.fld("SIGNOFF", "Warning message", "@TIMER@ becomes the seconds"), f.fld("SAVEnX", "Goodbye message"));
-  panel.replaceChildren(...[top, h("p", { class: "muted small" }, "Who is online will show here once the server can report it."), addPlayer, limits, shut].filter(Boolean));
+  const pages = {
+    online: h("div", {}, h("p", { class: "muted small" }, "Who is online will show here once the server can report it.")),
+    whitelist: whitelistPage(s, info, count),
+    settings: h("div", {}, ...[limits, shut].filter(Boolean)),
+  };
+  const pick = panel.dataset.tab && pages[panel.dataset.tab] ? panel.dataset.tab : "whitelist";
+  const tabs = h("div", { class: "tabs ptabs", role: "tablist", "aria-label": "Players" });
+  const show = (id, focus) => {
+    panel.dataset.tab = id;
+    for (const b of tabs.children) { const on = b.dataset.id === id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
+    for (const [k, el] of Object.entries(pages)) el.hidden = k !== id;
+  };
+  PLAYER_TABS.forEach(([id, label], i) => tabs.append(h("button", { class: "tab", role: "tab", id: `ptab-${id}`, "aria-controls": `ppage-${id}`, "data-id": id,
+    onclick: () => show(id),
+    /* arrow keys move between tabs, as screen reader users expect from a tab list */
+    onkeydown: (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); show(PLAYER_TABS[(i + d + PLAYER_TABS.length) % PLAYER_TABS.length][0], true); } } }, label)));
+  for (const [k, el] of Object.entries(pages)) { el.id = `ppage-${k}`; el.setAttribute("role", "tabpanel"); el.setAttribute("aria-labelledby", `ptab-${k}`); }
+  panel.replaceChildren(h("div", { class: "phead" }, top, tabs), ...Object.values(pages));  // the heading and tabs stay at the top while the panel scrolls
+  show(pick);
+}
+
+/* The Whitelist tab. Adding is two steps on purpose (#54): look the player up, see their skin, name and UUID, and
+   only then add. A name typed wrong, or a name that looks like someone else's, shows up as a stranger's skin. */
+function whitelistPage(s, info, count) {
+  const page = h("div", {});
+  const status = h("p", { class: "muted small" });
+  /* The whitelist switches (white-list, enforce-whitelist) live here and nowhere else. Saving one redraws the line
+     above, through propKit's redraw (it fires for settings that have a suggested value). */
+  const wlIn = {}, wlKit = propKit(s, info, () => loadList());
+  const switches = PROP_GROUPS.whitelist && wlKit.has("whitelist") ? wlKit.propForm("Save whitelist settings", wlIn, wlKit.grid(PROP_GROUPS.whitelist, wlIn)) : null;
+  const list = h("ul", { class: "plist", "aria-label": "On the whitelist" }, h("li", { class: "muted small" }, "Loading…"));
+  const query = h("input", { type: "text", maxlength: "36", placeholder: "Name or UUID", "aria-label": "Minecraft name or UUID", autocomplete: "off", spellcheck: "false" });
+  const found = h("div", { class: "found", "aria-live": "polite" });
+  const lookup = h("form", { class: "row", onsubmit: async (e) => {
+    e.preventDefault();
+    const q = query.value.trim();
+    if (!q) return;
+    found.replaceChildren(h("p", { class: "muted small" }, "Looking up…"));
+    try { showFound(await api("GET", `/api/instances/${s.name}/players/lookup?q=${encodeURIComponent(q)}`)); } catch (x) { found.replaceChildren(h("p", { class: "err small" }, x.message)); }
+  } }, h("div", { class: "grow" }, query), h("button", { class: "btn primary", type: "submit" }, "Look up"));
+
+  function showFound(p) {
+    const op = h("input", { type: "checkbox", id: "pop", checked: p.op });
+    const fig = h("div", { class: "skinfig" });
+    if (p.skin) drawSkin(fig, p.skin, p.slim, p.name);
+    else fig.append(h("p", { class: "muted small" }, p.off ? "Skins are turned off in Magrathea's settings." : p.online_mode ? "No skin to show: this player uses a default skin, or Mojang could not be reached." : "No skin: online-mode is off, so players are not checked with Mojang."));
+    const add = h("button", { class: "btn primary", type: "button", onclick: async () => {
+      add.disabled = true;
+      try {
+        const r = await api("POST", `/api/instances/${s.name}/players`, { name: p.name, op: op.checked, uuid: p.uuid });
+        toast(r.live ? `Added ${r.name} through the server console. It is live now.` : `Added ${r.name}.`);
+        query.value = ""; found.replaceChildren(); setTimeout(loadList, r.live ? 1200 : 0);  // a running server writes its file a moment later
+      } catch (x) { toast(x.message, true); add.disabled = false; }
+    } }, p.listed ? `Update ${p.name}` : `Add ${p.name}`);
+    found.replaceChildren(h("div", { class: "bubble" },
+      fig,
+      h("div", { class: "pname" }, p.name),
+      h("div", { class: "uuid small" }, p.uuid),
+      p.listed || p.op ? h("p", { class: "small" }, `Already ${p.listed ? "on the whitelist" : ""}${p.listed && p.op ? " and " : ""}${p.op ? "an operator" : ""}.`) : null,
+      p.online_mode ? null : h("div", { class: "note warn small" }, "online-mode is off: this UUID is made from the name, and anyone can join with this name."),
+      h("p", { class: "muted small" }, "A skin can be copied, so it is a check, not proof. The UUID is what identifies the account."),
+      h("div", { class: "field" }, h("label", { for: "pop" }, op, " Operator")),
+      h("div", { class: "row end" }, h("button", { class: "btn", type: "button", onclick: () => { found.replaceChildren(); query.focus(); } }, "Cancel"), add)));
+    add.focus();
+  }
+
+  async function loadList() {
+    let r;
+    try { r = await api("GET", `/api/instances/${s.name}/players`); } catch (x) { list.replaceChildren(h("li", { class: "err small" }, x.message)); return; }
+    showCount(r);
+    /* What the whitelist does right now goes in the white-list switch's own description; the line above the
+       switches is only used when this server's file has no white-list key to show. */
+    const said = r.whitelist ? "On: only these players can join. Leave it on unless you know why."
+      : "Off: anyone can join. This list does nothing until it is turned back on.";
+    const desc = switches && switches.querySelector('[data-key="white-list"] .desc');
+    if (desc) { desc.textContent = said; status.hidden = true; } else status.textContent = "The whitelist is " + said.charAt(0).toLowerCase() + said.slice(1);
+    if (!r.players.length) { list.replaceChildren(h("li", { class: "muted small" }, "Nobody yet.")); return; }
+    const faces = [];
+    list.replaceChildren(...r.players.map((p) => {
+      const face = h("span", { class: "face" });
+      if (r.online_mode) faces.push([face, p]);
+      return h("li", { class: "prow" }, face,
+        h("span", { class: "grow pinfo" }, h("span", { class: "pname" }, p.name || "(no name)"), " ", p.op ? h("span", { class: "badge small" }, "Op") : null, p.listed ? null : h("span", { class: "muted small" }, " not on the whitelist"),
+          h("span", { class: "uuid small" }, p.uuid)),
+        h("button", { class: "btn small danger", "aria-label": `Remove ${p.name}`, onclick: () => removePlayer(p) }, "Remove"));
+    }));
+    /* Faces come one at a time after the list is up, so a slow answer from Mojang never holds up the list. */
+    for (const [face, p] of faces) {
+      if (!face.isConnected) return;
+      try { const sk = await api("GET", `/api/skins/${p.uuid}`); if (sk.off) return; if (sk.skin) drawFace(face, sk.skin, p.name); } catch { /* the name is still there */ }
+    }
+  }
+
+  function showCount(r) {
+    const on = r.online != null;
+    count.textContent = on ? `${r.online}${r.max ? " / " + r.max : ""}` : "";
+    count.title = on ? `${r.online} on now${r.max ? ", room for " + r.max : ""}` : "";
+    count.setAttribute("aria-label", count.title);
+  }
+  /* The count is asked for again every 30 seconds while this panel is on the page. */
+  const tick = setInterval(async () => {
+    if (!page.isConnected) { clearInterval(tick); return; }
+    try { showCount(await api("GET", `/api/instances/${s.name}/players`)); } catch { /* keep the last number */ }
+  }, 30000);
+
+  async function removePlayer(p) {
+    if (!confirm(`Remove ${p.name} from the whitelist${p.op ? " and the operator list" : ""}? They will not be able to join.`)) return;
+    try { const r = await api("POST", `/api/instances/${s.name}/players/remove`, { uuid: p.uuid }); toast(r.live ? `Removed ${r.name} through the server console.` : `Removed ${r.name}.`); setTimeout(loadList, r.live ? 1200 : 0); } catch (x) { toast(x.message, true); }
+  }
+
+  page.append(...[status, switches, lookup, found].filter(Boolean), h("h3", { class: "group" }, "On the list"), list);
+  loadList();
+  return page;
+}
+
+/* Skins are drawn here from the 64 x 64 skin picture, part by part, so the page needs nothing from outside.
+   Each body part is a rectangle in the picture (the layout Minecraft uses); the outer layer (hat, jacket, sleeves,
+   trousers) is drawn on top of the base layer. Old 64 x 32 skins have no left arm or leg: the right ones are mirrored. */
+function skinImage(src) {
+  return new Promise((ok, bad) => { const img = new Image(); img.onload = () => ok(img); img.onerror = bad; img.src = src; });
+}
+function skinCanvas(w, hgt, scale, label) {
+  const c = h("canvas", { width: w * scale, height: hgt * scale, role: "img", "aria-label": label });
+  const ctx = c.getContext("2d");
+  ctx.imageSmoothingEnabled = false;
+  return [c, ctx];
+}
+function part(ctx, img, scale, sx, sy, w, hgt, dx, dy, mirror) {
+  ctx.save();
+  if (mirror) { ctx.translate((dx + w) * scale, dy * scale); ctx.scale(-1, 1); ctx.drawImage(img, sx, sy, w, hgt, 0, 0, w * scale, hgt * scale); }
+  else ctx.drawImage(img, sx, sy, w, hgt, dx * scale, dy * scale, w * scale, hgt * scale);
+  ctx.restore();
+}
+async function drawFace(box, src, name) {
+  let img; try { img = await skinImage(src); } catch { return; }
+  const [c, ctx] = skinCanvas(8, 8, 4, `${name}'s face`);
+  part(ctx, img, 4, 8, 8, 8, 8, 0, 0); part(ctx, img, 4, 40, 8, 8, 8, 0, 0);
+  box.replaceChildren(c);
+}
+async function drawSkin(box, src, slim, name) {
+  let img; try { img = await skinImage(src); } catch { box.append(h("p", { class: "muted small" }, "The skin picture could not be read.")); return; }
+  const old = img.height === 32, aw = slim ? 3 : 4, sc = 5;
+  /* one limb: its picture's corner (ox, oy), width w; front or back face of it */
+  const limb = (ctx, ox, oy, w, back, dx, dy, mirror) => part(ctx, img, sc, back ? ox + 8 + w : ox + 4, oy + 4, w, 12, dx, dy, mirror);
+  const view = (back) => {
+    const [c, ctx] = skinCanvas(16, 32, sc, `${name}'s skin, ${back ? "back" : "front"}`);
+    const L = 4 - aw, R = 12;  // where the arms go: the arm on the viewer's left, and on the right
+    for (const layer of [0, 1]) {
+      const o = layer * 16;  // the outer layer sits 16 rows below the base one (or, for the head, 32 columns across)
+      part(ctx, img, sc, (back ? 24 : 8) + layer * 32, 8, 8, 8, 4, 0);  // head (old skins have the hat layer too)
+      if (old && layer) break;  // ...but nothing else on the outer layer
+      part(ctx, img, sc, back ? 32 : 20, 20 + o, 8, 12, 4, 8);  // body
+      /* right arm/leg: corner (40,16)/(0,16), outer layer 16 lower. Left: (32,48)/(16,48), outer (48,48)/(0,48). */
+      const rArm = [40, 16 + o], rLeg = [0, 16 + o];
+      const lArm = old ? rArm : layer ? [48, 48] : [32, 48], lLeg = old ? rLeg : layer ? [0, 48] : [16, 48];
+      if (!back) {  // facing us: their right is on our left
+        limb(ctx, ...rArm, aw, false, L, 8); limb(ctx, ...lArm, aw, false, R, 8, old);
+        limb(ctx, ...rLeg, 4, false, 4, 20); limb(ctx, ...lLeg, 4, false, 8, 20, old);
+      } else {
+        limb(ctx, ...lArm, aw, true, L, 8, old); limb(ctx, ...rArm, aw, true, R, 8);
+        limb(ctx, ...lLeg, 4, true, 4, 20, old); limb(ctx, ...rLeg, 4, true, 8, 20);
+      }
+    }
+    return c;
+  };
+  box.replaceChildren(view(false), view(true));
 }
 const playersOpen = () => !!document.querySelector(".shell.players-open");
 function togglePlayers(open = !playersOpen(), refocus = false) {
@@ -1060,18 +1503,20 @@ async function openSettings() {
     catch (e) { box.checked = !box.checked; toast(e.message, true); }
     box.disabled = false;
   } }); return box; };
-  const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say");
+  const eulaCheck = serverSwitch("eula_check"), eulaSay = serverSwitch("eula_say"), skins = serverSwitch("player_skins");
   const bg = modal(h("div", {}, h("h2", {}, "Settings"),
-    h("div", { class: "field" }, h("label", { class: "chip" }, season, " Christmas colours"),
+  h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.\n These settings are for the server unless noted.`),
+    h("div", { class: "field" }, h("label", { class: "chip" }, season, " Seasonal colours"),
       h("div", { class: "muted small" }, "Shown from 1 December to 1 January. Remembered in this browser only.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, releases, " Tell me when a new Magrathea is out"),
-      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. Once a day the server asks GitHub (api.github.com) for the list of releases. Nothing is downloaded or installed. This setting is for everyone who uses this page.`)),
+      h("div", { class: "muted small" }, `You have Magrathea ${state.settings.version || "unknown"}. This checks GitHub (api.github.com) once a day for the list of releases. Nothing is downloaded or installed.`)),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaCheck, " Tell me when Mojang changes the Minecraft EULA"),
-      h("div", { class: "muted small" }, "Once a day the server reads the EULA page (minecraft.net). If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server. This setting is for everyone who uses this page.")),
+      h("div", { class: "muted small" }, "Checks the EULA (minecraft.net) once a day. If the text has changed, your servers keep running as they are; you are asked to accept the new text when you next make a server.")),
     h("div", { class: "field" }, h("label", { class: "chip" }, eulaSay, " Also tell players in game when the EULA changes"),
       h("div", { class: "muted small" }, "Sends one message to everyone on each running server, not just operators. Off by default.")),
+    h("div", { class: "field" }, h("label", { class: "chip" }, skins, " Show players' skins"),
+      h("div", { class: "muted small" }, "In the players panel, so you can see who a name belongs to before you add them. Skins are fetched from Mojang (sessionserver.mojang.com, textures.minecraft.net) and cached for an hour. Off: only names and UUIDs are shown.")),
     h("p", { class: "small" }, state.settings.curseforge_available ? "Mod search: Modrinth and CurseForge." : "Mod search: Modrinth. CurseForge is not available: the operator can add a key on the server with sudo MCScred set curseforge."),
-    h("p", { class: "muted small" }, `This interface is listening on ${state.settings.listen}:${state.settings.port}.`),
     Object.keys(dismissed()).length ? h("div", { class: "row" }, h("span", { class: "muted small grow" }, "Notices you have hidden stay hidden in this browser."),
       h("button", { class: "btn small", onclick: (e) => { try { localStorage.removeItem("mcs-dismissed"); } catch { /* nothing stored */ } e.target.disabled = true; e.target.textContent = "Shown again"; refreshNotices(); } }, "Show hidden notices again")) : null,
     h("div", { class: "row end" }, h("button", { class: "btn", onclick: () => { bg.remove(); openHelp(); } }, "Help"),
@@ -1083,7 +1528,7 @@ async function openSettings() {
    read from the server, so the page and MCShelp always say the same thing. Text in `backticks` is shown as code. */
 const HELP_PAGE = [
   "Start, stop and restart a server, and watch and type in its console.",
-  "Change the game and server settings, and add players to the whitelist (Players).",
+  "Change the game and server settings, and look players up (with their skin) before adding them to the whitelist (Players).",
   "Pick the server software, and find, add, update and remove mods (Mods & jar).",
   "Upload jars and config files, and delete them (Files).",
   "Make, restore and test backups, and set when they run (Backups).",

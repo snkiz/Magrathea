@@ -28,6 +28,7 @@ mcs.json records which hash each file passed ("checked"), so the web page can sh
 from __future__ import annotations
 
 import argparse
+import base64
 import glob
 import gzip
 import hashlib
@@ -67,6 +68,8 @@ ALLOWED_HOSTS = {
     "api.modrinth.com", "cdn.modrinth.com",
     "api.curseforge.com", "edge.forgecdn.net", "mediafilez.forgecdn.net",
     "api.mojang.com",
+    # player faces (#54): the profile names the skin, the skin picture is on Mojang's texture host
+    "sessionserver.mojang.com", "textures.minecraft.net",
 }
 MAX_DOWNLOAD = 2 << 30  # 2 GiB
 
@@ -75,6 +78,8 @@ MAX_DOWNLOAD = 2 << 30  # 2 GiB
 PLATFORMS = {
     "mojang": {"base": "https://piston-meta.mojang.com", "cache": 0},
     "mojang-profile": {"base": "https://api.mojang.com", "cache": 0},
+    # 0 here because player_skin() keeps its own answers (the picture too) for SKIN_CACHE seconds
+    "mojang-session": {"base": "https://sessionserver.mojang.com", "cache": 0},
     "paper": {"base": "https://fill.papermc.io/v3/projects/paper", "cache": 300},
     "folia": {"base": "https://fill.papermc.io/v3/projects/folia", "cache": 300},
     "velocity": {"base": "https://fill.papermc.io/v3/projects/velocity", "cache": 300},
@@ -1469,6 +1474,89 @@ def lookup_player(name: str, online: bool) -> tuple[str, str]:
     return _dashed(r["id"].lower()), str(r.get("name") or name)
 
 
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{4}-?[0-9a-fA-F]{12}$")
+NO_SUCH_UUID = "Mojang has no player with that UUID. Check it, or search by name."
+
+
+def lookup_uuid(uuid: str) -> tuple[str, str]:
+    """A UUID -> (dashed uuid, the name that account has now). Only for online-mode servers: an offline server
+    makes its own UUIDs from names, so a Mojang UUID means nothing there."""
+    if not UUID_RE.match(uuid or ""):
+        raise McsError("a UUID is 32 letters a-f and numbers, with or without dashes")
+    plain = uuid.replace("-", "").lower()
+    prof = _session_profile(plain)
+    if not prof:
+        raise McsError(NO_SUCH_UUID)
+    return _dashed(plain), str(prof.get("name") or "")
+
+
+def _session_profile(plain: str) -> dict | None:
+    """Mojang's session profile for a UUID (no dashes): name and textures. None when there is no such player."""
+    try:
+        r = api_get("mojang-session", f"/session/minecraft/profile/{plain}")
+    except ValueError:  # empty body: no such player
+        return None
+    except NotFound:
+        return None
+    if not isinstance(r, dict) or str(r.get("id", "")).lower() != plain or not PLAYER_RE.match(str(r.get("name", ""))):
+        return None
+    return r
+
+
+SKIN_CACHE = 3600  # seconds a looked-up skin is reused, so opening the players list again does not ask Mojang again
+SKIN_MAX = 64 << 10  # a skin is a 64 x 64 picture, a few KB; anything bigger is not a skin
+SKIN_URL_RE = re.compile(r"^https?://textures\.minecraft\.net/texture/([0-9a-f]{16,128})$")
+_skins: dict[str, tuple[float, dict]] = {}
+
+
+def player_skin(uuid: str) -> dict:
+    """-> {"uuid", "name", "png": bytes or None, "slim": bool} for an online player.
+    png is None when the player uses a default skin (Mojang sends no picture for those).
+    Only two hosts are ever asked, both Mojang's, and the picture's address must be on the texture host."""
+    if not UUID_RE.match(uuid or ""):
+        raise McsError("a UUID is 32 letters a-f and numbers, with or without dashes")
+    plain = uuid.replace("-", "").lower()
+    hit = _skins.get(plain)
+    if hit and time.monotonic() - hit[0] < SKIN_CACHE:
+        return hit[1]
+    prof = _session_profile(plain)
+    if not prof:
+        raise McsError(NO_SUCH_UUID)
+    out = {"uuid": _dashed(plain), "name": prof["name"], "png": None, "slim": False}
+    textures = {}
+    for p in prof.get("properties") or []:
+        if isinstance(p, dict) and p.get("name") == "textures":
+            try:
+                textures = json.loads(base64.b64decode(str(p.get("value", ""))))
+            except (ValueError, TypeError):
+                textures = {}
+    skin = (textures.get("textures") or {}).get("SKIN") if isinstance(textures, dict) else None
+    if isinstance(skin, dict):
+        m = SKIN_URL_RE.match(str(skin.get("url", "")))
+        if m:  # Mojang still writes http:// here; ask for the same picture over https
+            out["png"] = _skin_png(f"https://textures.minecraft.net/texture/{m.group(1)}")
+            out["slim"] = (skin.get("metadata") or {}).get("model") == "slim"
+    if len(_skins) > 500:  # a small server never gets near this; it only stops the memory growing for ever
+        _skins.clear()
+    _skins[plain] = (time.monotonic(), out)
+    return out
+
+
+def _skin_png(url: str) -> bytes | None:
+    """Fetch a skin picture. Kept only if it is a PNG the size of a skin (64 x 64, or 64 x 32 for old ones)."""
+    check_url(url)
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "image/png"})
+    try:
+        with _opener.open(req, timeout=30) as r:
+            data = r.read(SKIN_MAX + 1)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None  # the face is a nice-to-have: the name and UUID still show
+    if len(data) > SKIN_MAX or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    return data if (width, height) in ((64, 64), (64, 32)) else None
+
+
 def _load_list(path: Path) -> list:
     if not path.is_file():
         return []
@@ -1479,11 +1567,30 @@ def _load_list(path: Path) -> list:
     return data if isinstance(data, list) else []
 
 
-def add_player(d: Path, name: str, op: bool = False) -> dict:
+def find_player(query: str, online: bool) -> tuple[str, str]:
+    """A name or a UUID, as typed in the players panel -> (dashed uuid, exact name)."""
+    query = (query or "").strip()
+    if UUID_RE.match(query):
+        if not online:
+            raise McsError("This server has online-mode off, so it knows players by name only. Type the name.")
+        return lookup_uuid(query)
+    return lookup_player(query, online)
+
+
+def check_expected(uuid: str, expect: str | None) -> None:
+    """The panel shows a player before adding them and sends back the UUID it showed. If the name now points at
+    someone else (a renamed account, a typo fixed in between), stop rather than add a stranger."""
+    if expect and uuid.replace("-", "").lower() != expect.replace("-", "").lower():
+        raise McsError("That name now belongs to a different player than the one shown. Look it up again.")
+
+
+def add_player(d: Path, name: str, op: bool = False, expect: str | None = None) -> dict:
     """Whitelist a player (and optionally make them an operator). Works with the
-    server stopped; a running server needs 'whitelist reload' / a restart."""
+    server stopped; a running server needs 'whitelist reload' / a restart.
+    expect: the UUID the person saw before pressing Add (see check_expected)."""
     online = read_prop(d, "online-mode", "true").lower() != "false"
     uuid, exact = lookup_player(name, online)
+    check_expected(uuid, expect)
     wl = _load_list(d / "whitelist.json")
     if not any(e.get("uuid") == uuid for e in wl):
         wl.append({"uuid": uuid, "name": exact})
@@ -1497,6 +1604,39 @@ def add_player(d: Path, name: str, op: bool = False) -> dict:
         if (d / f).exists():
             os.chmod(d / f, 0o660)
     return {"name": exact, "uuid": uuid, "op": op, "online": online}
+
+
+def list_players(d: Path) -> list[dict]:
+    """Who is on the whitelist, with an op mark, read from the server's own files. Ops are listed too even when
+    they are not on the whitelist, because an operator can join a whitelisted server anyway."""
+    out: dict[str, dict] = {}
+    for e in _load_list(d / "whitelist.json"):
+        if isinstance(e, dict) and UUID_RE.match(str(e.get("uuid", ""))):
+            out[e["uuid"].lower()] = {"uuid": e["uuid"].lower(), "name": str(e.get("name", ""))[:16], "op": False,
+                                      "listed": True}
+    for e in _load_list(d / "ops.json"):
+        if isinstance(e, dict) and UUID_RE.match(str(e.get("uuid", ""))):
+            row = out.setdefault(e["uuid"].lower(), {"uuid": e["uuid"].lower(), "name": str(e.get("name", ""))[:16],
+                                                     "listed": False})
+            row["op"] = True
+    return sorted(out.values(), key=lambda r: r["name"].lower())
+
+
+def remove_player(d: Path, uuid: str) -> dict:
+    """Take a player off the whitelist AND the operator list (an op can join a whitelisted server anyway, so
+    leaving them op would not keep them out). Server stopped; a running one is told through its console."""
+    uuid = uuid.lower()
+    gone = None
+    for f in ("whitelist.json", "ops.json"):
+        rows = _load_list(d / f)
+        keep = [e for e in rows if not (isinstance(e, dict) and str(e.get("uuid", "")).lower() == uuid)]
+        if len(keep) != len(rows):
+            gone = gone or next(e for e in rows if isinstance(e, dict) and str(e.get("uuid", "")).lower() == uuid)
+            write_atomic(d / f, json.dumps(keep, indent=2) + "\n")
+            os.chmod(d / f, 0o660)
+    if not gone:
+        raise McsError("that player is not on the whitelist or the operator list")
+    return {"uuid": uuid, "name": str(gone.get("name", ""))}
 
 
 def used_ports(skip: str | None = None) -> dict[int, str]:

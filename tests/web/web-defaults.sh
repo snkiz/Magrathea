@@ -31,6 +31,22 @@ req POST /api/instances/wd1/players '{"name":"Notch"}'; want "re-adding is harml
 test "$(grep -c '"uuid"' $I/wd1/whitelist.json)" = 1 && pass "no duplicate entry" || bad "duplicate whitelist entry"
 req POST /api/instances/wd1/players '{"name":"jeb_"}'; want "add a second player" 200 '"name": "jeb_"'
 req POST /api/instances/wd1/players '{"name":"../../etc"}'; want "junk name refused" 400
+
+# #54: look a player up (by name or UUID) before adding; the add carries the UUID that was shown
+req GET "/api/instances/wd1/players/lookup?q=jeb_"; want "look up by name" 200 '"name": "jeb_"'
+JEB=$(grep -o '"uuid": "[0-9a-f-]*"' <<<"$BODY" | head -1 | grep -o '[0-9a-f-]\{36\}')
+grep -q '"listed": true' <<<"$BODY" && pass "look-up says jeb_ is already listed" || bad "look-up did not see jeb_ on the list"
+req GET "/api/instances/wd1/players/lookup?q=${JEB//-/}"; want "look up by UUID without dashes" 200 '"name": "jeb_"'
+grep -q '"skin": "data:image/png;base64,' <<<"$BODY" && pass "the skin came back as a picture" || echo "note: no skin picture (default skin or Mojang slow)"
+req GET "/api/instances/wd1/players/lookup?q=../../etc"; want "junk look-up refused" 400
+req POST /api/instances/wd1/players '{"name":"Notch","uuid":"00000000-0000-0000-0000-000000000000"}'; want "add refused when the UUID is not the one shown" 400 "different player"
+req GET /api/instances/wd1/players; want "the list has both players" 200 '"name": "jeb_"'
+req POST /api/instances/wd1/players/remove "{\"uuid\":\"$JEB\"}"; want "remove jeb_" 200
+grep -q "$JEB" $I/wd1/whitelist.json && bad "jeb_ still in whitelist.json" || pass "jeb_ gone from whitelist.json"
+req POST /api/instances/wd1/players/remove "{\"uuid\":\"$JEB\"}"; want "removing again is refused" 400
+req PUT /api/settings '{"player_skins":false}'; want "skins can be turned off" 200
+req GET "/api/skins/$JEB"; want "skins off: no picture" 200 '"off": true'
+req PUT /api/settings '{"player_skins":true}'; want "skins back on" 200
 req POST /api/instances/nope/players '{"name":"Notch"}'; want "unknown server 404" 404
 
 req PUT /api/instances/wd1/properties '{"values":{"server-port":"25565"}}'; want "port clash on edit refused" 400 "already used"

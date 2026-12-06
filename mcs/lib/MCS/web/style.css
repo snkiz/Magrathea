@@ -202,3 +202,129 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-fa
 .login .foot { border: 0; text-align: center; margin-top: 14px; padding: 0; }
 .login .foot p { margin-inline: auto; }
 .cl.err { color: var(--con-err); } .cl.warn { color: var(--con-warn); } .cl.chat { color: var(--con-chat); } .cl.join { color: var(--con-join); } .cl.dim { color: var(--con-dim); }
+/* ---------- players panel (#54): its tabs, the look-up bubble with the whole skin, and the whitelist rows ----------
+   Skins are tiny pictures drawn bigger: keep the pixels square and sharp, never smoothed. */
+.ptabs { margin: 8px 0 0; }
+.ptitle { display: flex; align-items: center; gap: 8px; }
+.pcount { margin-left: auto; font-size: .95rem; font-weight: 600; }
+.pcount:empty { display: none; }
+/* The panel's heading and tabs stay at its top while the rest scrolls under them. The negative margins stretch the
+   background over the panel's padding, so nothing shows through at the sides. */
+.phead { position: sticky; top: -16px; z-index: 1; margin: -16px -16px 12px; padding: 16px 16px 0; background: var(--panel); }
+.ptabs .tab { padding: 8px 10px; }
+.players canvas { image-rendering: pixelated; display: block; }
+.found:empty { display: none; }
+.bubble { position: relative; margin: 12px 0; padding: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.bubble::before { content: ""; position: absolute; top: -7px; left: 24px; width: 12px; height: 12px; background: var(--panel-2);
+  border-left: 1px solid var(--line); border-top: 1px solid var(--line); transform: rotate(45deg); }  /* the bubble's point, at the search box */
+.skinfig { display: flex; gap: 16px; justify-content: center; margin-bottom: 10px; }
+.pname { font-weight: 700; overflow-wrap: anywhere; }
+.uuid { font-family: var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.bubble .uuid { display: block; margin-bottom: 6px; user-select: all; }  /* one click selects the whole UUID, to copy */
+.plist { list-style: none; margin: 0; padding: 0; }
+.prow { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: 0; }
+.face { flex: none; width: 32px; height: 32px; border-radius: 4px; background: var(--panel-2); overflow: hidden; }
+.pinfo { min-width: 0; }
+.pinfo .uuid { display: block; font-size: .7rem; }
+.badge.small { padding: 0 6px; font-size: .7rem; }
+/* Wide screens: the panel stays put while the page scrolls, and scrolls on its own (Corey 2026-12-05). Sticky was not
+   enough: it lets go when the server's own page is short. Its grid column stays, empty, so nothing slides under it.
+   It runs the full height: where the footer is pinned, the footer stays under the left column (footer block, at the end). */
+@media (min-width: 1101px) {
+  .players { position: fixed; top: calc(var(--top-h) + 20px); bottom: 20px; right: 20px; width: 320px; max-height: none; overscroll-behavior: contain; }
+}
+
+/* server.properties settings (#15, #87). Each setting is four rows: name, box, one line on what it does, "More".
+   The grid shares those rows across a line of settings (subgrid), so boxes side by side stay level even when one
+   name or description wraps. */
+/* Columns at least 330px wide: three on a full-width laptop window (aimed at 115% scaling with 90% zoom), one on a
+   phone. Every setting name fits on one line beside its box; only the longest, entity-broadcast-range-percentage,
+   may break at a hyphen when the columns are near their narrowest. */
+.grid.props { row-gap: 0; column-gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); }
+.grid.props > .field.prop { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 4px; margin-bottom: 14px; }
+.field.prop > label { margin: 0; align-self: end; overflow-wrap: anywhere; }
+.field.prop .desc { line-height: 1.35; }
+@media (min-width: 801px) {  /* wide screens: the line is clamped at two; anything longer belongs in "More" */
+  .field.prop .desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+}
+.more > summary { color: var(--accent); width: max-content; }
+.more > p { margin: 4px 0 0; }
+input[type=number].num { max-width: 10rem; }
+/* a switch: a native checkbox drawn as a sliding pill, with "on"/"off" written beside it */
+.ctl { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+input.switch { appearance: none; width: 42px; height: 24px; margin: 0; flex: none; border-radius: 99px; background: var(--panel-2);
+  border: 1px solid var(--muted); position: relative; cursor: pointer; transition: background .15s; }
+input.switch::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--muted); transition: transform .15s; }
+input.switch:checked { background: var(--accent-fill); border-color: var(--accent-edge); }
+input.switch:checked::before { transform: translateX(18px); background: var(--accent-ink); }
+/* a setting that is not the safe choice: quiet, in the warning colour, with a sign and words so colour is not the only cue */
+.flag { margin-left: 8px; font-weight: 500; font-size: .78rem; color: var(--warn); white-space: nowrap; }
+.fold { margin-top: 6px; }
+.fold > summary { padding: 4px 0; }
+.fold > summary > h3.group { margin: 10px 0 8px; }
+.fold[open] > summary { margin-bottom: 4px; }
+.note.small { font-size: .85rem; }
+.field.prop .tag { margin-left: 8px; font-weight: 500; }
+input.switch:disabled { opacity: .5; cursor: not-allowed; }
+/* Switches and number boxes sit to the right of the name, centred on the name and its line; "More" goes under both. */
+.grid.props > .field.prop.beside { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-content: start; }
+.field.prop.beside > label { grid-column: 1; grid-row: 1; align-self: end; }
+.field.prop.beside > .desc { grid-column: 1; grid-row: 2 / 4; align-self: start; }
+.field.prop.beside > .ctl-cell { grid-column: 2; grid-row: 1 / 4; align-self: center; }
+.field.prop.beside > :last-child { grid-column: 1 / -1; grid-row: 4; }
+.field.prop.beside .ctl { min-height: 0; }
+.field.prop.beside input[type=number].num { width: 6rem; }  /* room for 8 digits (max-world-size) */
+.field.prop.beside .desc { display: block; overflow: visible; }  /* beside a box the line is narrower: never cut it */
+/* server page header: the title bar (icon, name, state, memory and disk) stays at the top while the page scrolls;
+   the controls under it (Start/Restart/Stop, start at boot, proxy, then the jar line) scroll with the page.
+   The title bar takes the page colour so what scrolls under it is hidden, and sits under the top bar (30). */
+.srv-head { position: sticky; top: var(--top-h); z-index: 25; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center; gap: 4px 12px; margin: -20px 0 0; padding: 14px 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.srv-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 8px;
+  background: var(--panel-2); border: 1px solid var(--line); image-rendering: pixelated; }  /* 64 x 64 icon, shown at 40 */
+.srv-head .srv-stats { grid-column: 2 / -1; margin-top: 0; }  /* under the name, out to the right edge */
+.srv-head .on-wide { display: none; }
+/* above the phone layout there is room for the bigger icon, beside both lines */
+@media (min-width: 801px) { .srv-icon { width: 48px; height: 48px; grid-row: span 2; } }
+@media (min-width: 1101px) {  /* wide: the players card is always open and shows who is online */
+  .srv-head .on-narrow { display: none; }
+  .srv-head .on-wide { display: inline; }
+  /* the players card shows no count (the server does not answer status pings): keep the status text here instead */
+  .srv-layout:has(#players .pcount:empty) .srv-head .on-narrow { display: inline; }
+  .srv-layout:has(#players .pcount:empty) .srv-head .on-wide { display: none; }
+}
+.srv-name { overflow-wrap: anywhere; }
+.srv-stats { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
+.srv-stats > .badge { margin-left: auto; }  /* the state sits at the right end of the line */
+.srv-controls { padding-top: 12px; }
+.srv-controls > .row { gap: 8px; }
+.srv-jar { margin-top: 8px; overflow-wrap: anywhere; }
+.srv-main > .tabs { margin-top: 4px; }  /* the tabs sit close under the version line */
+.fill-chip { border-style: dashed; }  /* fills the command box instead of sending */
+/* machine-wide stats in the top bar, at the right before the buttons: two rows of two, small */
+.sys-stats { display: grid; grid-template-columns: auto auto; gap: 0 14px; margin-right: 8px; font-size: .72rem; line-height: 1.35; white-space: nowrap; }
+@media (max-width: 760px) { .sys-stats { gap: 0 8px; font-size: .66rem; margin-right: 0; } .topbar { gap: 6px; padding: 0 10px; } }
+.srv-controls .note { margin: 10px 0 0; }
+/* AutoStart and Proxy stacked beside the Start/Restart/Stop buttons, same width so they line up */
+.status-stack { display: inline-grid; gap: 2px; margin-left: auto; }  /* right end of the row */
+.status-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); white-space: nowrap; }  /* text, not a button */
+@media (max-width: 800px) {
+  .srv-head { margin-top: -14px; padding-top: 10px; }
+  .srv-icon { width: 34px; height: 34px; }
+  .srv-controls > .row { flex-wrap: nowrap; gap: 6px; }  /* keep the indicators beside the buttons on a phone */
+  .srv-controls > .row > .btn { padding: 8px 10px; }
+}
+
+/* footer, wide and tall windows: pinned to the bottom of the window, tightened to three to five short lines.
+   The console measures it (fitConsole in app.js), so its height can follow the window width. */
+@media (min-width: 1101px) and (min-height: 700px) {
+  .foot { position: sticky; bottom: 0; z-index: 20; padding: 6px 16px; background: var(--panel);
+    font-size: .72rem; line-height: 1.4; display: flex; flex-wrap: wrap; align-content: center; column-gap: 1.5em; }
+  .foot p { margin: 0; max-width: none; }
+  .foot .links { margin: 0; }
+  .main { padding-bottom: 0; }  /* the console fills the window down to the footer, with no extra scroll */
+  /* On a server's page the footer stays under the left column, and the players card keeps the full height beside it. */
+  .shell:has(#players) .foot { margin-right: 360px; border-right: 1px solid var(--line); }
+}
