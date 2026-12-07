@@ -169,7 +169,7 @@ JOB=$(grep -o '"id": "[0-9a-f]*"' <<<"$BODY" | head -1 | cut -d'"' -f4)
 for i in $(seq 1 60); do sleep 2; req GET /api/jobs/$JOB; grep -q '"state": "running"' <<<"$BODY" || break; done
 grep -q '"state": "done"' <<<"$BODY" && pass "backup job finished" || bad "backup job" "$BODY"
 req GET /api/instances/smoke/backups; want "backup listed" 200 'smoke-'
-BK=$(grep -o 'smoke-[0-9-]*\(-live\)\?\.tar\.gz' <<<"$BODY" | head -1)  # a backup taken while running ends in -live
+BK=$(grep -o 'smoke-[0-9+-]*\(-live\)\?\.tar\.gz' <<<"$BODY" | head -1)  # ends in -live while running; zone may be +0000 (#19)
 CODE=$(curl -s -o "$J.tgz" -w '%{http_code}' -b "$J" "$B/api/instances/smoke/backups/$BK"); [[ $CODE == 200 ]] && tar -tzf "$J.tgz" | grep -q 'smoke/server.properties' && pass "backup downloads and contains the server" || bad "backup download ($CODE)"
 req DELETE /api/instances/smoke/backups/..%2F..%2Fetc%2Fpasswd; want "backup name traversal refused" 400
 req DELETE "/api/instances/smoke/backups/$BK"; want "delete backup" 200

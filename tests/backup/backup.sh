@@ -316,7 +316,7 @@ mb.set_state("bk3", last_test={"ok": True, "time": int(time.time()), "file": "x"
 EOF
 chmod 644 /tmp/bkx2.py
 as_mc "mkdir -p $I/bk3 && python3 -I /tmp/bkx2.py $LIBDIR" 2>&1 | grep -Ev '^copying|^saved|^testing|^Backup tested|^NOT copied|^nobody' | tally; rm -f /tmp/bkx2.py
-F3=$(ls -1 $BK | grep '^bk3-[0-9]\{8\}-[0-9]\{6\}\.tar\.gz$' | tail -1)
+F3=$(ls -1t $BK | grep -E '^bk3-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz$' | head -1)
 
 echo "-- a restore that dies partway (power cut, crash): tidied up by the timer"
 cat > /tmp/bkx3.py <<'EOF'
@@ -420,7 +420,7 @@ if [[ -d $I/smoke ]] && as_mc "grep -q '^SERVER=.*jar' $I/smoke/service.conf"; t
     T0=$(date +%s); mcb now smoke --warn 0 >/tmp/bk-smoke.out 2>&1; RC=$?
     [[ $RC == 0 ]] && grep -q "checked" /tmp/bk-smoke.out && pass "backup of a running server succeeded" || bad "smoke backup failed" "$(tail -5 /tmp/bk-smoke.out)"
     systemctl is-active --quiet MCS@smoke && pass "server was started again afterwards ($(( $(date +%s) - T0 ))s total)" || bad "server not running after backup"
-    SF=$(ls -1t $BK | grep '^smoke-[0-9]\{8\}-[0-9]\{6\}\.tar\.gz$' | head -1)
+    SF=$(ls -1t $BK | grep -E '^smoke-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz$' | head -1)
     LV=$(grep '^level-name=' $I/smoke/server.properties | cut -d= -f2); tar -tzf $BK/$SF | grep -q "smoke/$LV/level.dat" && pass "the world ('$LV') is in the smoke backup" || bad "no world in $SF"
     systemctl stop MCS@smoke 2>/dev/null
   else
