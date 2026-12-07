@@ -189,6 +189,13 @@ for i in $(seq 1 30); do sleep 1; req GET /api/jobs/$JOB; grep -q '"state": "run
 grep -q '"state": "done"' <<<"$BODY" && pass "mod installed via job" || bad "install job" "$BODY"
 req POST /api/instances/smoke/mods '{"specs":["x; rm -rf /"]}'; want "shell metacharacters in mod spec refused" 400
 
+echo "-- newer server jar (#27)"
+req GET /api/instances/smoke/newer; want "the newer-jar check answers" 200 '"newer_mc"'
+req GET "/api/versions?type=vanilla&experimental=1"; want "experimental versions can be listed" 200
+grep -qE '"[0-9]+w[0-9]+[a-z]"|-pre[0-9]|-rc[0-9]' <<<"$BODY" && pass "the experimental list has snapshots or pre-releases" || bad "no snapshot in the experimental list"
+req GET "/api/versions?type=vanilla"; want "plain versions" 200
+grep -qE '"[0-9]+w[0-9]+[a-z]"|-pre[0-9]|-rc[0-9]' <<<"$BODY" && bad "a snapshot in the release list" || pass "the release list has releases only"
+
 echo "-- remote control settings are the owner's (MCSrcon)"
 RP=${DATA_DIR}/instance/smoke/server.properties
 su minecraft -s /bin/bash -c "sed -i '/^rcon.password=/d' $RP; echo 'rcon.password=s3cretvalue' >> $RP"
@@ -213,6 +220,7 @@ grep -qs abcdefghij1234 ${DATA_DIR}/.config/MCS/web.json && bad "a refused key r
 req PUT /api/settings '{"release_check":false}'; want "the release check can be turned off" 200 '"release_check": false'
 req PUT /api/settings '{"release_check":"no"}'; want "a yes/no setting refuses text" 400
 req PUT /api/settings '{"release_check":true}'; want "and turned back on" 200 '"release_check": true'
+req GET /api/settings; want "the page is told the server's time zone (#19)" 200 '"tz": {'
 req GET /api/help; want "the help box gets the text MCShelp prints (#35)" 200 'MCShelp'
 req GET "/api/help?file=../../../etc/passwd"; want "the help route ignores anything in the request" 200 'MCShelp'
 req POST /api/instances '{"name":"../x","agree":true}'; want "bad new-server name refused" 400

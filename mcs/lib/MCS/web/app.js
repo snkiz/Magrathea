@@ -1211,9 +1211,14 @@ async function tabMods(body, s) {
       ...(startMc && !list.includes(startMc) ? [startMc] : []).concat(list).map((v) => h("option", { value: v, selected: v === startMc }, v)),
     ].filter(Boolean));
     fill([]);
-    try { fill(await api("GET", `/api/versions?type=${typeSel.value || "vanilla"}`)); } catch (e) { toast(e.message, true); }
+    try { fill(await api("GET", `/api/versions?type=${typeSel.value || "vanilla"}${testing.checked ? "&experimental=1" : ""}`)); } catch (e) { toast(e.message, true); }
   }
-  typeSel.addEventListener("change", loadVersions); loadVersions();
+  /* Experimental builds (#27): off every time the tab is drawn, like test builds of mods. For test servers only. */
+  const testing = h("input", { type: "checkbox" });
+  const testingRow = h("div", {}, h("label", { class: "chip" }, testing, " Experimental builds (test servers only)"),
+    h("p", { class: "muted small" }, "Lists snapshots and pre-releases, and lets Paper and Fabric use their test builds. "
+      + "Not for a server people play on: they can damage worlds, and ViaVersion and most mods only catch up after a full release."));
+  typeSel.addEventListener("change", loadVersions); testing.addEventListener("change", loadVersions); loadVersions();
   /* Plain numbered releases only: for snapshots and the like, say nothing rather than guess. */
   const older = (a, b) => {
     if (![a, b].every((v) => /^\d+(\.\d+)+$/.test(v || ""))) return false;
@@ -1225,6 +1230,14 @@ async function tabMods(body, s) {
     if (!typeSel.value || !verSel.value) { toast("Choose a type and a version first.", true); return false; }
     return !older(verSel.value, found.world_mc) || confirm(`The world was last saved by Minecraft ${found.world_mc}. ${verSel.value} is older, and going backwards can damage it. Continue?`);
   };
+  /* Is a newer jar out (#27)? One calm line, filled in when the answer comes. It informs; nothing updates by itself. */
+  const newerLine = h("p", { class: "muted small" });
+  if (recorded) api("GET", `/api/instances/${s.name}/newer`).then((n) => {
+    const bits = [];
+    if (n.newer_mc) bits.push(`Minecraft ${n.newer_mc} is out (this server runs ${n.mc}). A world opened in a newer version cannot go back: back up first, and check that your ${isPlugin ? "plugins" : "mods"} and ViaVersion support it.`);
+    if (n.newer_build) bits.push(`A newer ${n.type === "paper" ? "Paper build" : "Fabric loader"} for ${n.mc} is out: ${n.newer_build} (this server has ${n.build}). Download ${n.mc} again to get it.`);
+    newerLine.textContent = bits.join(" ") || `Up to date: nothing newer than ${n.mc}${n.build ? ` (${n.build})` : ""}.`;
+  }).catch(() => { newerLine.textContent = "Could not check for a newer version right now."; });
   const guess = [found.type ? `${found.type} (from the server jar)` : "", found.mc ? `Minecraft ${found.mc} (from ${found.mc_from})` : ""].filter(Boolean).join(", ");
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
     recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""), " ",
@@ -1240,8 +1253,10 @@ async function tabMods(body, s) {
       h("button", { class: carried ? "btn" : "btn primary", disabled: serverBusy, title: serverBusy ? "Stop the server first" : false, onclick: () => {
         if (!picked()) return;
         if (info.mods && Object.keys(info.mods).length && !confirm("Changing the Minecraft version can break installed mods. Continue?")) return;
-        startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value }), refresh);
+        if (testing.checked && !confirm("Download an experimental build? Back up first: a world opened in a snapshot or pre-release may not open in a release again.")) return;
+        startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value, experimental: testing.checked }), refresh);
       } }, "Download")),
+    testingRow, newerLine,
     h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."),
     runtimeForm(s, info));
   body.append(jarCard);

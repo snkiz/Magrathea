@@ -52,7 +52,7 @@ EOF
 echo "-- a safe backup of a stopped server, checked"
 mcb now bk1 >/tmp/bk-now.out 2>&1; grep -q "checked" /tmp/bk-now.out && pass "backup made and checked" || bad "backup failed" "$(cat /tmp/bk-now.out)"
 F=$(ls -1 $BK | grep '^bk1-.*\.tar\.gz$' | head -1)
-[[ "$F" =~ ^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] && pass "clean backup has the plain name ($F)" || bad "unexpected name: $F"
+[[ "$F" =~ ^bk1-[0-9]{8}-[0-9]{6}[+-][0-9]{4}\.tar\.gz$ ]] && pass "clean backup's name carries its time zone ($F, #19)" || bad "unexpected name: $F"
 tar -tzf $BK/$F | grep -q 'bk1/world/level.dat' && pass "world is inside" || bad "level.dat missing"
 tar -tzf $BK/$F | grep -q 'libraries' && bad "libraries should be left out" || pass "libraries left out (they re-download)"
 mcb verify bk1 $F >/tmp/bk-v.out 2>&1 && pass "verify reads it back" || bad "verify failed" "$(cat /tmp/bk-v.out)"
@@ -87,7 +87,9 @@ echo "-- retention keeps the newest N, never touches quick copies"
 for n in 1 2 3 4 5 6 7 8 9; do cp $BK/$F $BK/bk1-2021010$n-000000.tar.gz; done
 cp $BK/$F $BK/bk1-20210101-000001-live.tar.gz; chown minecraft:minecraft $BK/bk1-2021*
 mcb schedule bk1 --keep 3 --weekly 0 >/dev/null; sleep 1.2; mcb now bk1 >/dev/null 2>&1
-test "$(ls $BK | grep -cE '^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$')" = 3 && pass "only the newest 3 clean backups kept" || bad "clean count: $(ls $BK | grep -cE '^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$')"
+# The copies above have old names (no zone): they are still read, and pruned in the same order.
+CLEAN='^bk1-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz$'
+test "$(ls $BK | grep -cE "$CLEAN")" = 3 && pass "only the newest 3 clean backups kept" || bad "clean count: $(ls $BK | grep -cE "$CLEAN")"
 test -f $BK/bk1-20210101-000001-live.tar.gz && pass "quick (live) copy left alone" || bad "live copy pruned"
 
 echo "-- a server seen for the first time is not reported as missed"
