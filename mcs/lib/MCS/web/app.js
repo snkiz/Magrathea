@@ -1517,9 +1517,10 @@ async function openCreate() {
     e.preventDefault(); err.textContent = "";
     try { await api("POST", "/api/instances", { name: name.value.trim(), agree: agree.checked, op_name: op.value.trim(), port: Number(port.value), seed: seed.value.trim() }); bg.remove(); await refreshServers(); location.hash = `#/s/${name.value.trim()}/mods`; toast("Server created. Pick its software next."); } catch (x) { err.textContent = x.message; }
   } }, h("h2", {}, "New server"),
+    h("p", { class: "muted small" }, "Create makes the server's folder and settings, not the world. The world is made the first time the server starts, so you can choose its software, mods and world settings before that."),
     h("div", { class: "field" }, h("label", { for: "nn" }, "Name"), name, h("div", { class: "muted small" }, "Letters, numbers, dot, underscore, dash.")),
-    h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later on the Settings tab.")),
-    h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It cannot be changed later for this world.")),
+    h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later in the Players panel.")),
+    h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It can be changed until the server's first start, not after.")),
     h("div", { class: "field" }, h("label", { for: "pt" }, "Game port"), port, h("div", { class: "muted small" }, "Each server needs its own. A port other than 25565 cuts down random scanner traffic, but it is not security.")),
     eula.agreed ? h("p", { class: "muted small" }, "You have already accepted the Minecraft EULA on this machine.")
       : h("div", { class: "field" }, h("label", {}, agree, " I accept the ", h("a", { href: eula.url, target: "_blank", rel: "noopener noreferrer" }, "Minecraft EULA ↗")), h("div", { class: "muted small" }, "Required by Mojang to run a server. Nothing is set without your yes.")),
