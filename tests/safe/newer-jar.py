@@ -72,6 +72,7 @@ check("Paper: on the newest stable build: nothing", n["newer_build"] == "")
 n = m.jar_news({"type": "fabric", "mc": "1.21.10", "jar": "fabric-server-mc.1.21.10-loader.0.17.3-launcher.1.1.0.jar"})
 check("Fabric: the loader is read from the name", n["build"] == "0.17.3")
 check("Fabric: a newer stable loader is news, the beta is not", n["newer_build"] == "0.18.0")
+check("an odd version in mcs.json is not sent anywhere", m.jar_news({"type": "paper", "mc": "1.21/../x"})["newer_mc"] == "")
 check("nothing recorded: nothing claimed", m.jar_news({})["newer_mc"] == "" and m.jar_news({})["newer_build"] == "")
 
 print(f"\nfailures: {failures}")

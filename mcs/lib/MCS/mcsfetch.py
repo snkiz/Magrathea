@@ -660,7 +660,7 @@ def jar_news(meta: dict) -> dict:
     snapshot or pre-release hears about those too. -> {type, mc, newer_mc, build, newer_build}"""
     kind, mc = meta.get("type", ""), meta.get("mc", "")
     out = {"type": kind, "mc": mc, "newer_mc": "", "build": current_build(meta), "newer_build": ""}
-    if kind not in JAR_TYPES or not mc:
+    if kind not in JAR_TYPES or not MC_VERSION_RE.fullmatch(mc):  # mcs.json can be edited: check before asking a site
         return out
     testing = not is_release(mc)
     every = list_versions(kind, experimental=True)  # the order of all of them says which is newer
