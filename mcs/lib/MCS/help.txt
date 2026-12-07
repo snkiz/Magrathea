@@ -56,6 +56,7 @@
 ##   MCSfetch search <text> --instance <instance>                               ##
 ##   MCSfetch add <instance> <mod> ...     # also fetches required mods         ##
 ##   MCSfetch list|update|remove <instance>                                     ##
+##   MCSfetch newer <instance>   # is a newer Minecraft or server build out?    ##
 ##   MCSfetch adopt <instance>   # track jars put in by hand, if recognised     ##
 ##   MCSfetch needs <instance> <jar>   # install what that mod needs            ##
 ##   MCSfetch keep <instance> <mod> [--off]   # skip your own build in updates  ##

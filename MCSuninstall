@@ -289,10 +289,10 @@ main () {
       [[ -n "$failed" ]] && break
       echo "final backup of $s (made and read back by the normal backup code)..."
       if ! as_mc "$prefix/bin/MCSbackup" now "$s" --warn 0; then failed=1; break; fi
-      # The newest plain backup of this server: <server>-YYYYmmdd-HHMMSS.tar.gz
-      local pattern; pattern=".*/$(printf '%s' "$s" | sed 's/[.]/\\./g')-[0-9]{8}-[0-9]{6}\.tar\.gz"
+      # The newest plain backup of this server: <server>-YYYYmmdd-HHMMSS<zone>.tar.gz (older ones: no zone)
+      local pattern; pattern=".*/$(printf '%s' "$s" | sed 's/[.]/\\./g')-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz"
       file="$(find "$mchome/backups/instance" -maxdepth 1 -type f -regextype posix-extended -regex "$pattern" \
-        -printf '%f\n' | sort | tail -n 1)"
+        -printf '%T@ %f\n' | sort -n | tail -n 1 | cut -d' ' -f2-)"
       [[ -n "$file" ]] || { echo "  could not find the backup it just made" >&2; failed=1; break; }
       # Copied as you, then checked again (gzip -t reads it end to end) now that it is in its new place.
       as_me cp -- "$mchome/backups/instance/$file" "$final/$file" && as_me gzip -t "$final/$file" ||

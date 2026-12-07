@@ -97,6 +97,8 @@ the management server, TLS or a reverse proxy.
       `NaN`/`Infinity`, bodies over the 1 MB cap (413), long or too many headers (431). (F-2, F-3, I-1)
 - [ ] Does every name (server, player, backup, file, mod) pass its pattern, and does every path stay inside its
       folder? Try `../`, encoded, null-byte and backslash variants against a canary file.
+- [ ] Does code that reads a date or number out of a file name survive a name that fits the pattern but means
+      nothing, such as month 13? Anyone who can write the folder (a mod, in `backups/`) can make one. (#19)
 - [ ] Can no value reach a unit file, a shell, the console or a properties file with a newline or a shell
       character in it?
 - [ ] Do uploads check what a file is (a jar is really a jar), not only its name, and land only in allowed folders?
@@ -116,8 +118,9 @@ the management server, TLS or a reverse proxy.
 
 ### Remote control (RCON and the management server)
 
-- [ ] Can the web page still not set or read `enable-rcon`, `rcon.*` or the management-server settings, with the
-      password masked? (F-1)
+- [ ] Can the web page still not set or read `enable-rcon`, `rcon.*` or the management-server settings (its TLS
+      settings included), with the password masked? (F-1)
+- [ ] Does any text still call the management server unencrypted when its TLS is on? RCON stays "unencrypted". (#75)
 - [ ] Is turning either on still owner-only (`sudo MCSrcon enable`), kept in the root-owned `/etc/MCS/remote.json`,
       applied by `MCS-run` at every start, with a loud log line while it is on?
 

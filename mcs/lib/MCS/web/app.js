@@ -502,28 +502,64 @@ function fitConsole() {
 }
 window.addEventListener("resize", fitConsole);
 
+/* ---------- times ---------- */
+/* Every time is shown on the server computer's clock, with its zone named (#19): backups run on the server's
+   clock, and someone using the page through a tunnel from elsewhere would otherwise see their own. t is seconds
+   since 1970, or a date text that carries its offset. */
+function fmtTime(t) {
+  const d = typeof t === "number" ? new Date(t * 1000) : new Date(t);
+  if (isNaN(d)) return String(t);
+  const tz = state.settings.tz || {};
+  const parts = { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
+  if (tz.name) {
+    try { return d.toLocaleString(undefined, { ...parts, timeZone: tz.name, timeZoneName: "short" }); } catch { /* a name this browser doesn't know */ }
+  }
+  if (typeof tz.offset !== "number") return d.toLocaleString(undefined, { ...parts, timeZoneName: "short" });
+  /* No zone name: move the time by the server's offset and show it as plain clock time, then the zone's letters.
+     The offset is today's, so a date on the other side of a summer time change can be an hour off. */
+  const shifted = new Date(d.getTime() + tz.offset * 60000);
+  return `${shifted.toLocaleString(undefined, { ...parts, timeZone: "UTC" })} ${tz.abbr || "server time"}`;
+}
+/* The zone's short name for labels, such as "MST". */
+function zoneWord() {
+  const tz = state.settings.tz || {};
+  if (tz.name) {
+    try {
+      const p = new Intl.DateTimeFormat(undefined, { timeZone: tz.name, timeZoneName: "short" }).formatToParts(new Date());
+      return (p.find((x) => x.type === "timeZoneName") || {}).value || tz.abbr || "";
+    } catch { /* fall through */ }
+  }
+  return tz.abbr || "";
+}
+
 /* ---------- settings ---------- */
 /* server.properties, laid out in cards by what a setting is for (#15). Each group shows only the keys this server's
    file has (they change between Minecraft versions); everything else is under "Advanced". */
 const PROP_GROUPS = {
   identity: ["motd", "level-name", "server-port"],
   /* What strangers can see, even if they cannot join: folded, with a caution line. */
-  visibility: ["enable-status", "hide-online-players", "enable-query"],
+  visibility: ["enable-status", "hide-online-players", "enable-query", "enable-legacy-status",
+    "status-contact-details"],
   pack: ["resource-pack", "resource-pack-sha1", "resource-pack-id", "require-resource-pack", "resource-pack-prompt"],
   world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "max-world-size",
-    "op-permission-level"],
+    "op-permission-level",
+    /* Older versions only: Minecraft 1.21.9 made these game rules, so newer files do not have them. */
+    "allow-nether", "spawn-monsters", "spawn-animals", "spawn-npcs", "enable-command-block"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
   newworld: ["level-seed", "level-type", "generator-settings", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
   performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold",
     "region-file-compression", "entity-broadcast-range-percentage"],
   /* Proxies and addresses (#50). online-mode stays here: a fold opens by itself when a value in it is not the safe one. */
-  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
+  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit",
+    "key-rotation-period-seconds"],
   /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
   whitelist: ["white-list", "enforce-whitelist"],
-  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile"],  // enforce-secure-profile: who may join
+  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile",  // enforce-secure-profile: who may join
+    "allowed-connection-ids"],  // 26.4: one plain list for now; ids per player, with the whitelist, can come later
 };
-/* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
-   are left out until 26.4 is released: until then they land in Advanced, without a description. */
+/* Minecraft 26.4 (in pre-release as this is written) adds allowed-connection-ids, enable-legacy-status,
+   key-rotation-period-seconds and status-contact-details. Like every key here, each shows only once the server's
+   own file has it, so older versions look the same as before. */
 
 /* The safe choice for a private server. When a setting differs, a quiet label says so; nothing is forced. */
 const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true",
@@ -553,6 +589,15 @@ const PROP_INFO = {
   "hide-online-players": { desc: "Keeps the names of who is online out of the server list." },
   "enable-query": { desc: "Tells query tools who is online, and more, on its own port. Off unless you use one." },
   "query.port": { desc: "The port query answers on (UDP), when it is on.", min: 1, max: 65534 },
+  "enable-legacy-status": {
+    desc: "Answers the server list of very old game versions (before 1.7). Off looks offline to them.",
+    more: "Only matters while enable-status is on. Players on newer versions are not affected either way.",
+  },
+  "status-contact-details": {
+    desc: "A way to reach you, sent with the server's status. Anyone who can see the server can read it.",
+    more: "The game itself does not show it: it is for people and tools that come across the server and want to tell "
+      + "you something, such as a problem. Leave it blank, or use an address you are happy to make public.",
+  },
   /* resource pack */
   "resource-pack": {
     desc: "A web address the game downloads the pack from.",
@@ -580,6 +625,14 @@ const PROP_INFO = {
     more: "1 protects a 3 × 3 square, 2 a 5 × 5, and so on. With no operators, nothing is protected.",
   },
   "max-world-size": { desc: "How far from the centre the world border can go, in blocks.", min: 1, max: 29999984 },
+  "allow-nether": { desc: "Nether portals work. Off keeps everyone in the Overworld and the End." },
+  "spawn-monsters": { desc: "Hostile mobs spawn. Peaceful difficulty has none either way." },
+  "spawn-animals": { desc: "Animals spawn." },
+  "spawn-npcs": { desc: "Villagers spawn." },
+  "enable-command-block": {
+    desc: "Command blocks run. Only operators can place or change them.",
+    more: "A command block runs commands with an operator's power, so a mistake in one affects the whole server.",
+  },
   "enforce-secure-profile": {
     desc: "Only players whose chat Mojang has signed can join, so their messages can be reported.",
     more: "Off lets players without signed chat join. Their messages cannot be reported, and the game warns players about it.",
@@ -648,6 +701,11 @@ const PROP_INFO = {
   },
   "server-ip": { desc: "Which of this computer's addresses to listen on. Blank means all of them, the usual choice." },
   "rate-limit": { desc: "Kicks a player who floods the server with messages. 0 turns it off.", min: 0 },
+  "key-rotation-period-seconds": {
+    desc: "How often (seconds) the server makes a new key for encrypting new connections. 0: one per connection.",
+    min: 0,
+    more: "The game's default is 60. 0 costs a little more work for each player who joins.",
+  },
   /* players panel */
   "white-list": {
     desc: "Only players on the list can join.",
@@ -657,9 +715,23 @@ const PROP_INFO = {
   "max-players": { desc: "How many players can be on at once.", min: 0 },
   "pvp": { desc: "Players can hurt each other." },
   "player-idle-timeout": { desc: "Kicks players who do nothing for this many minutes. 0 never kicks.", min: 0 },
+  "allowed-connection-ids": {
+    desc: "Only players who put one of these ids and an @ in front of the address can see or join. Blank: anyone.",
+    more: "Separate ids with commas. With friends here, players add the server as friends@ and then the usual address. "
+      + "Without it the server looks offline to everyone, operators too. An id is not a password: it can be passed on, "
+      + "and it says nothing about who the player is. Use the whitelist for that.",
+  },
   /* advanced */
   "broadcast-console-to-ops": { desc: "Operators in the game see what console commands print." },
   "broadcast-rcon-to-ops": { desc: "Operators in the game see what RCON commands print." },
+  "chat-spam-threshold-seconds": {
+    desc: "Kicks players who send chat messages too fast. Higher allows more; 0 never kicks.",
+    min: 0,
+  },
+  "command-spam-threshold-seconds": {
+    desc: "Kicks players who send commands too fast. Higher allows more; 0 never kicks.",
+    min: 0,
+  },
   "bug-report-link": { desc: "A web address for the pause menu's bug report link. Blank leaves the link out." },
   "enable-code-of-conduct": {
     desc: "Shows players a code of conduct from the codeofconduct folder.",
@@ -815,7 +887,7 @@ async function tabSettings(body, s) {
   });
   const advanced = restKeys.length || remoteCount ? h("details", { class: "fold" },
     h("summary", {}, h("h3", { class: "group inline" }, "Advanced"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
-    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are set on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ". They are not shown here.") : null,
+    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are allowed on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ", and their settings are changed there. They are not shown here.") : null,
     restKeys.length ? h("div", { class: "field" }, filter) : null, restGrid) : null;
   const netIn = {};
   /* Bedrock players (Geyser + Floodgate) and a Velocity proxy: only places in the layout for now, not hooked up.
@@ -1139,9 +1211,14 @@ async function tabMods(body, s) {
       ...(startMc && !list.includes(startMc) ? [startMc] : []).concat(list).map((v) => h("option", { value: v, selected: v === startMc }, v)),
     ].filter(Boolean));
     fill([]);
-    try { fill(await api("GET", `/api/versions?type=${typeSel.value || "vanilla"}`)); } catch (e) { toast(e.message, true); }
+    try { fill(await api("GET", `/api/versions?type=${typeSel.value || "vanilla"}${testing.checked ? "&experimental=1" : ""}`)); } catch (e) { toast(e.message, true); }
   }
-  typeSel.addEventListener("change", loadVersions); loadVersions();
+  /* Experimental builds (#27): off every time the tab is drawn, like test builds of mods. For test servers only. */
+  const testing = h("input", { type: "checkbox" });
+  const testingRow = h("div", {}, h("label", { class: "chip" }, testing, " Experimental builds (test servers only)"),
+    h("p", { class: "muted small" }, "Lists snapshots and pre-releases, and lets Paper and Fabric use their test builds. "
+      + "Not for a server people play on: they can damage worlds, and ViaVersion and most mods only catch up after a full release."));
+  typeSel.addEventListener("change", loadVersions); testing.addEventListener("change", loadVersions); loadVersions();
   /* Plain numbered releases only: for snapshots and the like, say nothing rather than guess. */
   const older = (a, b) => {
     if (![a, b].every((v) => /^\d+(\.\d+)+$/.test(v || ""))) return false;
@@ -1153,6 +1230,14 @@ async function tabMods(body, s) {
     if (!typeSel.value || !verSel.value) { toast("Choose a type and a version first.", true); return false; }
     return !older(verSel.value, found.world_mc) || confirm(`The world was last saved by Minecraft ${found.world_mc}. ${verSel.value} is older, and going backwards can damage it. Continue?`);
   };
+  /* Is a newer jar out (#27)? One calm line, filled in when the answer comes. It informs; nothing updates by itself. */
+  const newerLine = h("p", { class: "muted small" });
+  if (recorded) api("GET", `/api/instances/${s.name}/newer`).then((n) => {
+    const bits = [];
+    if (n.newer_mc) bits.push(`Minecraft ${n.newer_mc} is out (this server runs ${n.mc}). A world opened in a newer version cannot go back: back up first, and check that your ${isPlugin ? "plugins" : "mods"} and ViaVersion support it.`);
+    if (n.newer_build) bits.push(`A newer ${n.type === "paper" ? "Paper build" : "Fabric loader"} for ${n.mc} is out: ${n.newer_build} (this server has ${n.build}). Download ${n.mc} again to get it.`);
+    newerLine.textContent = bits.join(" ") || `Up to date: nothing newer than ${n.mc}${n.build ? ` (${n.build})` : ""}.`;
+  }).catch(() => { newerLine.textContent = "Could not check for a newer version right now."; });
   const guess = [found.type ? `${found.type} (from the server jar)` : "", found.mc ? `Minecraft ${found.mc} (from ${found.mc_from})` : ""].filter(Boolean).join(", ");
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
     recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""), " ",
@@ -1168,8 +1253,10 @@ async function tabMods(body, s) {
       h("button", { class: carried ? "btn" : "btn primary", disabled: serverBusy, title: serverBusy ? "Stop the server first" : false, onclick: () => {
         if (!picked()) return;
         if (info.mods && Object.keys(info.mods).length && !confirm("Changing the Minecraft version can break installed mods. Continue?")) return;
-        startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value }), refresh);
+        if (testing.checked && !confirm("Download an experimental build? Back up first: a world opened in a snapshot or pre-release may not open in a release again.")) return;
+        startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value, experimental: testing.checked }), refresh);
       } }, "Download")),
+    testingRow, newerLine,
     h("p", { class: "muted small" }, "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. Stop the server before changing its jar."),
     runtimeForm(s, info));
   body.append(jarCard);
@@ -1335,7 +1422,7 @@ async function tabBackups(body, s) {
   const downNote = st.last_downtime ? `Last time the server was down for about ${Math.max(1, Math.round(st.last_downtime / 60))} minute(s).` : "The server is usually down for a few minutes.";
   const lastLine = st.last_status
     ? h("p", { class: "small " + (st.last_status === "failed" ? "err" : "muted") },
-      `Last scheduled backup: ${st.last_status}${st.last_time ? " (" + new Date(st.last_time * 1000).toLocaleString() + ")" : ""}. ${st.last_message || ""}`)
+      `Last scheduled backup: ${st.last_status}${st.last_time ? " (" + fmtTime(st.last_time) + ")" : ""}. ${st.last_message || ""}`)
     : h("p", { class: "muted small" }, "No scheduled backup has run yet.");
   const skippedNote = (st.last_skipped || []).length
     ? h("p", { class: "note warn" }, "Not backed up (links or special files): " + st.last_skipped.join(", ") + ". Replace each with a real file or folder, and the next backup will include it.") : null;
@@ -1349,7 +1436,7 @@ async function tabBackups(body, s) {
   } },
     h("h2", {}, "Automatic backups"),
     h("p", { class: "muted small" }, "A running server can only be copied safely while it is stopped. So at backup time: the server tells players it is restarting, saves the world, stops, is copied and checked, and starts again. " + downNote),
-    h("div", { class: "row" }, h("label", { for: "bk-on", style: "margin:0" }, on, " Back up automatically"), h("div", {}, time)),
+    h("div", { class: "row" }, h("label", { for: "bk-on", style: "margin:0" }, on, " Back up automatically"), h("div", {}, time, h("span", { class: "muted small" }, " server time" + (zoneWord() ? ` (${zoneWord()})` : "")))),
     h("div", { class: "row wrap" }, days),
     h("div", { class: "row" },
       h("div", { class: "field grow" }, h("label", {}, "Keep the newest backups"), keep),
@@ -1357,7 +1444,7 @@ async function tabBackups(body, s) {
       h("div", { class: "field grow" }, h("label", {}, "Warn players (minutes)"), warn)),
     est,
     h("p", { class: "muted small" }, "A griefed world is sometimes noticed days later. The weekly copies let you go back further without keeping every day. Set the weekly number to 0 if disk space is tight."),
-    sched.next ? h("p", { class: "small" }, `Next backup: ${new Date(sched.next).toLocaleString()}`) : h("p", { class: "small muted" }, "Automatic backups are off."),
+    sched.next ? h("p", { class: "small" }, `Next backup: ${fmtTime(sched.next)}`) : h("p", { class: "small muted" }, "Automatic backups are off."),
     lastLine, skippedNote,
     h("p", { class: "muted small" }, `If the computer is off or busy for more than ${sched.grace_hours} hours at backup time, that backup is skipped instead of stopping the server in the middle of the day.`),
     h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save schedule")));
@@ -1365,7 +1452,7 @@ async function tabBackups(body, s) {
   /* manual + list */
   const lt = st.last_test;
   const testLine = lt
-    ? h("p", { class: "small " + (lt.ok === false ? "err" : "muted") }, `Last backup test (${new Date(lt.time * 1000).toLocaleString()}, ${lt.file}): ${lt.message}`)
+    ? h("p", { class: "small " + (lt.ok === false ? "err" : "muted") }, `Last backup test (${fmtTime(lt.time)}, ${lt.file}): ${lt.message}`)
     : h("p", { class: "muted small" }, "A backup you have never tested is a guess. The newest backup is tested automatically once a week, and you can press Test on any of them. Testing unpacks it into a scratch folder and checks it, without touching your server.");
   const running = ["active", "activating", "deactivating"].includes(s.state);
   const restore = async (b) => {
@@ -1388,7 +1475,7 @@ async function tabBackups(body, s) {
     h("p", { class: "muted small" }, "Each backup is read back and checked when it is made. Worlds, mods, configs and settings are included. Libraries and logs are not (they download again)."),
     testLine,
     list.length ? h("div", { class: "list" }, list.map((b) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("div", {}, b.name), h("div", { class: "muted small" }, `${new Date(b.time * 1000).toLocaleString()} · ${fmtBytes(b.size)} · ${KIND_LABEL[b.kind] || b.kind}`)),
+      h("div", { class: "grow" }, h("div", {}, b.name), h("div", { class: "muted small" }, `${fmtTime(b.time)} · ${fmtBytes(b.size)} · ${KIND_LABEL[b.kind] || b.kind}`)),
       h("a", { class: "btn small", href: `/api/instances/${encodeURIComponent(s.name)}/backups/${encodeURIComponent(b.name)}`, download: b.name }, "Download"),
       b.kind === "prerestore" ? null : h("button", { class: "btn small", title: "Unpacks it into a scratch folder and checks it. Your server is not touched.", onclick: () => startJob(api("POST", `/api/instances/${s.name}/backups/${encodeURIComponent(b.name)}/test`, {}), refresh) }, "Test"),
       h("button", { class: "btn small", onclick: () => restore(b) }, "Restore"),
@@ -1430,9 +1517,10 @@ async function openCreate() {
     e.preventDefault(); err.textContent = "";
     try { await api("POST", "/api/instances", { name: name.value.trim(), agree: agree.checked, op_name: op.value.trim(), port: Number(port.value), seed: seed.value.trim() }); bg.remove(); await refreshServers(); location.hash = `#/s/${name.value.trim()}/mods`; toast("Server created. Pick its software next."); } catch (x) { err.textContent = x.message; }
   } }, h("h2", {}, "New server"),
+    h("p", { class: "muted small" }, "Create makes the server's folder and settings, not the world. The world is made the first time the server starts, so you can choose its software, mods and world settings before that."),
     h("div", { class: "field" }, h("label", { for: "nn" }, "Name"), name, h("div", { class: "muted small" }, "Letters, numbers, dot, underscore, dash.")),
-    h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later on the Settings tab.")),
-    h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It cannot be changed later for this world.")),
+    h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later in the Players panel.")),
+    h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It can be changed until the server's first start, not after.")),
     h("div", { class: "field" }, h("label", { for: "pt" }, "Game port"), port, h("div", { class: "muted small" }, "Each server needs its own. A port other than 25565 cuts down random scanner traffic, but it is not security.")),
     eula.agreed ? h("p", { class: "muted small" }, "You have already accepted the Minecraft EULA on this machine.")
       : h("div", { class: "field" }, h("label", {}, agree, " I accept the ", h("a", { href: eula.url, target: "_blank", rel: "noopener noreferrer" }, "Minecraft EULA ↗")), h("div", { class: "muted small" }, "Required by Mojang to run a server. Nothing is set without your yes.")),

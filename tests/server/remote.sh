@@ -46,6 +46,12 @@ chk "show prints it" bash -c "MCSrcon show smoke | grep -qF 'password: $pw'"
 chk "the password is not in the log" bash -c "! journalctl -u MCS@smoke --since '$since' -o cat | grep -qF '$pw'"
 systemctl stop MCS@smoke
 
+echo "-- the management server's warning (#75)"
+chk "enable management works" bash -c "MCSrcon enable smoke management >/tmp/mgmt-enable.out"
+chk "it does not call the management server unencrypted" bash -c '! grep -q UNENCRYPTED /tmp/mgmt-enable.out'
+chk "it names the TLS keystore" grep -q management-server-tls-keystore /tmp/mgmt-enable.out
+chk "disable management works" bash -c "MCSrcon disable smoke management >/dev/null"
+
 echo "-- off again"
 chk "disable works" bash -c "MCSrcon disable smoke >/dev/null"
 start

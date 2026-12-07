@@ -169,7 +169,7 @@ JOB=$(grep -o '"id": "[0-9a-f]*"' <<<"$BODY" | head -1 | cut -d'"' -f4)
 for i in $(seq 1 60); do sleep 2; req GET /api/jobs/$JOB; grep -q '"state": "running"' <<<"$BODY" || break; done
 grep -q '"state": "done"' <<<"$BODY" && pass "backup job finished" || bad "backup job" "$BODY"
 req GET /api/instances/smoke/backups; want "backup listed" 200 'smoke-'
-BK=$(grep -o 'smoke-[0-9-]*\(-live\)\?\.tar\.gz' <<<"$BODY" | head -1)  # a backup taken while running ends in -live
+BK=$(grep -o 'smoke-[0-9+-]*\(-live\)\?\.tar\.gz' <<<"$BODY" | head -1)  # ends in -live while running; zone may be +0000 (#19)
 CODE=$(curl -s -o "$J.tgz" -w '%{http_code}' -b "$J" "$B/api/instances/smoke/backups/$BK"); [[ $CODE == 200 ]] && tar -tzf "$J.tgz" | grep -q 'smoke/server.properties' && pass "backup downloads and contains the server" || bad "backup download ($CODE)"
 req DELETE /api/instances/smoke/backups/..%2F..%2Fetc%2Fpasswd; want "backup name traversal refused" 400
 req DELETE "/api/instances/smoke/backups/$BK"; want "delete backup" 200
@@ -189,6 +189,13 @@ for i in $(seq 1 30); do sleep 1; req GET /api/jobs/$JOB; grep -q '"state": "run
 grep -q '"state": "done"' <<<"$BODY" && pass "mod installed via job" || bad "install job" "$BODY"
 req POST /api/instances/smoke/mods '{"specs":["x; rm -rf /"]}'; want "shell metacharacters in mod spec refused" 400
 
+echo "-- newer server jar (#27)"
+req GET /api/instances/smoke/newer; want "the newer-jar check answers" 200 '"newer_mc"'
+req GET "/api/versions?type=vanilla&experimental=1"; want "experimental versions can be listed" 200
+grep -qE '"[0-9]+w[0-9]+[a-z]"|-pre[0-9]|-rc[0-9]' <<<"$BODY" && pass "the experimental list has snapshots or pre-releases" || bad "no snapshot in the experimental list"
+req GET "/api/versions?type=vanilla"; want "plain versions" 200
+grep -qE '"[0-9]+w[0-9]+[a-z]"|-pre[0-9]|-rc[0-9]' <<<"$BODY" && bad "a snapshot in the release list" || pass "the release list has releases only"
+
 echo "-- remote control settings are the owner's (MCSrcon)"
 RP=${DATA_DIR}/instance/smoke/server.properties
 su minecraft -s /bin/bash -c "sed -i '/^rcon.password=/d' $RP; echo 'rcon.password=s3cretvalue' >> $RP"
@@ -197,6 +204,12 @@ grep -q 's3cretvalue' <<<"$BODY" && bad "RCON password reaches the web page" || 
 req PUT /api/instances/smoke/properties '{"values":{"enable-rcon":"true"}}'; want "web cannot switch RCON on" 400 'MCSrcon'
 req PUT /api/instances/smoke/properties '{"values":{"rcon.password":"x"}}'; want "web cannot set the RCON password" 400
 req PUT /api/instances/smoke/properties '{"values":{"management-server-enabled":"true"}}'; want "web cannot switch the management server on" 400
+req PUT /api/instances/smoke/properties '{"values":{"management-server-tls-enabled":"false"}}'; want "web cannot switch the management server's TLS off (#75)" 400 'MCSrcon'
+req PUT /api/instances/smoke/properties '{"values":{"management-server-tls-keystore":"/tmp/x.p12"}}'; want "web cannot set the management server's keystore" 400
+su minecraft -s /bin/bash -c "sed -i '/^management-server-tls-keystore-password=/d' $RP; echo 'management-server-tls-keystore-password=k3ystorepw' >> $RP"
+req GET /api/instances/smoke; want "instance details load" 200
+grep -q 'k3ystorepw' <<<"$BODY" && bad "the keystore password reaches the web page" || pass "the keystore password is hidden"
+su minecraft -s /bin/bash -c "sed -i '/^management-server-tls-keystore-password=/d' $RP"
 req PUT /api/instances/smoke/properties '{"values":{"motd":"a enable-rcon=true"}}'; want "a hidden line break in a value is refused" 400
 su minecraft -s /bin/bash -c "sed -i 's/^rcon.password=.*/rcon.password=/' $RP"
 
@@ -207,6 +220,7 @@ grep -qs abcdefghij1234 ${DATA_DIR}/.config/MCS/web.json && bad "a refused key r
 req PUT /api/settings '{"release_check":false}'; want "the release check can be turned off" 200 '"release_check": false'
 req PUT /api/settings '{"release_check":"no"}'; want "a yes/no setting refuses text" 400
 req PUT /api/settings '{"release_check":true}'; want "and turned back on" 200 '"release_check": true'
+req GET /api/settings; want "the page is told the server's time zone (#19)" 200 '"tz": {'
 req GET /api/help; want "the help box gets the text MCShelp prints (#35)" 200 'MCShelp'
 req GET "/api/help?file=../../../etc/passwd"; want "the help route ignores anything in the request" 200 'MCShelp'
 req POST /api/instances '{"name":"../x","agree":true}'; want "bad new-server name refused" 400

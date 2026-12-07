@@ -52,7 +52,7 @@ EOF
 echo "-- a safe backup of a stopped server, checked"
 mcb now bk1 >/tmp/bk-now.out 2>&1; grep -q "checked" /tmp/bk-now.out && pass "backup made and checked" || bad "backup failed" "$(cat /tmp/bk-now.out)"
 F=$(ls -1 $BK | grep '^bk1-.*\.tar\.gz$' | head -1)
-[[ "$F" =~ ^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$ ]] && pass "clean backup has the plain name ($F)" || bad "unexpected name: $F"
+[[ "$F" =~ ^bk1-[0-9]{8}-[0-9]{6}[+-][0-9]{4}\.tar\.gz$ ]] && pass "clean backup's name carries its time zone ($F, #19)" || bad "unexpected name: $F"
 tar -tzf $BK/$F | grep -q 'bk1/world/level.dat' && pass "world is inside" || bad "level.dat missing"
 tar -tzf $BK/$F | grep -q 'libraries' && bad "libraries should be left out" || pass "libraries left out (they re-download)"
 mcb verify bk1 $F >/tmp/bk-v.out 2>&1 && pass "verify reads it back" || bad "verify failed" "$(cat /tmp/bk-v.out)"
@@ -87,7 +87,9 @@ echo "-- retention keeps the newest N, never touches quick copies"
 for n in 1 2 3 4 5 6 7 8 9; do cp $BK/$F $BK/bk1-2021010$n-000000.tar.gz; done
 cp $BK/$F $BK/bk1-20210101-000001-live.tar.gz; chown minecraft:minecraft $BK/bk1-2021*
 mcb schedule bk1 --keep 3 --weekly 0 >/dev/null; sleep 1.2; mcb now bk1 >/dev/null 2>&1
-test "$(ls $BK | grep -cE '^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$')" = 3 && pass "only the newest 3 clean backups kept" || bad "clean count: $(ls $BK | grep -cE '^bk1-[0-9]{8}-[0-9]{6}\.tar\.gz$')"
+# The copies above have old names (no zone): they are still read, and pruned in the same order.
+CLEAN='^bk1-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz$'
+test "$(ls $BK | grep -cE "$CLEAN")" = 3 && pass "only the newest 3 clean backups kept" || bad "clean count: $(ls $BK | grep -cE "$CLEAN")"
 test -f $BK/bk1-20210101-000001-live.tar.gz && pass "quick (live) copy left alone" || bad "live copy pruned"
 
 echo "-- a server seen for the first time is not reported as missed"
@@ -314,7 +316,7 @@ mb.set_state("bk3", last_test={"ok": True, "time": int(time.time()), "file": "x"
 EOF
 chmod 644 /tmp/bkx2.py
 as_mc "mkdir -p $I/bk3 && python3 -I /tmp/bkx2.py $LIBDIR" 2>&1 | grep -Ev '^copying|^saved|^testing|^Backup tested|^NOT copied|^nobody' | tally; rm -f /tmp/bkx2.py
-F3=$(ls -1 $BK | grep '^bk3-[0-9]\{8\}-[0-9]\{6\}\.tar\.gz$' | tail -1)
+F3=$(ls -1t $BK | grep -E '^bk3-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz$' | head -1)
 
 echo "-- a restore that dies partway (power cut, crash): tidied up by the timer"
 cat > /tmp/bkx3.py <<'EOF'
@@ -418,7 +420,7 @@ if [[ -d $I/smoke ]] && as_mc "grep -q '^SERVER=.*jar' $I/smoke/service.conf"; t
     T0=$(date +%s); mcb now smoke --warn 0 >/tmp/bk-smoke.out 2>&1; RC=$?
     [[ $RC == 0 ]] && grep -q "checked" /tmp/bk-smoke.out && pass "backup of a running server succeeded" || bad "smoke backup failed" "$(tail -5 /tmp/bk-smoke.out)"
     systemctl is-active --quiet MCS@smoke && pass "server was started again afterwards ($(( $(date +%s) - T0 ))s total)" || bad "server not running after backup"
-    SF=$(ls -1t $BK | grep '^smoke-[0-9]\{8\}-[0-9]\{6\}\.tar\.gz$' | head -1)
+    SF=$(ls -1t $BK | grep -E '^smoke-[0-9]{8}-[0-9]{6}([+-][0-9]{4})?\.tar\.gz$' | head -1)
     LV=$(grep '^level-name=' $I/smoke/server.properties | cut -d= -f2); tar -tzf $BK/$SF | grep -q "smoke/$LV/level.dat" && pass "the world ('$LV') is in the smoke backup" || bad "no world in $SF"
     systemctl stop MCS@smoke 2>/dev/null
   else

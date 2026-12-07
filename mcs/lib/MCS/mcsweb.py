@@ -571,7 +571,7 @@ def route(method: str, pattern: str, auth: bool = True):
     return deco
 
 
-_VERSION_CACHE: dict[str, tuple[float, list]] = {}
+_VERSION_CACHE: dict[tuple[str, bool], tuple[float, list]] = {}
 
 
 @route("POST", "/api/login", auth=False)
@@ -872,13 +872,14 @@ def api_versions(h, m, q, body):
     kind = q.get("type", ["vanilla"])[0]
     if kind not in mf.JAR_TYPES:
         raise ApiError(400, "unknown server type")
-    ts, cached = _VERSION_CACHE.get(kind, (0, []))
+    experimental = q.get("experimental", [""])[0] == "1"  # snapshots and pre-releases too (#27)
+    ts, cached = _VERSION_CACHE.get((kind, experimental), (0, []))
     if time.time() - ts > 600:
         try:
-            cached = mf.list_versions(kind)
+            cached = mf.list_versions(kind, experimental)
         except mf.McsError as e:
             raise ApiError(502, str(e)) from None
-        _VERSION_CACHE[kind] = (time.time(), cached)
+        _VERSION_CACHE[(kind, experimental)] = (time.time(), cached)
     return cached[:60]
 
 
@@ -889,7 +890,31 @@ def api_jar(h, m, q, body):
     kind, mc = str(body.get("type", "")), str(body.get("mc", "latest"))
     if kind not in mf.JAR_TYPES or not re.fullmatch(r"latest|[0-9][A-Za-z0-9._-]{0,30}", mc):
         raise ApiError(400, "bad server type or version")
-    return cli_job(f"Download {kind} {mc} for {name}", ["jar", name, "--type", kind, "--mc", mc]).to_dict()
+    _NEWER_CACHE.pop(name, None)  # the next look at the jar tab checks again
+    argv = ["jar", name, "--type", kind, "--mc", mc] + (["--experimental"] if body.get("experimental") is True else [])
+    return cli_job(f"Download {kind} {mc} for {name}", argv).to_dict()
+
+
+# Is a newer jar out? (#27) Asked when the jar tab is drawn, at most every 6 hours per server: it reads the same
+# public version lists as the download picker, nothing about the server is sent.
+_NEWER_CACHE: dict[str, tuple[float, str, dict]] = {}
+
+
+@route("GET", r"/api/instances/([^/]+)/newer")
+def api_newer(h, m, q, body):
+    name = m.group(1)
+    meta = mf.load_meta(inst(name))
+    key = f"{meta.get('type')} {meta.get('mc')} {mf.current_build(meta)}"
+    ts, was, cached = _NEWER_CACHE.get(name, (0, "", {}))
+    if was != key or time.time() - ts > 6 * 3600:
+        try:
+            cached = mf.jar_news(meta)
+        except mf.McsError as e:
+            raise ApiError(502, str(e)) from None
+        except (KeyError, TypeError, ValueError, AttributeError):  # a version list in a shape we don't know
+            raise ApiError(502, "could not read the version list") from None
+        _NEWER_CACHE[name] = (time.time(), key, cached)
+    return cached
 
 
 @route("POST", r"/api/instances/([^/]+)/record")
@@ -1009,9 +1034,13 @@ def api_backup_create(h, m, q, body):
 
 
 def backup_file(name: str, fname: str) -> Path:
+    """The backup a request names. The name arrives as it was in the address, so a "+" in a time zone (#19) comes
+    as %2B: decode it first. The decoded name must still be exactly a backup name of this server (backup_path)."""
     inst(name)
     try:
-        return mb.backup_path(name, fname)
+        return mb.backup_path(name, urllib.parse.unquote(fname, errors="strict"))
+    except UnicodeDecodeError:
+        raise ApiError(400, "bad backup name") from None
     except mb.BackupError as e:
         raise ApiError(404 if "no such" in str(e) else 400, str(e)) from None
 
@@ -1024,8 +1053,8 @@ def api_backup_delete(h, m, q, body):
 
 @route("POST", r"/api/instances/([^/]+)/backups/([^/]+)/restore")
 def api_backup_restore(h, m, q, body):
-    name, fname = m.group(1), m.group(2)
-    backup_file(name, fname)
+    name = m.group(1)
+    fname = backup_file(name, m.group(2)).name
     if (body or {}).get("confirm") is not True:
         raise ApiError(400, "restoring replaces the server's files; send confirm: true")
     return restore_job(name, fname).to_dict()
@@ -1033,8 +1062,8 @@ def api_backup_restore(h, m, q, body):
 
 @route("POST", r"/api/instances/([^/]+)/backups/([^/]+)/test")
 def api_backup_test(h, m, q, body):
-    name, fname = m.group(1), m.group(2)
-    backup_file(name, fname)
+    name = m.group(1)
+    fname = backup_file(name, m.group(2)).name
     return test_job(name, fname).to_dict()
 
 
@@ -1109,11 +1138,27 @@ def web_settings() -> dict:
     return {k: saved[k] if isinstance(saved.get(k), type(v)) else v for k, v in WEB_DEFAULTS.items()}
 
 
+def server_zone() -> dict:
+    """The server computer's time zone, so the page shows every time on the server's clock and names it (#19).
+    name: the zone's name, such as America/Edmonton, when it can be found (the page then gets summer time right for
+    any date); abbr and offset (minutes east of UTC): what it is right now, for when there is no name."""
+    name = os.environ.get("TZ", "").lstrip(":")
+    if not name:
+        try:
+            name = os.readlink("/etc/localtime").split("zoneinfo/", 1)[1]
+        except (OSError, IndexError):
+            name = ""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}", name):
+        name = ""
+    now = time.localtime()
+    return {"name": name, "abbr": time.strftime("%Z", now), "offset": (now.tm_gmtoff or 0) // 60}
+
+
 @route("GET", r"/api/settings")
 def api_settings(h, m, q, body):
     return {"curseforge_available": mf.curseforge_available(),
             "listen": h.server.server_address[0], "port": h.server.server_address[1],
-            "version": release.installed_version() or "unknown", **web_settings()}
+            "version": release.installed_version() or "unknown", **web_settings(), "tz": server_zone()}
 
 
 @route("PUT", r"/api/settings")

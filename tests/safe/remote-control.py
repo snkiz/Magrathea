@@ -70,6 +70,30 @@ check("allowed: an owner's own password is kept", after["rcon.password"] == "my-
 after, _ = start("enable-rcon=true\n", name="other")
 check("permission is per server", after["enable-rcon"] == "false")
 
+# The management server (#75): its TLS lines are the owner's, and the log tells the truth about encryption.
+tls = ("management-server-tls-enabled=true\nmanagement-server-tls-keystore=ks.p12\n"
+       "management-server-tls-keystore-password=pw\n")
+(tmp / "remote.json").unlink()
+after, _ = start("management-server-enabled=true\n" + tls)
+check("not allowed: the management server is switched off", after["management-server-enabled"] == "false")
+check("the off switch leaves the TLS lines alone", after["management-server-tls-enabled"] == "true"
+      and after["management-server-tls-keystore"] == "ks.p12"
+      and after["management-server-tls-keystore-password"] == "pw")
+(tmp / "remote.json").write_text('{"servers": {"s": ["management"]}}')
+after, said = start("management-server-enabled=true\n" + tls)
+check("allowed, TLS with a keystore: says encrypted, not unencrypted",
+      "TLS (encrypted)" in said and "UNENCRYPTED" not in said and after["management-server-enabled"] == "true")
+check("the keystore password is not in the log", "pw\n" not in said and "=pw" not in said)
+after, said = start("management-server-enabled=true\n")
+check("allowed, no TLS lines (Minecraft's default is TLS on): warns the keystore is missing",
+      "keystore is blank" in said and "UNENCRYPTED" not in said)
+after, said = start("management-server-enabled=true\nmanagement-server-tls-enabled = FALSE\n")
+check("allowed, TLS switched off: warns it is unencrypted", "UNENCRYPTED" in said)
+check("allowed: TLS settings are not changed", after["management-server-tls-enabled"] == "FALSE")
+check("the enable warning does not call the management server unencrypted",
+      "UNENCRYPTED" not in r.WARNING["management"])
+check("the enable warning still calls RCON unencrypted", "UNENCRYPTED" in r.WARNING["rcon"])
+
 (tmp / "remote.json").write_text("not json")
 after, said = start("enable-rcon=true\n")
 check("a damaged permission file allows nothing", after["enable-rcon"] == "false" and "cannot read" in said)

@@ -355,15 +355,43 @@ def countdown(name: str, minutes: int) -> None:
 # --------------------------------------------------------------------------
 # Archives
 # --------------------------------------------------------------------------
+# A backup's name: <server>-YYYYmmdd-HHMMSS<zone>[-live|-prerestore].tar.gz, in the server computer's local time.
+# <zone> is the offset from UTC, such as -0700 or +0100 (#19). Names from before the zone was added have none:
+# they are still read, as the computer's local time.
+STAMP_RE = r"(\d{8}-\d{6})([+-]\d{4})?"
+
+
+def stamp(when: float) -> str:
+    """The date part of a new backup's name: local time, then the offset from UTC."""
+    return time.strftime("%Y%m%d-%H%M%S%z", time.localtime(when))
+
+
+def stamp_time(date: str, zone: str | None) -> float:
+    """A name's date (and zone, when it has one) -> seconds since 1970."""
+    when = dt.datetime.strptime(date, "%Y%m%d-%H%M%S")
+    if zone:
+        return when.replace(tzinfo=dt.datetime.strptime(zone, "%z").tzinfo).timestamp()
+    return when.timestamp()  # an old name: the computer's local time, the best guess there is
+
+
 def backup_re(name: str) -> re.Pattern:
-    return re.compile(re.escape(name) + r"-(\d{8}-\d{6})(-live|-prerestore)?\.tar\.gz")
+    return re.compile(re.escape(name) + "-" + STAMP_RE + r"(-live|-prerestore)?\.tar\.gz")
 
 
 def kind_of(name: str, fname: str) -> str | None:
     m = backup_re(name).fullmatch(fname)
     if not m:
         return None
-    return {None: "clean", "-live": "live", "-prerestore": "prerestore"}[m.group(2)]
+    return {None: "clean", "-live": "live", "-prerestore": "prerestore"}[m.group(3)]
+
+
+def made_at(name: str, fname: str) -> float:
+    """When a backup was made, from its name (not the file's date, which a copy can change)."""
+    m = backup_re(name).fullmatch(fname)
+    try:
+        return stamp_time(m.group(1), m.group(2)) if m else 0.0
+    except ValueError:  # digits that are no date, such as month 13: anyone who can write the folder could make one
+        return 0.0
 
 
 def list_backups(name: str) -> list[dict]:
@@ -374,7 +402,9 @@ def list_backups(name: str) -> list[dict]:
             if kind and p.is_file():
                 st = p.stat()
                 out.append({"name": p.name, "size": st.st_size, "time": int(st.st_mtime), "kind": kind})
-    return sorted(out, key=lambda b: b["name"], reverse=True)
+    # Newest first, by the time in the name: with zones in the names, sorting the names as text could put a
+    # backup from just after a clock change in the wrong place.
+    return sorted(out, key=lambda b: (made_at(name, b["name"]), b["name"]), reverse=True)
 
 
 def backup_path(name: str, fname: str) -> Path:
@@ -468,7 +498,7 @@ def make_archive(name: str, kind: str = "clean", skipped: list | None = None) ->
     suffix = {"clean": "", "live": "-live", "prerestore": "-prerestore"}[kind]
     when = time.time()
     while True:  # never overwrite an existing backup, even one made in the same second
-        final = BACKUPS / f"{name}-{time.strftime('%Y%m%d-%H%M%S', time.localtime(when))}{suffix}.tar.gz"
+        final = BACKUPS / f"{name}-{stamp(when)}{suffix}.tar.gz"
         if not final.exists():
             break
         when += 1
@@ -496,8 +526,11 @@ def choose_keep(names: list[str], keep: int, weekly: int) -> set[str]:
     chosen = set(names[:keep])
 
     def week(fname: str):
-        m = re.search(r"(\d{8})-\d{6}", fname)
-        return dt.datetime.strptime(m.group(1), "%Y%m%d").isocalendar()[:2] if m else None
+        m = re.search(r"(\d{8})-\d{6}", fname)  # the date as written: the server's own calendar day
+        try:
+            return dt.datetime.strptime(m.group(1), "%Y%m%d").isocalendar()[:2] if m else None
+        except ValueError:  # digits that are no date
+            return None
 
     seen = {week(n) for n in names[:keep]}
     picked = 0
@@ -1063,7 +1096,8 @@ def notices_all() -> list[dict]:
 def status(name: str) -> dict:
     cfg, state = get_config(name), get_state(name)
     nxt = next_scheduled(cfg, dt.datetime.now())
-    return {"config": cfg, "state": state, "next": nxt.isoformat(timespec="minutes") if nxt else None,
+    # With its offset, so the page reads it as the server's clock and not the viewer's (#19).
+    return {"config": cfg, "state": state, "next": nxt.astimezone().isoformat(timespec="minutes") if nxt else None,
             "grace_hours": GRACE_HOURS}
 
 
