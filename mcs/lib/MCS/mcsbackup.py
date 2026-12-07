@@ -388,7 +388,10 @@ def kind_of(name: str, fname: str) -> str | None:
 def made_at(name: str, fname: str) -> float:
     """When a backup was made, from its name (not the file's date, which a copy can change)."""
     m = backup_re(name).fullmatch(fname)
-    return stamp_time(m.group(1), m.group(2)) if m else 0.0
+    try:
+        return stamp_time(m.group(1), m.group(2)) if m else 0.0
+    except ValueError:  # digits that are no date, such as month 13: anyone who can write the folder could make one
+        return 0.0
 
 
 def list_backups(name: str) -> list[dict]:
@@ -524,7 +527,10 @@ def choose_keep(names: list[str], keep: int, weekly: int) -> set[str]:
 
     def week(fname: str):
         m = re.search(r"(\d{8})-\d{6}", fname)  # the date as written: the server's own calendar day
-        return dt.datetime.strptime(m.group(1), "%Y%m%d").isocalendar()[:2] if m else None
+        try:
+            return dt.datetime.strptime(m.group(1), "%Y%m%d").isocalendar()[:2] if m else None
+        except ValueError:  # digits that are no date
+            return None
 
     seen = {week(n) for n in names[:keep]}
     picked = 0

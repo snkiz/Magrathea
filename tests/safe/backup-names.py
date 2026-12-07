@@ -58,6 +58,20 @@ check("newest first by the time in the name, old and new names mixed",
       got == ["s-20260115-033000-0700.tar.gz", "s-20260115-040000+0100.tar.gz", "s-20260114-040000.tar.gz",
               "s-20260113-040000-0700.tar.gz"])
 
+for bad in ("s-20261399-000000-0700.tar.gz", "s-20260115-040000+9999.tar.gz"):
+    (mb.BACKUPS / bad).write_bytes(b"x")
+    try:
+        got = [b["name"] for b in mb.list_backups("s")]
+        check(f"a name that is no real date does not break the list: {bad}", got[-1] == bad)
+    except ValueError:
+        check(f"a name that is no real date does not break the list: {bad}", False)
+    try:
+        mb.choose_keep(names + [bad], 1, 5)
+        check(f"nor the weekly pick: {bad}", True)
+    except ValueError:
+        check(f"nor the weekly pick: {bad}", False)
+    (mb.BACKUPS / bad).unlink()
+
 weekly = ["s-20260115-040000-0700.tar.gz", "s-20260108-040000.tar.gz", "s-20260101-040000-0700.tar.gz"]
 check("the weekly pick reads dates from both kinds of name", mb.choose_keep(weekly, 1, 2) == set(weekly))
 

@@ -97,6 +97,8 @@ the management server, TLS or a reverse proxy.
       `NaN`/`Infinity`, bodies over the 1 MB cap (413), long or too many headers (431). (F-2, F-3, I-1)
 - [ ] Does every name (server, player, backup, file, mod) pass its pattern, and does every path stay inside its
       folder? Try `../`, encoded, null-byte and backslash variants against a canary file.
+- [ ] Does code that reads a date or number out of a file name survive a name that fits the pattern but means
+      nothing, such as month 13? Anyone who can write the folder (a mod, in `backups/`) can make one. (#19)
 - [ ] Can no value reach a unit file, a shell, the console or a properties file with a newline or a shell
       character in it?
 - [ ] Do uploads check what a file is (a jar is really a jar), not only its name, and land only in allowed folders?
