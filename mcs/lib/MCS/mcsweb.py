@@ -1009,9 +1009,13 @@ def api_backup_create(h, m, q, body):
 
 
 def backup_file(name: str, fname: str) -> Path:
+    """The backup a request names. The name arrives as it was in the address, so a "+" in a time zone (#19) comes
+    as %2B: decode it first. The decoded name must still be exactly a backup name of this server (backup_path)."""
     inst(name)
     try:
-        return mb.backup_path(name, fname)
+        return mb.backup_path(name, urllib.parse.unquote(fname, errors="strict"))
+    except UnicodeDecodeError:
+        raise ApiError(400, "bad backup name") from None
     except mb.BackupError as e:
         raise ApiError(404 if "no such" in str(e) else 400, str(e)) from None
 
@@ -1024,8 +1028,8 @@ def api_backup_delete(h, m, q, body):
 
 @route("POST", r"/api/instances/([^/]+)/backups/([^/]+)/restore")
 def api_backup_restore(h, m, q, body):
-    name, fname = m.group(1), m.group(2)
-    backup_file(name, fname)
+    name = m.group(1)
+    fname = backup_file(name, m.group(2)).name
     if (body or {}).get("confirm") is not True:
         raise ApiError(400, "restoring replaces the server's files; send confirm: true")
     return restore_job(name, fname).to_dict()
@@ -1033,8 +1037,8 @@ def api_backup_restore(h, m, q, body):
 
 @route("POST", r"/api/instances/([^/]+)/backups/([^/]+)/test")
 def api_backup_test(h, m, q, body):
-    name, fname = m.group(1), m.group(2)
-    backup_file(name, fname)
+    name = m.group(1)
+    fname = backup_file(name, m.group(2)).name
     return test_job(name, fname).to_dict()
 
 
@@ -1109,11 +1113,27 @@ def web_settings() -> dict:
     return {k: saved[k] if isinstance(saved.get(k), type(v)) else v for k, v in WEB_DEFAULTS.items()}
 
 
+def server_zone() -> dict:
+    """The server computer's time zone, so the page shows every time on the server's clock and names it (#19).
+    name: the zone's name, such as America/Edmonton, when it can be found (the page then gets summer time right for
+    any date); abbr and offset (minutes east of UTC): what it is right now, for when there is no name."""
+    name = os.environ.get("TZ", "").lstrip(":")
+    if not name:
+        try:
+            name = os.readlink("/etc/localtime").split("zoneinfo/", 1)[1]
+        except (OSError, IndexError):
+            name = ""
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+){0,2}", name):
+        name = ""
+    now = time.localtime()
+    return {"name": name, "abbr": time.strftime("%Z", now), "offset": (now.tm_gmtoff or 0) // 60}
+
+
 @route("GET", r"/api/settings")
 def api_settings(h, m, q, body):
     return {"curseforge_available": mf.curseforge_available(),
             "listen": h.server.server_address[0], "port": h.server.server_address[1],
-            "version": release.installed_version() or "unknown", **web_settings()}
+            "version": release.installed_version() or "unknown", **web_settings(), "tz": server_zone()}
 
 
 @route("PUT", r"/api/settings")

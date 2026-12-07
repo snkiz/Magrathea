@@ -49,7 +49,7 @@ CONF = CONF_DIR / "offbox.json"
 STATUS = CONF_DIR / "offbox-status.json"
 SHIM = str(mcspaths.BIN_DIR / "MCSoffbox")
 LOCK = Path("/run/MCSoffbox.lock")
-NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*-\d{8}-\d{6}(-prerestore)?\.tar\.gz")
+NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*-\d{8}-\d{6}([+-]\d{4})?(-prerestore)?\.tar\.gz")  # zone: #19
 MARGIN = 100 * 2**20  # keep this much free on the destination
 
 

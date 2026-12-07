@@ -502,6 +502,36 @@ function fitConsole() {
 }
 window.addEventListener("resize", fitConsole);
 
+/* ---------- times ---------- */
+/* Every time is shown on the server computer's clock, with its zone named (#19): backups run on the server's
+   clock, and someone using the page through a tunnel from elsewhere would otherwise see their own. t is seconds
+   since 1970, or a date text that carries its offset. */
+function fmtTime(t) {
+  const d = typeof t === "number" ? new Date(t * 1000) : new Date(t);
+  if (isNaN(d)) return String(t);
+  const tz = state.settings.tz || {};
+  const parts = { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
+  if (tz.name) {
+    try { return d.toLocaleString(undefined, { ...parts, timeZone: tz.name, timeZoneName: "short" }); } catch { /* a name this browser doesn't know */ }
+  }
+  if (typeof tz.offset !== "number") return d.toLocaleString(undefined, { ...parts, timeZoneName: "short" });
+  /* No zone name: move the time by the server's offset and show it as plain clock time, then the zone's letters.
+     The offset is today's, so a date on the other side of a summer time change can be an hour off. */
+  const shifted = new Date(d.getTime() + tz.offset * 60000);
+  return `${shifted.toLocaleString(undefined, { ...parts, timeZone: "UTC" })} ${tz.abbr || "server time"}`;
+}
+/* The zone's short name for labels, such as "MST". */
+function zoneWord() {
+  const tz = state.settings.tz || {};
+  if (tz.name) {
+    try {
+      const p = new Intl.DateTimeFormat(undefined, { timeZone: tz.name, timeZoneName: "short" }).formatToParts(new Date());
+      return (p.find((x) => x.type === "timeZoneName") || {}).value || tz.abbr || "";
+    } catch { /* fall through */ }
+  }
+  return tz.abbr || "";
+}
+
 /* ---------- settings ---------- */
 /* server.properties, laid out in cards by what a setting is for (#15). Each group shows only the keys this server's
    file has (they change between Minecraft versions); everything else is under "Advanced". */
@@ -1377,7 +1407,7 @@ async function tabBackups(body, s) {
   const downNote = st.last_downtime ? `Last time the server was down for about ${Math.max(1, Math.round(st.last_downtime / 60))} minute(s).` : "The server is usually down for a few minutes.";
   const lastLine = st.last_status
     ? h("p", { class: "small " + (st.last_status === "failed" ? "err" : "muted") },
-      `Last scheduled backup: ${st.last_status}${st.last_time ? " (" + new Date(st.last_time * 1000).toLocaleString() + ")" : ""}. ${st.last_message || ""}`)
+      `Last scheduled backup: ${st.last_status}${st.last_time ? " (" + fmtTime(st.last_time) + ")" : ""}. ${st.last_message || ""}`)
     : h("p", { class: "muted small" }, "No scheduled backup has run yet.");
   const skippedNote = (st.last_skipped || []).length
     ? h("p", { class: "note warn" }, "Not backed up (links or special files): " + st.last_skipped.join(", ") + ". Replace each with a real file or folder, and the next backup will include it.") : null;
@@ -1391,7 +1421,7 @@ async function tabBackups(body, s) {
   } },
     h("h2", {}, "Automatic backups"),
     h("p", { class: "muted small" }, "A running server can only be copied safely while it is stopped. So at backup time: the server tells players it is restarting, saves the world, stops, is copied and checked, and starts again. " + downNote),
-    h("div", { class: "row" }, h("label", { for: "bk-on", style: "margin:0" }, on, " Back up automatically"), h("div", {}, time)),
+    h("div", { class: "row" }, h("label", { for: "bk-on", style: "margin:0" }, on, " Back up automatically"), h("div", {}, time, h("span", { class: "muted small" }, " server time" + (zoneWord() ? ` (${zoneWord()})` : "")))),
     h("div", { class: "row wrap" }, days),
     h("div", { class: "row" },
       h("div", { class: "field grow" }, h("label", {}, "Keep the newest backups"), keep),
@@ -1399,7 +1429,7 @@ async function tabBackups(body, s) {
       h("div", { class: "field grow" }, h("label", {}, "Warn players (minutes)"), warn)),
     est,
     h("p", { class: "muted small" }, "A griefed world is sometimes noticed days later. The weekly copies let you go back further without keeping every day. Set the weekly number to 0 if disk space is tight."),
-    sched.next ? h("p", { class: "small" }, `Next backup: ${new Date(sched.next).toLocaleString()}`) : h("p", { class: "small muted" }, "Automatic backups are off."),
+    sched.next ? h("p", { class: "small" }, `Next backup: ${fmtTime(sched.next)}`) : h("p", { class: "small muted" }, "Automatic backups are off."),
     lastLine, skippedNote,
     h("p", { class: "muted small" }, `If the computer is off or busy for more than ${sched.grace_hours} hours at backup time, that backup is skipped instead of stopping the server in the middle of the day.`),
     h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save schedule")));
@@ -1407,7 +1437,7 @@ async function tabBackups(body, s) {
   /* manual + list */
   const lt = st.last_test;
   const testLine = lt
-    ? h("p", { class: "small " + (lt.ok === false ? "err" : "muted") }, `Last backup test (${new Date(lt.time * 1000).toLocaleString()}, ${lt.file}): ${lt.message}`)
+    ? h("p", { class: "small " + (lt.ok === false ? "err" : "muted") }, `Last backup test (${fmtTime(lt.time)}, ${lt.file}): ${lt.message}`)
     : h("p", { class: "muted small" }, "A backup you have never tested is a guess. The newest backup is tested automatically once a week, and you can press Test on any of them. Testing unpacks it into a scratch folder and checks it, without touching your server.");
   const running = ["active", "activating", "deactivating"].includes(s.state);
   const restore = async (b) => {
@@ -1430,7 +1460,7 @@ async function tabBackups(body, s) {
     h("p", { class: "muted small" }, "Each backup is read back and checked when it is made. Worlds, mods, configs and settings are included. Libraries and logs are not (they download again)."),
     testLine,
     list.length ? h("div", { class: "list" }, list.map((b) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("div", {}, b.name), h("div", { class: "muted small" }, `${new Date(b.time * 1000).toLocaleString()} · ${fmtBytes(b.size)} · ${KIND_LABEL[b.kind] || b.kind}`)),
+      h("div", { class: "grow" }, h("div", {}, b.name), h("div", { class: "muted small" }, `${fmtTime(b.time)} · ${fmtBytes(b.size)} · ${KIND_LABEL[b.kind] || b.kind}`)),
       h("a", { class: "btn small", href: `/api/instances/${encodeURIComponent(s.name)}/backups/${encodeURIComponent(b.name)}`, download: b.name }, "Download"),
       b.kind === "prerestore" ? null : h("button", { class: "btn small", title: "Unpacks it into a scratch folder and checks it. Your server is not touched.", onclick: () => startJob(api("POST", `/api/instances/${s.name}/backups/${encodeURIComponent(b.name)}/test`, {}), refresh) }, "Test"),
       h("button", { class: "btn small", onclick: () => restore(b) }, "Restore"),
