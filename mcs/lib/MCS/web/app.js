@@ -384,7 +384,7 @@ function restoreDeleted(d) {
 function homeCard(s) {
   const up = s.state === "active", busy = ["activating", "deactivating"].includes(s.state);
   const size = folderSize(s.name);
-  const stats = [playerCount(s) ? `${playerCount(s)} players` : null, up && s.memory ? `RAM ${fmtBytes(s.memory)}` : null, size != null ? `Disk ${fmtBytes(size)}` : null].filter(Boolean);
+  const stats = [up && s.memory ? `RAM ${fmtBytes(s.memory)}` : null, size != null ? `Disk ${fmtBytes(size)}` : null].filter(Boolean);
   const version = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
   /* Same plain indicator as the header (#48); the proxy one is hidden until Velocity support is in. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
@@ -397,7 +397,11 @@ function homeCard(s) {
     h("div", { class: "qc-top" }, srvIcon(s),
       h("a", { class: "nm", href: `#/s/${encodeURIComponent(s.name)}/console` }, s.name),
       h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" ? "running" : s.state)),
-    stats.length ? h("span", { class: "small" }, stats.join(" · ")) : null,
+    /* second line: memory and disk, with the same players button as the server header at the right end. It opens the
+       server with its players panel out (Corey, 2026-12-07). */
+    h("div", { class: "qc-line" }, h("span", { class: "small grow" }, stats.join(" · ")),
+      (() => { const b = playersBtn(s, () => { state.openPlayers = s.name; location.hash = `#/s/${encodeURIComponent(s.name)}/console`; });
+        b.removeAttribute("id"); b.removeAttribute("aria-controls"); b.removeAttribute("aria-expanded"); b.classList.add("qc-players"); return b; })()),
     h("span", { class: "muted small" }, version.join(" · ")),
     h("div", { class: "qc-chips" }, boot, note),
     h("div", { class: "qc-btns" },
@@ -461,6 +465,8 @@ function renderServer() {
   if (!keep) fillPlayers(s);
   updateHeader(s);
   ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
+  /* From a home card's players button: open the players panel too, where it is a fold (narrower windows). */
+  if (state.openPlayers === s.name) { state.openPlayers = null; if (!playersOpen() && matchMedia("(max-width: 1100px)").matches) togglePlayers(true); }
 }
 
 /* The server page header. Two parts:
@@ -518,9 +524,9 @@ function updateHeader(s) {
 
 /* "3 / 20", or null while it isn't known (stopped, just started, or the server doesn't answer status pings). */
 const playerCount = (s) => s.online == null ? null : `${s.online}${s.max_players ? " / " + s.max_players : ""}`;
-function playersBtn(s) {
+function playersBtn(s, onclick = () => togglePlayers()) {
   const n = playerCount(s);
-  const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() });
+  const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick });
   if (n) { b.setAttribute("aria-label", `Players: ${s.online} on now${s.max_players ? " of " + s.max_players : ""}`); b.title = b.getAttribute("aria-label"); }
   return b;
 }

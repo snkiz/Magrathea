@@ -91,6 +91,9 @@ details > summary { cursor: pointer; }
 .srv-card.quick .btn { position: relative; z-index: 1; }
 .qc-top { display: flex; align-items: center; gap: 10px; width: 100%; }
 .qc-top .srv-icon { width: 40px; height: 40px; }
+.qc-line { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; }
+/* the card's players button shows at every width (the header's only shows where the players card folds away) */
+.srv-card .qc-players { display: inline-flex; }
 .qc-chips { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .qc-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .tick-btn { min-width: 6.5rem; }
