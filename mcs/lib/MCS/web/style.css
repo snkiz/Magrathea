@@ -314,6 +314,7 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 600px) { .sys-clock { display: none; } }
 @media (max-width: 760px) { .sys-stats { gap: 0 8px; font-size: .66rem; margin-right: 0; } .topbar { gap: 6px; padding: 0 10px; } }
 .srv-controls .note { margin: 10px 0 0; }
+.srv-ended { margin-top: 4px; }
 /* AutoStart and Proxy stacked beside the Start/Restart/Stop buttons, same width so they line up */
 .status-stack { display: inline-grid; gap: 2px; margin-left: auto; }  /* right end of the row */
 .status-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); white-space: nowrap; }  /* text, not a button */

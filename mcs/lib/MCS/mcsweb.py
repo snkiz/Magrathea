@@ -236,7 +236,8 @@ def unit_states(names: list[str]) -> dict[str, dict]:
     if not names:
         return {}
     props = ["Id", "ActiveState", "SubState", "MainPID", "UnitFileState", "NRestarts", "Result",
-             "StatusText", "MemoryCurrent", "ActiveEnterTimestamp"]
+             "StatusText", "MemoryCurrent", "ActiveEnterTimestamp", "ExecMainCode", "ExecMainStatus",
+             "InactiveExitTimestampMonotonic"]
     cmd = ["systemctl", "show"] + [x for p in props for x in ("-p", p)] + [f"MCS@{n}.service" for n in names]
     r = run(cmd)
     states: dict[str, dict] = {}
@@ -276,6 +277,42 @@ def read_icon(d: Path) -> tuple[bytes, int] | None:
     return data, int(st.st_mtime)
 
 
+def how_it_ended(st: dict) -> str:
+    """Gives: how the server's main process last ended, from systemd (#48): "clean" (it exited by itself with 0, as the
+    game does after "stop", so the world was saved), "exit:<code>" (it exited with an error code), "signal:<NAME>" (it
+    was killed or forced to stop), or "" while it runs or when systemd does not know. Result= alone is not enough: the
+    unit counts SIGTERM as success (SuccessExitStatus), but a server stopped that way did not stop cleanly."""
+    if st.get("ActiveState") in ("active", "activating", "reloading"):
+        return ""
+    code, status = st.get("ExecMainCode", ""), st.get("ExecMainStatus", "")
+    if not (code.isdigit() and status.isdigit()):
+        return ""
+    sig = None
+    if code == "1":  # CLD_EXITED: it exited by itself
+        if status == "0":
+            return "clean"
+        if not 129 <= int(status) <= 159:
+            return f"exit:{status}"
+        sig = int(status) - 128  # Java, and the wrapper passing on its code, exit with 128 + the signal's number
+    elif code in ("2", "3"):  # CLD_KILLED, CLD_DUMPED: a signal ended it
+        sig = int(status)
+    if sig is None:
+        return ""
+    try:
+        return "signal:" + signal.Signals(sig).name.removeprefix("SIG")
+    except ValueError:
+        return f"signal:{sig}"
+
+
+def starting_for(st: dict) -> int | None:
+    """Gives: seconds since a server that is still starting began, or None if it isn't starting. systemd's monotonic
+    clock is the same one Python's time.monotonic() reads on Linux, so no dates or zones are parsed."""
+    mono = st.get("InactiveExitTimestampMonotonic", "")
+    if st.get("ActiveState") != "activating" or not mono.isdigit() or mono == "0":
+        return None
+    return max(0, int(time.monotonic() - int(mono) / 1e6))
+
+
 def describe(name: str, st: dict | None = None) -> dict:
     d = INSTANCES / name
     meta = mf.load_meta(d)
@@ -288,6 +325,7 @@ def describe(name: str, st: dict | None = None) -> dict:
             "enabled": st.get("UnitFileState", "") == "enabled", "pid": int(st.get("MainPID", "0") or 0),
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
             "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
+            "ended": how_it_ended(st), "starting_for": starting_for(st),
             "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL"),
             "icon": icon[1] if (icon := read_icon(d)) else None}  # the icon's change time, so the page asks again when it changes
 

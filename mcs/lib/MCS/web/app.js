@@ -431,7 +431,7 @@ function updateHeader(s) {
   const head = document.getElementById("head"), controls = document.getElementById("controls");
   if (!head || !controls) return;
   const size = folderSize(s.name), m = state.machine;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.icon, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
+  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.icon, s.ended, stuckFor(s), s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
     size == null ? null : Math.round(size / 5e7), m ? Math.round(m.disk_free / 1e9) : null]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
@@ -467,9 +467,25 @@ function updateHeader(s) {
       h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
       h("span", { class: "status-stack" }, boot, proxy)),
     h("div", { class: "muted small srv-jar" }, bits.join(" · ")));
+  const end = endNote(s);
+  if (end) controls.append(end);
+  if (stuckFor(s)) controls.append(h("div", { class: "note warn" }, `Still starting after ${stuckFor(s)} minutes, which is longer than usual. `,
+    h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". systemd gives up at 5 minutes and stops it."));
   if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
   fitConsole();  // the header can change height (the failed note), which moves the console
 }
+
+/* How the last run ended (#48), shown while the server is stopped. Only a clean exit says the world was saved:
+   a forced stop or an error code says it may not be. A failed run has its own note below, so it gets none here. */
+function endNote(s) {
+  if (s.state !== "inactive" || !s.ended) return null;
+  if (s.ended === "clean") return h("div", { class: "muted small srv-ended" }, "Last run stopped cleanly. The world was saved.");
+  const how = s.ended.startsWith("signal:") ? `was forced to stop (signal ${s.ended.slice(7)})` : `exited with error code ${s.ended.slice(5)}`;
+  return h("div", { class: "note warn" }, `The last run ${how}, so the world may not be fully saved. `,
+    h("a", { href: `#/s/${s.name}/console` }, "Its last lines are in the console"), ".");
+}
+/* Whole minutes a server has been starting, from 2 minutes on (Corey, 2026-12-07); 0 before that or when it isn't starting. */
+const stuckFor = (s) => s.starting_for != null && s.starting_for >= 120 ? Math.floor(s.starting_for / 60) : 0;
 
 async function serverAction(name, action) {
   if (action === "start" || action === "restart") {  // caution tape: say what is wrong before a start that will probably fail
