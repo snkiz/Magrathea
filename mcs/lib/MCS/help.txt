@@ -6,8 +6,8 @@
 ## The latest Official Minecraft server jar can be found here;
 ## *** https://www.minecraft.net/en-us/download/server ***
 
- The Magrathea program, with its template files, is in /opt/mcs (owned by
- root). Your servers and backups are in /opt/minecraft. Those are the default
+ The Magrathea program, with its template files, is in /opt/magrathea (owned
+ by root). Your servers and backups are in /opt/minecraft. Those are the default
  folders; this install's are listed in lib/MCS/paths.conf in the program
  folder. The MCS commands are on your PATH and run as the minecraft user by
  themselves. Service and console controls are run as your own user. Things in

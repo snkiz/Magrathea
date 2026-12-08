@@ -15,8 +15,10 @@ This list points at the project's other rules instead of repeating them. `CLAUDE
 
 - [ ] `mcs/VERSION` is the new version, on one line, matching the tag exactly. The installer copies it to the program
       folder; the web page, the downloader's user agent and the release notice all read it from there.
-- [ ] `mcs/lib/MCS/paths.conf` still has the default folders (`/opt/mcs`, `/opt/minecraft`, `/etc/MCS`,
-      `/usr/local/bin`, `minecraft`). Nothing left over from a custom-prefix test.
+- [ ] `mcs/lib/MCS/paths.conf` still has the default folders (`/opt/magrathea`, `/opt/minecraft`,
+      `/etc/opt/magrathea`, `/usr/local/bin`, `minecraft`, `INSTALLED_BY=MCSuser`). Nothing left over from a
+      custom-prefix test.
+- [ ] If a default folder changed, the old one is in `mcs/lib/MCS/moves.conf` with this release number.
 
 ## 3. Tests
 
@@ -25,6 +27,8 @@ This list points at the project's other rules instead of repeating them. `CLAUDE
 - [ ] A full hosted run passes: Actions > "Tests (hosted runner trial)" > Run workflow, folders left empty.
 - [ ] A hosted run with custom folders passes too, if this release touched `paths.conf`, `mcspaths.py` or the
       installer.
+- [ ] A hosted run with "Test the .deb package" ticked passes, if this release touched the installer, the shared
+      install scripts (`mcsfiles.sh`, `mcssetup.sh`, `mcsmigrate.sh`) or `packaging/`.
 - [ ] A full run on the WSL test box passes: `sudo SUDO_USER=$USER bash tests/run.sh all`. Never on a real server.
 - [ ] `tests/play/play-check.sh` by hand with a real game client, if joining, the whitelist or ops changed.
 - [ ] The test box is cleaned up afterwards (the last item under "Always" in the security checklist).
