@@ -277,6 +277,62 @@ def read_icon(d: Path) -> tuple[bytes, int] | None:
     return data, int(st.st_mtime)
 
 
+RUN_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def runs(d: Path) -> list[tuple[str, int]]:
+    """Gives: the server's last two runs as (systemd invocation id, start time), oldest first, from the .mcs-runs file
+    MCS-run writes at each start (#101). Lines that aren't a 32-hex id and a number are skipped. The file is in the
+    server's folder, so a mod could write it: the ids are only ever used together with a check that each journal line
+    belongs to this server's unit (journal_lines), so a planted id can't show another program's log."""
+    out = []
+    try:
+        text = (d / ".mcs-runs").read_text(encoding="ascii", errors="replace")[:4096]
+    except OSError:
+        return []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and RUN_ID.fullmatch(parts[0]) and parts[1].isdigit():
+            out.append((parts[0], int(parts[1])))
+    return out[-2:]
+
+
+def journal_args(name: str, run_id: str | None) -> list[str]:
+    """The journalctl matches for one server: one run of it when the id is known (the game's own lines carry
+    _SYSTEMD_INVOCATION_ID, systemd's lines about the unit carry INVOCATION_ID), else every run, as before #101."""
+    if run_id:
+        return ["-o", "json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,UNIT",
+                f"_SYSTEMD_INVOCATION_ID={run_id}", "+", f"INVOCATION_ID={run_id}"]
+    return ["-u", f"MCS@{name}.service", "-o", "json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,UNIT"]
+
+
+def journal_text(raw: bytes, name: str) -> str | None:
+    """Gives: the message of one journal line (JSON), or None if it isn't this server's unit's."""
+    try:
+        e = json.loads(raw)
+    except ValueError:
+        return None
+    unit = f"MCS@{name}.service"
+    if e.get("_SYSTEMD_UNIT") != unit and e.get("UNIT") != unit:
+        return None
+    msg = e.get("MESSAGE")
+    if isinstance(msg, list):  # the journal gives text that isn't UTF-8 as a list of byte values
+        msg = bytes(x for x in msg if isinstance(x, int) and 0 <= x < 256).decode("utf-8", "replace")
+    return msg if isinstance(msg, str) else None
+
+
+def last_run(name: str, n: int = 200) -> dict:
+    """The tail of the run before the newest one, for the console's "Last run" button (#101)."""
+    r = runs(INSTANCES / name)
+    if len(r) < 2:
+        return {"lines": [], "started": None}
+    out = subprocess.run(["journalctl", "--no-pager", "-n", str(n)] + journal_args(name, r[0][0]),
+                         capture_output=True, timeout=20)  # bytes: the journal's text is not always UTF-8
+    lines = [t for raw in out.stdout.splitlines() if (t := journal_text(raw, name)) is not None]
+    return {"lines": [ANSI.sub(b"", t.encode()).decode("utf-8", "replace").replace("\r", "") for t in lines],
+            "started": r[0][1]}
+
+
 def how_it_ended(st: dict) -> str:
     """Gives: how the server's main process last ended, from systemd (#48): "clean" (it exited by itself with 0, as the
     game does after "stop", so the world was saved), "exit:<code>" (it exited with an error code), "signal:<NAME>" (it
@@ -326,6 +382,8 @@ def describe(name: str, st: dict | None = None) -> dict:
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
             "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
             "ended": how_it_ended(st), "starting_for": starting_for(st),
+            "run": (r[-1][0][:8] if (r := runs(d)) else ""), "run_started": r[-1][1] if r else None,
+            "has_last_run": len(r) > 1,
             "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL"),
             "icon": icon[1] if (icon := read_icon(d)) else None}  # the icon's change time, so the page asks again when it changes
 
@@ -831,6 +889,12 @@ def api_instance(h, m, q, body):
     return info
 
 
+@route("GET", r"/api/instances/([^/]+)/lastrun")
+def api_last_run(h, m, q, body):
+    inst(m.group(1))
+    return last_run(m.group(1))
+
+
 @route("GET", r"/api/instances/([^/]+)/icon")
 def api_icon(h, m, q, body):
     """The server's icon (#63), checked by read_icon. 404 means the page keeps its plain tile."""
@@ -1182,13 +1246,32 @@ def api_machine(h, m, q, body):
     return {**machine.snapshot(HOME), "sizes": machine.sizes({n: INSTANCES / n for n in names})}
 
 
+def crash_notices(states: dict[str, dict]) -> list[dict]:
+    """A server that crashed and was restarted by systemd (Restart=on-failure), while it runs again (#101).
+    systemd counts those restarts (NRestarts) and starts the count again when someone starts the server by hand.
+    One notice per run, so hiding it hides only this crash; opening the last run hides it too (the page does that)."""
+    out = []
+    for name, st in states.items():
+        restarts = int(st.get("NRestarts", "0") or 0) if st.get("NRestarts", "").isdigit() else 0
+        r = runs(INSTANCES / name)
+        if not restarts or st.get("ActiveState") not in ("active", "activating") or len(r) < 2:
+            continue
+        at = datetime.datetime.fromtimestamp(r[-1][1]).astimezone().strftime("%H:%M %Z")
+        times = "" if restarts == 1 else f" It has restarted itself {restarts} times since it was last started by hand."
+        out.append({"id": f"crash:{name}:{r[-1][0][:8]}", "level": "warn", "server": name, "tab": "lastrun", "howto": None,
+                    "text": f"{name} stopped unexpectedly and restarted itself at {at}.{times} The last run shows what happened."})
+    return out
+
+
 @route("GET", "/api/notices")
 def api_notices(h, m, q, body):
     out = mb.notices_all()
+    states = unit_states(instance_names())
     try:
-        out += machine.notices(machine.snapshot(HOME), machine_servers())
+        out += machine.notices(machine.snapshot(HOME), machine_servers(states))
     except Exception as e:  # noqa: BLE001 - a odd /proc must never break the notices
         log(f"machine notices: {type(e).__name__}: {e}")
+    out += crash_notices(states)
     remote = mr.load()
     for name in instance_names():
         if remote.get(name):
@@ -1432,7 +1515,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -- streaming endpoints (registered below, outside the JSON router) --
     def stream_console(self, name: str, n: int) -> None:
-        proc = subprocess.Popen(["journalctl", "-u", f"MCS@{name}.service", "-f", "-n", str(n), "-o", "cat", "--no-pager"],
+        """The live console: the newest run only (#101), so each start begins clean. When the server starts again the
+        page sees a new run id and opens a new stream."""
+        r = runs(INSTANCES / name)
+        proc = subprocess.Popen(["journalctl", "-f", "-n", str(n), "--no-pager"] + journal_args(name, r[-1][0] if r else None),
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
             self.send_response(200)
@@ -1453,7 +1539,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     break
                 buf += data
                 *lines, buf = buf.split(b"\n")
-                out = b"".join(b"data: " + ANSI.sub(b"", ln).replace(b"\r", b"") + b"\n\n" for ln in lines)
+                texts = [t.encode("utf-8", "replace") for ln in lines if (t := journal_text(ln, name)) is not None]
+                # One SSE event per line: a message with line breaks inside becomes several lines, each its own event.
+                out = b"".join(b"data: " + ANSI.sub(b"", part).replace(b"\r", b"") + b"\n\n" for t in texts for part in t.split(b"\n"))
                 if out:
                     self.wfile.write(out)
                     self.wfile.flush()

@@ -329,7 +329,8 @@ function renderNotices() {
       n.link ? h("a", { class: "btn small", href: n.link, target: "_blank", rel: "noopener noreferrer" }, "Release notes") : null,
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
-      n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
+      n.server && n.tab === "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showLastRun(n.server); } }, "Show the last run") : null,
+      n.server && n.tab && n.tab !== "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
 }
 
 async function refreshServers() {
@@ -337,7 +338,7 @@ async function refreshServers() {
   prunePending();
   renderSide();
   const cur = state.servers.find((s) => s.name === state.current);
-  if (cur) updateHeader(cur);
+  if (cur) { updateHeader(cur); if (state.tab === "console" && state.consoleRun != null && cur.run !== state.consoleRun) reopenConsole(cur); }
   else if (!state.current) renderHome();
 }
 
@@ -377,7 +378,7 @@ function renderSide() {
 }
 
 /* ---------- routing ---------- */
-function stopStreams() { if (state.es) { state.es.close(); state.es = null; } }
+function stopStreams() { if (state.es) { state.es.close(); state.es = null; } state.consoleRun = null; }
 
 function route() {
   const main = document.getElementById("main");
@@ -519,8 +520,53 @@ function tickCommand(s) {
   return s.type && newEnough ? "tick query" : null;
 }
 
+/* ---------- the console shows one run at a time (#101) ----------
+   Each start of the server is a new run, and the console starts clean with it. When the server starts again (by hand,
+   or by itself after a crash) the page sees the new run and opens the console afresh. "Last run" shows the end of the
+   run before, so the crash that caused an automatic restart is one click away. */
+function reopenConsole(s) {
+  const body = document.getElementById("tabbody");
+  if (!body || state.tab !== "console") return;
+  stopStreams(); body.replaceChildren(); tabConsole(body, s);
+}
+/* From the crash notice: go to the server's console with the last run open. */
+function showLastRun(name) {
+  state.openLast = name;
+  const hash = `#/s/${encodeURIComponent(name)}/console`;
+  if (location.hash === hash) reopenConsole(liveServer(name)); else location.hash = hash;
+}
+/* The crash notice for this run, if there is one, is done with once the last run has been looked at. */
+function lastRunSeen(s) {
+  const n = noticeUi.list.find((x) => x.server === s.name && x.id.startsWith("crash:"));
+  if (n) { dismiss(n.id); refreshNotices(); }
+}
+
 function tabConsole(body, s) {
+  state.consoleRun = s.run || "";
   const log = h("div", { class: "console", tabindex: "0", role: "log", "aria-label": "Server console" });
+  /* Above the console: when this run started, and the Last run button. Tinted, with a word, after a crash restart. */
+  const crashed = s.restarts > 0 && isUp(s);
+  const lastBox = h("div", { class: "lastrun", hidden: true });
+  const lastBtn = h("button", { class: "btn small" + (crashed ? " warn-btn" : ""), disabled: !s.has_last_run, "aria-expanded": "false",
+    title: s.has_last_run ? "The end of the run before this one" : "There is no earlier run to show yet" }, crashed ? "Last run (crashed)" : "Last run");
+  async function toggleLast(open = lastBox.hidden) {
+    lastBtn.setAttribute("aria-expanded", String(open));
+    lastBox.hidden = !open;
+    if (!open) { fitConsole(); return; }
+    lastBox.replaceChildren(h("p", { class: "muted small" }, "Loading…"));
+    try {
+      const r = await api("GET", `/api/instances/${encodeURIComponent(s.name)}/lastrun`);
+      const pre = h("div", { class: "console last", tabindex: "0", role: "log", "aria-label": "The last run's console" },
+        ...(r.lines.length ? r.lines.map((t) => h("span", { class: "cl " + lineClass(t) }, t + "\n")) : [h("span", { class: "cl dim" }, "Nothing was kept from that run. The journal may have been cleared, or this machine keeps it only until a restart.\n")]));
+      lastBox.replaceChildren(h("div", { class: "row" }, h("span", { class: "muted small grow" }, (r.started ? `The run before, started ${fmtTime(r.started)}` : "The run before") + (r.lines.length ? `: its last ${r.lines.length} lines` : "")),
+        h("button", { class: "btn small", onclick: () => toggleLast(false) }, "Close")), pre);
+      pre.scrollTop = pre.scrollHeight;
+      lastRunSeen(s);
+    } catch (e) { lastBox.replaceChildren(h("p", { class: "note warn" }, e.message)); }
+    fitConsole();
+  }
+  lastBtn.addEventListener("click", () => toggleLast());
+  const bar = h("div", { class: "row con-bar" }, h("span", { class: "muted small grow" }, s.run_started ? `This run started ${fmtTime(s.run_started)}` : ""), lastBtn);
   const input = h("input", { type: "text", placeholder: "Type a command, e.g. list, say hi, op <name>", "aria-label": "Console command", autocomplete: "off", maxlength: "1000" });
   const hist = []; let hi = 0;
   async function send(text) {
@@ -532,7 +578,7 @@ function tabConsole(body, s) {
     if (e.key === "ArrowUp" && hi > 0) { input.value = hist[--hi]; e.preventDefault(); }
     if (e.key === "ArrowDown") { input.value = hi < hist.length - 1 ? hist[++hi] : ""; hi = Math.min(hi, hist.length); e.preventDefault(); }
   });
-  body.append(h("div", { class: "card" }, log,
+  body.append(h("div", { class: "card" }, bar, lastBox, log,
     h("form", { class: "cmd", onsubmit: (e) => { e.preventDefault(); send(input.value); input.value = ""; } }, input, h("button", { class: "btn primary", type: "submit" }, "Send")),
     h("div", { class: "chips" },
       /* these two are always safe, so a click sends them */
@@ -552,6 +598,7 @@ function tabConsole(body, s) {
   };
   es.onerror = () => { if (es.readyState === EventSource.CLOSED) log.append(document.createTextNode("[console disconnected]\n")); };
   fitConsole();
+  if (state.openLast === s.name) { state.openLast = null; if (s.has_last_run) toggleLast(true); }
 }
 
 /* On wide, tall windows (where the footer is pinned, see style.css) the console grows to fill the window down to the
@@ -559,7 +606,7 @@ function tabConsole(body, s) {
    of the page and the console keeps its usual size. */
 const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 700px)");
 function fitConsole() {
-  const log = document.querySelector("#tabbody .console");
+  const log = document.querySelector("#tabbody .console:not(.last)");
   if (!log) return;
   log.style.height = "";
   if (!PINNED.matches) return;

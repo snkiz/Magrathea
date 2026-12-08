@@ -307,6 +307,12 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 .srv-jar { margin-top: 8px; overflow-wrap: anywhere; }
 .srv-main > .tabs { margin-top: 4px; }  /* the tabs sit close under the version line */
 .fill-chip { border-style: dashed; }  /* fills the command box instead of sending */
+/* the console's top line: when this run started, and the Last run button (#101) */
+.con-bar { margin-bottom: 8px; align-items: center; }
+.warn-btn { color: var(--warn); border-color: var(--warn); }
+.lastrun { margin-bottom: 10px; }
+.lastrun .row { margin-bottom: 6px; align-items: center; }
+.console.last { height: 220px; opacity: .9; }
 /* machine-wide stats in the top bar, at the right before the buttons: two rows of two, small */
 .sys-stats { display: grid; grid-template-columns: auto auto; gap: 0 14px; margin-right: 8px; font-size: .72rem; line-height: 1.35; white-space: nowrap; }
 /* the server's clock, left of the machine stats (#18); a phone has no room for it, the backups tab still names the zone */
