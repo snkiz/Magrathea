@@ -41,7 +41,9 @@ check("fields missing: nothing", w.how_it_ended({"ActiveState": "inactive"}) == 
 check("odd text: nothing", ended("inactive", "x", "0") == "")
 
 now_us = int(time.monotonic() * 1e6)
-check("starting for 3 minutes", w.starting_for({"ActiveState": "activating", "InactiveExitTimestampMonotonic": str(now_us - 180_000_000)}) in (180, 181))
+ago_us = min(180_000_000, now_us - 1_000_000)  # 3 minutes, or less on a machine (a CI runner) that booted moments ago
+got = w.starting_for({"ActiveState": "activating", "InactiveExitTimestampMonotonic": str(now_us - ago_us)})
+check("starting time counted from systemd's clock", got is not None and abs(got - ago_us // 1_000_000) <= 2)
 check("running: not starting", w.starting_for({"ActiveState": "active", "InactiveExitTimestampMonotonic": str(now_us)}) is None)
 check("no time: not starting", w.starting_for({"ActiveState": "activating", "InactiveExitTimestampMonotonic": "0"}) is None)
 
