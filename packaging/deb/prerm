@@ -8,6 +8,9 @@
 # started with until its next restart.
 
 [[ "$1" == remove ]] || exit 0
+# Python's bytecode caches: the root tools (MCSkey and friends, run with sudo) leave __pycache__ folders in the
+# program folder. They aren't the package's files, so dpkg would leave them, and the folder, behind.
+find /opt/magrathea -xdev -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null
 [[ -d /run/systemd/system ]] || exit 0
 stopped=/var/lib/magrathea/stopped-by-remove
 install -d -m 700 /var/lib/magrathea

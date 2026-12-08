@@ -40,6 +40,7 @@ chk "$INST is stopped" bash -c "! systemctl is-active --quiet MCS@$INST"
 chk "it was stopped cleanly (save-all sent, 'Saving' in its log)" \
   bash -c "journalctl -u MCS@$INST --since '$since' -o cat --no-pager | grep -q 'Saving'"
 chk "program folder gone" test ! -e "$PROG_DIR"
+[[ -e "$PROG_DIR" ]] && find "$PROG_DIR" | head -n 20 | sed 's/^/        left: /'
 chk "commands gone" test ! -e "$BIN_DIR/MCScreate" -a ! -e "$BIN_DIR/MCSkey"
 chk "unit files gone" test ! -e "$UNIT_DIR/MCS@.service" -a ! -e "$UNIT_DIR/MCSweb.service"
 chk "nothing of Magrathea's still running" \
