@@ -26,7 +26,9 @@ test "$(sudo -u minecraft grep -c "$TOKEN" ${CONF_DIR}/keys.json)" = 0 && pass "
 sudo -u minecraft test ! -e ${DATA_DIR}/.config/MCS/web.token && pass "old shared web.token is gone" || bad "web.token still exists"
 sudo -u minecraft sh -c "echo x >> ${CONF_DIR}/keys.json" 2>/dev/null && bad "minecraft user can write the keys file" || pass "minecraft user cannot write the keys file"
 sudo -u minecraft sh -c "rm -f ${CONF_DIR}/keys.json" 2>/dev/null; test -s ${CONF_DIR}/keys.json && pass "minecraft user cannot delete the keys file" || bad "keys file deleted by minecraft"
-sudo -u minecraft python3 -I ${PROG_DIR}/lib/MCS/mcskey.py revoke "$KEYNAME" </dev/null >/dev/null 2>&1; sudo -u minecraft grep -q "$KEYNAME" ${CONF_DIR}/keys.json && pass "minecraft user cannot revoke a key" || bad "minecraft user revoked a key"
+# mcskey.py asks sudo for root, and sudo asks for a password on the terminal, not stdin: setsid takes the terminal
+# away so it fails at once instead of waiting (it hung a run started from a terminal), and timeout is a backstop.
+setsid -w timeout 30 sudo -u minecraft python3 -I ${PROG_DIR}/lib/MCS/mcskey.py revoke "$KEYNAME" </dev/null >/dev/null 2>&1; sudo -u minecraft grep -q "$KEYNAME" ${CONF_DIR}/keys.json && pass "minecraft user cannot revoke a key" || bad "minecraft user revoked a key"
 req GET /api/auth; want "auth reports who is signed in" 200 "\"who\": \"$KEYNAME\""
 $MCW add "$KEYNAME" >/dev/null 2>&1 && bad "duplicate key name accepted" || pass "duplicate key name refused"
 OTHER="$($MCW add "$KEYNAME-2" --quiet)"
