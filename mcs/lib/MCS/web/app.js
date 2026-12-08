@@ -204,6 +204,15 @@ function fillRunNote(el = document.getElementById("runnote")) {
     h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
 }
 
+/* ---------- the server's icon (#63) ----------
+   server-icon.png when the server has a real 64 x 64 one, with its border in the state's colour (Corey, 2026-12-07); the state's
+   word is always beside it, so colour is never the only clue. Without one, the plain tile with the state dot, as before. */
+function srvIcon(s) {
+  if (!s.icon) return h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state }));
+  return h("span", { class: "srv-icon has-img " + s.state, "aria-hidden": "true" },
+    h("img", { src: `/api/instances/${encodeURIComponent(s.name)}/icon?v=${s.icon}`, alt: "", width: "64", height: "64" }));
+}
+
 /* ---------- the machine at a glance (#18) ---------- */
 async function refreshMachine() {
   try { state.machine = await api("GET", "/api/machine"); } catch { return; }
@@ -422,7 +431,7 @@ function updateHeader(s) {
   const head = document.getElementById("head"), controls = document.getElementById("controls");
   if (!head || !controls) return;
   const size = folderSize(s.name), m = state.machine;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
+  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.icon, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
     size == null ? null : Math.round(size / 5e7), m ? Math.round(m.disk_free / 1e9) : null]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
@@ -431,9 +440,8 @@ function updateHeader(s) {
   /* one figure in the stats line: a quiet label, then the value */
   const stat = (label, value, title) => h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " ", value);
   head.replaceChildren(
-    /* Placeholder for server-icon.png (#63): a blank tile with the state dot, which stays as the fallback. */
     /* top row: icon, name, Players button (narrow screens only) */
-    h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state })),
+    srvIcon(s),
     h("h1", { class: "srv-name" }, s.name),
     iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
     /* second row, under the name: memory and disk, with the state (or "3 players online") at the right end */

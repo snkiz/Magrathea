@@ -249,6 +249,33 @@ def unit_states(names: list[str]) -> dict[str, dict]:
     return states
 
 
+ICON_MAX = 64 * 1024  # a 64 x 64 PNG is a few kB; anything this big is not a server icon
+
+
+def read_icon(d: Path) -> tuple[bytes, int] | None:
+    """Gives: server-icon.png from a server's folder and its change time, or None if it is missing or not a real
+    64 x 64 PNG (#63). Only that one name, fixed here; never a link (O_NOFOLLOW), only a plain file, at most 64 KB.
+    The PNG check reads the file's own header: the 8-byte signature, then the IHDR chunk with width and height."""
+    try:
+        fd = os.open(d / "server-icon.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > ICON_MAX:
+            return None
+        data = os.read(fd, ICON_MAX + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) > ICON_MAX or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    if int.from_bytes(data[16:20], "big") != 64 or int.from_bytes(data[20:24], "big") != 64:
+        return None
+    return data, int(st.st_mtime)
+
+
 def describe(name: str, st: dict | None = None) -> dict:
     d = INSTANCES / name
     meta = mf.load_meta(d)
@@ -261,7 +288,8 @@ def describe(name: str, st: dict | None = None) -> dict:
             "enabled": st.get("UnitFileState", "") == "enabled", "pid": int(st.get("MainPID", "0") or 0),
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
             "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
-            "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL")}
+            "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL"),
+            "icon": icon[1] if (icon := read_icon(d)) else None}  # the icon's change time, so the page asks again when it changes
 
 
 def list_jdks() -> list[str]:
@@ -763,6 +791,15 @@ def api_instance(h, m, q, body):
     recorded = bool(info["type"] and info["mc"])  # if not, offer what the files suggest; the world's version is always useful
     info["detected"] = {"world_mc": mf.world_version(d)} if recorded else mf.detect(d, info["jar"])
     return info
+
+
+@route("GET", r"/api/instances/([^/]+)/icon")
+def api_icon(h, m, q, body):
+    """The server's icon (#63), checked by read_icon. 404 means the page keeps its plain tile."""
+    icon = read_icon(inst(m.group(1)))
+    if not icon:
+        raise ApiError(404, "no icon")
+    h._send(200, icon[0], "image/png", {"Cache-Control": "private, max-age=3600"})  # the page adds ?v=<change time>
 
 
 @route("POST", r"/api/instances/([^/]+)/action")
