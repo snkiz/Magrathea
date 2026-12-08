@@ -1720,7 +1720,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     CONF_DIR.mkdir(parents=True, exist_ok=True)
     for old in (OLD_TOKEN_FILE, CONF_DIR / "keys.json", CONF_DIR / "audit.log", CONF_DIR / "audit.log.1"):
-        if old.exists():  # leftovers from earlier versions; keys now live in /etc/MCS and are never read from here
+        if old.exists():  # leftovers from earlier versions; keys now live in the settings folder (/etc/opt/magrathea from 0.10) and are never read from here
             old.unlink()
             log(f"removed old {old.name}")
     if not load_keys():
