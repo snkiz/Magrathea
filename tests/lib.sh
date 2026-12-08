@@ -11,16 +11,43 @@
 paths_get () {  # paths_get NAME: the value of NAME= in the repo's paths.conf
   sed -n "s/^$1=//p" "$(dirname "${BASH_SOURCE[0]}")/../mcs/lib/MCS/paths.conf" | tail -n 1
 }
-export PROG_DIR="${MAGRATHEA_TEST_PREFIX:-$(paths_get PREFIX)}"   # the program (default /opt/mcs)
+export PROG_DIR="${MAGRATHEA_TEST_PREFIX:-$(paths_get PREFIX)}"   # the program (default /opt/magrathea)
 export DATA_DIR="${MAGRATHEA_TEST_HOME:-$(paths_get MCS_HOME)}"   # servers and backups (default /opt/minecraft)
-export CONF_DIR="${MAGRATHEA_TEST_CONF:-$(paths_get CONF_DIR)}"   # keys and root settings (default /etc/MCS)
+export CONF_DIR="${MAGRATHEA_TEST_CONF:-$(paths_get CONF_DIR)}"   # keys and root settings (default /etc/opt/magrathea)
 export BIN_DIR="${MAGRATHEA_TEST_BIN:-$(paths_get BIN_DIR)}"      # the MCS commands (default /usr/local/bin)
+export UNIT_DIR="$(paths_get UNIT_DIR)"                           # the systemd units (default /etc/systemd/system)
+export POLKIT_DIR="$(paths_get POLKIT_DIR)"                       # the polkit rule (default /etc/polkit-1/rules.d)
+
+### Testing the .deb instead of MCSuser
+# Set MAGRATHEA_TEST_DEB to a built package (packaging/build.sh makes one in dist/) and the installs in the tests
+# use it instead of MCSuser. The folders that differ for the package come from packaging/deb-paths.conf.
+export DEB=""
+if [[ -n "${MAGRATHEA_TEST_DEB:-}" ]]; then
+  DEB="$(readlink -f "$MAGRATHEA_TEST_DEB")"
+  [[ -f "$DEB" ]] || { echo "MAGRATHEA_TEST_DEB: no such file: $MAGRATHEA_TEST_DEB" >&2; exit 2; }
+  if [[ -n "${MAGRATHEA_TEST_PREFIX:-}${MAGRATHEA_TEST_HOME:-}${MAGRATHEA_TEST_CONF:-}${MAGRATHEA_TEST_BIN:-}" ]]; then
+    echo "The .deb always uses its own folders: leave the MAGRATHEA_TEST_ folder settings out." >&2; exit 2
+  fi
+  deb_get () { sed -n "s/^$1=//p" "$(dirname "${BASH_SOURCE[0]}")/../packaging/deb-paths.conf" | tail -n 1; }
+  BIN_DIR="$(deb_get BIN_DIR)"; UNIT_DIR="$(deb_get UNIT_DIR)"; POLKIT_DIR="$(deb_get POLKIT_DIR)"
+fi
 # The options to give MCSuser for those folders: empty for a default install.
 MCSUSER_ARGS=()
 [[ -n "${MAGRATHEA_TEST_PREFIX:-}" ]] && MCSUSER_ARGS+=(--prefix "$PROG_DIR")
 [[ -n "${MAGRATHEA_TEST_HOME:-}" ]] && MCSUSER_ARGS+=(--home "$DATA_DIR")
 [[ -n "${MAGRATHEA_TEST_CONF:-}" ]] && MCSUSER_ARGS+=(--conf "$CONF_DIR")
 [[ -n "${MAGRATHEA_TEST_BIN:-}" ]] && MCSUSER_ARGS+=(--bin "$BIN_DIR")
+
+# reinstall: installs Magrathea, or updates it, the way this run does: MCSuser, or the .deb. Needs root, and
+# SUDO_USER set to a normal user (MCSuser needs one).
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+reinstall () {
+  if [[ -n "$DEB" ]]; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall "$DEB"
+  else
+    (cd "$REPO_DIR" && ./MCSuser "${MCSUSER_ARGS[@]}")
+  fi
+}
 
 ### The tests' own ports
 # Not the real defaults (8080 for the web page), so a test run can't clash with a real install or an SSH

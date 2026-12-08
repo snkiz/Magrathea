@@ -43,7 +43,7 @@ chk "1.12.2: not asked" test "$(count init2)" -lt 20
 chk "1.12.2: no world made" test ! -e $I/init2/init2
 
 echo "-- the sandbox"
-u=/etc/systemd/system/MCSinit@.service
+u="$UNIT_DIR/MCSinit@.service"
 for l in User=minecraft ProtectSystem=strict NoNewPrivileges=true "ReadWritePaths=${DATA_DIR}/instance/%i"; do
   chk "unit has $l" grep -qx "$l" $u
 done

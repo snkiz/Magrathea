@@ -7,6 +7,9 @@
 #   sudo SUDO_USER=$USER bash tests/run.sh teardown   remove everything again (tests MCSuninstall, then sweeps up)
 #   sudo SUDO_USER=$USER bash tests/run.sh all        setup, every group, teardown
 #
+# To test the .deb instead of MCSuser, build it (bash packaging/build.sh) and add its path:
+#   sudo SUDO_USER=$USER MAGRATHEA_TEST_DEB=dist/magrathea_<version>_all.deb bash tests/run.sh all
+#
 # A group other than safe needs setup done first. Each script still runs on its own as before; this only
 # saves typing them in order. At the end it lists which scripts failed.
 set -u
@@ -18,7 +21,8 @@ T="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # see without a count, so read their output by eye.
 GROUP_install="root install/eula-regression.sh
 root install/install-check.sh
-root install/reinstall-links.sh"
+root install/reinstall-links.sh
+root install/migrate.sh"
 GROUP_server="root server/init.sh
 root server/safe-defaults.sh
 root server/remote.sh
@@ -78,15 +82,18 @@ need_root () {
 full () { local s; for s in "$@"; do run_one look install/full.sh "$s"; done; }
 
 ### Choosing what to run
+# The first half of teardown tests the remover: MCSuninstall, or apt remove and purge for the .deb.
+remover=install/uninstall.sh
+[[ -n "${MAGRATHEA_TEST_DEB:-}" ]] && remover=install/deb-remove.sh
 case "${1:-}" in
   safe)     run_safe ;;
   setup)    need_root setup; full install create fetch ;;
-  teardown) need_root teardown; run_one root install/uninstall.sh; full teardown ;;
+  teardown) need_root teardown; run_one root "$remover"; full teardown ;;
   all)      need_root all; run_safe; full install create fetch
             for g in $ORDER; do run_group "$g"; done
-            run_one root install/uninstall.sh; full teardown ;;
+            run_one root "$remover"; full teardown ;;
   install|server|web|backup|keys) need_root "$1"; run_group "$1" ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac
 
 ### Summary

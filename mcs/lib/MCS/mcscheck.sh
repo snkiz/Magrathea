@@ -1,6 +1,6 @@
 #!/bin/bash
 # Is everything shipshape for MCS? MCSuser runs this when it finishes. To run it again:
-#   sudo bash /opt/mcs/lib/MCS/mcscheck.sh
+#   sudo bash /opt/magrathea/lib/MCS/mcscheck.sh
 #
 # It only looks. pkcheck asks polkit "would this be allowed?" without doing it. Nothing is
 # started, stopped or changed, and nobody else's rules are touched.
@@ -13,8 +13,12 @@ conf_get () {  # conf_get <NAME> <default>: NAME= from the installed paths.conf,
   echo "${v:-$2}"
 }
 mcuser="$(conf_get MCUSER minecraft)"
-confdir="$(conf_get CONF_DIR /etc/MCS)"
+confdir="$(conf_get CONF_DIR /etc/opt/magrathea)"
 bindir="$(conf_get BIN_DIR /usr/local/bin)"
+unitdir="$(conf_get UNIT_DIR /etc/systemd/system)"      # /usr/lib/systemd/system for the .deb
+polkitdir="$(conf_get POLKIT_DIR /etc/polkit-1/rules.d)" # /usr/share/polkit-1/rules.d for the .deb
+fixit="Running MCSuser again"
+[[ "$(conf_get INSTALLED_BY MCSuser)" == deb ]] && fixit="Reinstalling the package (sudo apt reinstall magrathea)"
 owner="${1:-$SUDO_USER}"   # the person who runs the servers
 [[ $(id -u) -eq 0 ]] || { echo "Run this with sudo." >&2; exit 2; }
 
@@ -81,7 +85,7 @@ fi
 
 # The program, its units and its commands must belong to root and be writable by nobody else.
 paths=()
-for p in "$prefix" "$confdir" /etc/systemd/system/MCS* "$bindir"/MCS* /etc/profile.d/mcs.sh /etc/polkit-1/rules.d/50-mcs.rules \
+for p in "$prefix" "$confdir" "$unitdir"/MCS* "$bindir"/MCS* /etc/profile.d/mcs.sh "$polkitdir/50-mcs.rules" \
          /etc/sudoers.d/magrathea; do
   [[ -e "$p" ]] && paths+=("$p")
 done
@@ -89,21 +93,21 @@ wrong="$(find "${paths[@]}" ! -type l \( ! -user root -o -perm /022 \) -print 2>
 if [[ -n "$wrong" ]]; then
   notes+=("These should belong to root and be writable only by root (up to five shown):
     ${wrong//$'\n'/$'\n'    }
-    Running MCSuser again puts MCS's own files right.")
+    $fixit puts MCS's own files right.")
 fi
-if [[ -d /etc/polkit-1/rules.d ]] && ! cmp -s "$prefix/lib/systemd/MCS.rules" /etc/polkit-1/rules.d/50-mcs.rules; then
-  notes+=("MCS's permission rule (/etc/polkit-1/rules.d/50-mcs.rules) is missing or has been changed.
-    Running MCSuser again replaces it.")
+if [[ -d "$polkitdir" ]] && ! cmp -s "$prefix/lib/systemd/MCS.rules" "$polkitdir/50-mcs.rules"; then
+  notes+=("MCS's permission rule ($polkitdir/50-mcs.rules) is missing or has been changed.
+    $fixit replaces it.")
 fi
 
 # The helpers' sudo rule (MCSuser writes it when sudo is installed): there, and something sudo can read.
 if [[ -d /etc/sudoers.d ]] && command -v visudo >/dev/null; then
   if [[ ! -f /etc/sudoers.d/magrathea ]]; then
     notes+=("The sudo rule for helpers (/etc/sudoers.d/magrathea) is missing, so people in the $mcuser group
-    cannot run the MCS commands. Running MCSuser again puts it back.")
+    cannot run the MCS commands. $fixit puts it back.")
   elif ! visudo -cqf /etc/sudoers.d/magrathea; then
     notes+=("The sudo rule for helpers (/etc/sudoers.d/magrathea) has a mistake in it, so sudo ignores it.
-    Running MCSuser again replaces it.")
+    $fixit replaces it.")
   fi
 fi
 
@@ -113,7 +117,7 @@ if [[ ${#notes[@]} -gt 0 ]]; then
   echo "  Worth a look. Nothing has been changed."
   for n in "${notes[@]}"; do echo "  - $n"; done
   if [[ $rules_note -eq 1 ]]; then
-    echo "  Permissions come from polkit. MCS adds only 50-mcs.rules to /etc/polkit-1/rules.d/; another rule"
+    echo "  Permissions come from polkit. MCS adds only 50-mcs.rules to $polkitdir/; another rule"
     echo "  there can change the answer. Mistakes in a rule show up in: sudo journalctl -u polkit"
   fi
 fi

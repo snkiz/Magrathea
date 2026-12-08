@@ -44,7 +44,7 @@ That line held in the first review, except as F-6 and F-7, found later, describe
   (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`); the one polkit rule lets them
   only start, stop, restart and reset the failed state of Magrathea's own server units (see F-6). A
   low-privilege SSH user in the `minecraft` group has no sudo and no path to root.
-- **The program is root-owned:** Magrathea is installed in `/opt/mcs`, separate from your servers and backups in
+- **The program is root-owned:** Magrathea is installed in `/opt/magrathea`, separate from your servers and backups in
   `/opt/minecraft`. The `minecraft` user, and so any mod, can read and run the program but cannot create,
   edit or rename anything in it, which was tested directly. A mod cannot rewrite the web page's code.
 - **Root tools:** `MCSkey` and `MCSoffbox` run from that root-owned folder and never run anything a

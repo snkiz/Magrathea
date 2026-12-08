@@ -1,0 +1,35 @@
+#!/bin/bash
+# The .deb's first step, before its files are unpacked. dpkg passes what it is doing: install or upgrade.
+#
+# A machine that has a script install (MCSuser) must remove it first, with MCSuninstall (not --purge). That keeps
+# the servers, backups, login keys and the minecraft user, and this package picks them up from there. Without that,
+# the script install's own copies of the systemd units (in /etc/systemd/system) would quietly win over this
+# package's, and two copies of the program would be on the machine.
+
+case "$1" in
+  install|upgrade)
+    found=()
+    if [[ -f /etc/profile.d/mcs.sh ]] && grep -q '^# Added by MCSuser' /etc/profile.d/mcs.sh; then
+      found+=(/etc/profile.d/mcs.sh)
+    fi
+    for f in /etc/systemd/system/MCS@.service /etc/systemd/system/MCSweb.service; do
+      [[ -f "$f" ]] && found+=("$f")
+    done
+    for d in /opt/mcs /opt/magrathea; do
+      if [[ -f "$d/lib/MCS/paths.conf" ]] && ! grep -q '^INSTALLED_BY=deb' "$d/lib/MCS/paths.conf"; then
+        found+=("$d")
+      fi
+    done
+    if [[ ${#found[@]} -gt 0 ]]; then
+      echo "Magrathea is already installed here with MCSuser (found: ${found[*]})." >&2
+      echo "Remove that install first. Your servers, backups, login keys and the minecraft user are kept," >&2
+      echo "and this package picks them up:" >&2
+      for d in /opt/magrathea /opt/mcs; do
+        [[ -x "$d/MCSuninstall" ]] && { echo "  $d/MCSuninstall          (not --purge)" >&2; break; }
+      done
+      echo "Then install this package again. Nothing was changed." >&2
+      exit 1
+    fi
+    ;;
+esac
+exit 0

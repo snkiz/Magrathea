@@ -2,22 +2,30 @@
 # Run as your normal user; it re-runs itself with sudo.
 #
 # Two separate trees:
-#   $prefix  (/opt/mcs)       the Magrathea program. Owned by root, so nothing running as the
+#   $prefix  (/opt/magrathea) the Magrathea program. Owned by root, so nothing running as the
 #                             minecraft user (a mod, the web page) can change the code.
 #   $mchome  (/opt/minecraft) your servers, backups and settings. Owned by minecraft.
+# The settings (login keys and root's settings) are in /etc/opt/magrathea.
 # The folders come from mcs/lib/MCS/paths.conf. To install somewhere else (meant for packagers), pass them in:
 #   ./MCSuser --prefix /usr/lib/magrathea --home /srv/minecraft
 # The installed copy of paths.conf records what you chose, and every MCS tool reads it.
+#
+# What it does, in order. Each step is its own file in mcs/lib/MCS, shared with the .deb package:
+#   mcsmigrate.sh  moves an older install's program and settings to the new folders (0.9 used /opt/mcs, /etc/MCS)
+#   (here)         copies the program into place
+#   mcsfiles.sh    writes the systemd units, polkit and sudo rules, and the MCS commands
+#   mcssetup.sh    sets up the minecraft user, folders, permissions, the backup timer and key broker
 SKEL="$(cd "$(dirname "$(readlink -f "$0")")/mcs" && pwd)"
 ARGS=("$@")  # kept for the sudo re-run below; reading the options uses them up
 USAGE="Usage: ./MCSuser [--prefix DIR] [--home DIR] [--conf DIR] [--bin DIR]
 Most people run plain ./MCSuser. The options are for packagers: leave them out unless you know
 exactly why you need other folders. The defaults are what Magrathea is tested with.
-  --prefix  the Magrathea program        (default from paths.conf: /opt/mcs)
+  --prefix  the Magrathea program        (default from paths.conf: /opt/magrathea)
   --home    your servers and backups     (default: /opt/minecraft)
-  --conf    keys and root-only settings  (default: /etc/MCS)
+  --conf    keys and root-only settings  (default: /etc/opt/magrathea)
   --bin     where the MCS commands go    (default: /usr/local/bin)
-Run it again with the same folders to update. Moving an existing install is not supported yet."
+Run it again with the same folders to update. An older install's program and settings folders are moved
+to the ones chosen here; servers and backups are never moved."
 #############################################################################
 ### Folders
 conf_get () {  # conf_get <NAME>: the value of NAME= in the source paths.conf (the last one wins)
@@ -72,8 +80,7 @@ for d in "$mchome" "$confdir"; do
 done
 # /srv and /var/lib are the standard places for a service's data, so those are allowed for the data folder.
 # The servers' sandbox then swaps that hidden folder for an empty one and puts back only the one server's
-# own folder (see render below), so the rest of /srv or /var stays out of the game's sight.
-datahide="$(in_hidden "$mchome" /srv /var /media || true)"
+# own folder (see render() in mcsfiles.sh), so the rest of /srv or /var stays out of the game's sight.
 # The user name is also written into the systemd units and the polkit rule, which do not read
 # paths.conf yet, so it cannot be changed.
 [[ "$mcuser" == minecraft ]] || { echo "MCUSER in paths.conf must be minecraft for now." >&2; exit 1; }
@@ -96,19 +103,30 @@ fi
 [[ -d "$SKEL/bin" && -d "$SKEL/lib" ]] || { echo "Cannot find the Magrathea program files next to this script ($SKEL)." >&2; exit 1; }
 echo -e "\n${SUDO_USER}, you are root.\n${GREET}"; sleep 2
 
-# Create the user if needed.
-echo -e "\nchecking for ${mcuser} user..."
-if ! id -u "$mcuser" >/dev/null 2>&1; then
-  echo "User ${mcuser} does not exist. Creating..."
-  useradd -r -m -U -d "$mchome" -s /bin/bash "$mcuser" || exit 1
-else
-  echo "${mcuser} user found."
+# An install from the .deb package is apt's to update and remove, not this script's.
+if command -v dpkg-query >/dev/null && dpkg-query -W -f='${Status}' magrathea 2>/dev/null | grep -q 'ok installed'; then
+  echo "Magrathea is installed from the .deb package here. Update it with apt, not MCSuser:" >&2
+  echo "  sudo apt install ./magrathea_<version>_all.deb" >&2
+  echo "To switch to a script install, first run: sudo apt remove magrathea   (your servers stay)." >&2
+  exit 1
 fi
-mkdir -p "$mchome"   # only the top folder: /opt is root's. The folders inside are made further down.
 
-# Install the program as root-owned files, replacing the old copy in one step.
+#############################################################################
+### An older install in other folders: move it (see mcsmigrate.sh). Does nothing when nothing has to move.
+new_prefix="$prefix"; new_confdir="$confdir"; new_bindir="$bindir"; mig_lib="$SKEL/lib/MCS"
+# shellcheck source=mcs/lib/MCS/mcsmigrate.sh
+. "$SKEL/lib/MCS/mcsmigrate.sh"
+migrate_find
+migrate_check
+migrate_say
+migrate_stop
+migrate_conf
+
+#############################################################################
+### Install the program as root-owned files, replacing the old copy in one step.
 echo -e "\ninstalling the Magrathea program into ${prefix} (owned by root)..."
 rm -rf "${prefix:?}.new"
+mkdir -p "$(dirname "$prefix")"
 install -d -m 755 -o root -g root "$prefix.new"
 cp -r "$SKEL"/. "$prefix.new"/
 # The uninstaller goes in too, so it is still there after the download is deleted.
@@ -117,169 +135,29 @@ chown -R root:root "$prefix.new"
 find "$prefix.new" -type d -exec chmod 755 {} +
 find "$prefix.new" -type f -exec chmod 644 {} +
 chmod 755 "$prefix.new"/bin/* "$prefix.new/MCSuninstall"
+# The project's CurseForge key, root only: mcssetup.sh copies it into the settings folder.
+install -m 600 -o root -g root "$(dirname "$SKEL")/curseforge-project" "$prefix.new/curseforge-project"
 # Record the folders chosen for this install, so every MCS tool reads the same ones.
 sed -i -e "s|^PREFIX=.*|PREFIX=$prefix|" -e "s|^MCS_HOME=.*|MCS_HOME=$mchome|" \
-  -e "s|^CONF_DIR=.*|CONF_DIR=$confdir|" -e "s|^BIN_DIR=.*|BIN_DIR=$bindir|" "$prefix.new/lib/MCS/paths.conf"
+  -e "s|^CONF_DIR=.*|CONF_DIR=$confdir|" -e "s|^BIN_DIR=.*|BIN_DIR=$bindir|" \
+  -e "s|^INSTALLED_BY=.*|INSTALLED_BY=MCSuser|" "$prefix.new/lib/MCS/paths.conf"
 [[ -d "$prefix" ]] && mv "$prefix" "$prefix.old"
 mv "$prefix.new" "$prefix"
 rm -rf "${prefix:?}.old"
 
-# Install the systemd units and the polkit rule as root-owned COPIES, with the install
-# folders filled in. They come from the files next to this script, not from a folder the
+#############################################################################
+### The systemd units, polkit and sudo rules and the MCS commands, as root-owned COPIES with the install's
+# folders filled in (mcsfiles.sh). They come from the program just installed, not from a folder the
 # minecraft user can write.
-echo -e "
-installing the systemd services..."
-render () {  # render <file> <destination>: the units are written for /opt/mcs, /opt/minecraft and /etc/MCS
-  local t; t="$(mktemp)"
-  # Each default is swapped for a marker first, so a chosen folder that happens to contain
-  # another default (say /opt/mcs-data) is not changed a second time.
-  sed -e "s|/opt/mcs|@PREFIX@|g" -e "s|/opt/minecraft|@HOME@|g" -e "s|/etc/MCS|@CONF@|g" \
-      -e "s|@PREFIX@|$prefix|g" -e "s|@HOME@|$mchome|g" -e "s|@CONF@|$confdir|g" "$1" > "$t"
-  # Data folder inside a folder the servers' sandbox hides (say /srv/minecraft): instead of hiding all
-  # of /srv, the server gets an empty, read-only /srv with only its own folder put back into it.
-  # Set here by root, in a root-owned unit; the minecraft user cannot change it.
-  if [[ -n "$datahide" ]] && grep -q '^InaccessiblePaths=' "$t" && grep -q '^ReadWritePaths=.*/instance/%i$' "$t"; then
-    sed -i -E -e "/^InaccessiblePaths=/ s# -?$datahide( |\$)#\1#" \
-      -e "/^InaccessiblePaths=/ a TemporaryFileSystem=$datahide:ro\nBindPaths=$mchome/instance/%i" "$t"
-  fi
-  install -m 644 -o root -g root "$t" "$2"; rm -f "$t"
-}
-for u in MCS@.service MCS@.socket MCSinit@.service MCScred.socket MCScred.service MCSweb.service MCSbackup.service MCSbackup.timer MCSoffbox.service MCSoffbox.timer; do
-  render "$SKEL/lib/systemd/$u" "/etc/systemd/system/$u"
-done
-systemctl daemon-reload
-# Scheduled backups are on by default: a world is real work. Each server's time can be changed
-# in the web page or with MCSbackup schedule. They only warn, stop and copy a server when its time comes.
-systemctl enable --now MCSbackup.timer >/dev/null 2>&1 || echo "NOTE: could not enable the backup timer; run: sudo systemctl enable --now MCSbackup.timer"
-# polkit lets the web interface start/stop MCS@* units (and nothing else).
-if [[ -d /etc/polkit-1/rules.d ]]; then
-  # Written beside it, then renamed into place: polkit reloads whenever this folder changes and
-  # must never read a half-written rule. A name not ending in .rules is ignored by polkit.
-  install -m 644 -o root -g root "$SKEL/lib/systemd/MCS.rules" /etc/polkit-1/rules.d/.50-mcs.tmp &&
-    mv -f /etc/polkit-1/rules.d/.50-mcs.tmp /etc/polkit-1/rules.d/50-mcs.rules
-else
-  echo "NOTE: polkit is not installed, so the web interface cannot start/stop servers."
-  echo "      Install it (Debian/Ubuntu: sudo apt install polkitd) and run MCSuser again."
-  echo "      (pkexec, the command-line part, is not needed here; desktop systems already have it.)"
-fi
-# Java and acl are not needed to install, but a server will not start without Java, so say so now.
-if ! compgen -G "/usr/lib/jvm/*/bin/java" >/dev/null && ! command -v java >/dev/null; then
-  echo "NOTE: no Java found, so a server will not start yet."
-  echo "      Minecraft 26.1 and newer needs Java 25; 1.20.5 to 1.21.x needs Java 21."
-  echo "      Debian/Ubuntu: sudo apt install openjdk-25-jre-headless   (or openjdk-21-jre-headless)"
-  echo "      Not every release packages every Java. INSTALL.md lists the older versions."
-fi
-if ! command -v setfacl >/dev/null; then
-  echo "NOTE: acl is not installed. Everything works, but new files may need their group fixed;"
-  echo "      running MCSuser again resets that. Install it with: sudo apt install acl"
-fi
+echo -e "\ninstalling the systemd services and the MCS commands..."
+bash "$prefix/lib/MCS/mcsfiles.sh" "$prefix" "$prefix/lib/MCS/paths.conf" / || exit 1
 
-# Web login keys. MCSkey and MCSoffbox run straight from the root-owned program folder, so the
-# minecraft user (and any mod) cannot change them. The keys live in $confdir (/etc/MCS by default), readable by the
-# $mcuser group but writable only by root: the web service can check a key but not make or
-# revoke one, and neither can a mod or anyone who is only in the $mcuser group.
-printf '#!/bin/sh
-# Added by MCSuser: run the root-owned MCSkey tool (asks for sudo itself).
-exec python3 -I %s/lib/MCS/mcskey.py "$@"
-' "$prefix" > "$bindir/MCSkey"
-chmod 755 "$bindir/MCSkey"
-# The key broker: it makes the CurseForge requests. Only root can read an owner's own key.
-printf '#!/bin/sh
-# Added by MCSuser: run the root-owned MCScred tool (asks for sudo itself when it needs it).
-exec python3 -I -B %s/lib/MCS/mcscred.py "$@"
-' "$prefix" > "$bindir/MCScred"
-chmod 755 "$bindir/MCScred"
-# The owner's switch for RCON and the management server (asks for sudo itself).
-printf '#!/bin/sh
-# Added by MCSuser: run the root-owned MCSrcon tool (asks for sudo itself).
-exec python3 -I %s/lib/MCS/mcsrcon.py "$@"
-' "$prefix" > "$bindir/MCSrcon"
-chmod 755 "$bindir/MCSrcon"
-# The off-box backup copy: its timer is only enabled by `sudo MCSoffbox set <folder>`.
-printf '#!/bin/sh
-# Added by MCSuser: run the root-owned MCSoffbox tool (asks for sudo itself).
-exec python3 -I %s/lib/MCS/mcsoffbox.py "$@"
-' "$prefix" > "$bindir/MCSoffbox"
-chmod 755 "$bindir/MCSoffbox"
-install -d -m 750 -o root -g "$mcuser" "$confdir"
-install -d -m 700 -o root -g root "$confdir/cred"
-# The project's CurseForge key goes here, root only, not into the program folder. Updating replaces it.
-install -m 600 -o root -g root "$(dirname "$SKEL")/curseforge-project" "$confdir/cred/curseforge-project"
-systemctl enable --now MCScred.socket >/dev/null 2>&1 || echo "NOTE: could not start the key broker; run: sudo systemctl enable --now MCScred.socket"
-[[ -f "$confdir/keys.json" ]] && chown root:"$mcuser" "$confdir/keys.json" && chmod 640 "$confdir/keys.json"
-[[ -f "$confdir/remote.json" ]] && chown root:"$mcuser" "$confdir/remote.json" && chmod 640 "$confdir/remote.json"
+#############################################################################
+### The minecraft user, folders, permissions, backup timer and key broker (mcssetup.sh, shared with the .deb)
+bash "$prefix/lib/MCS/mcssetup.sh" "$SUDO_USER" || exit 1
 
-# Commands on the PATH. The minecraft user gets the program's bin folder. Your own
-# user gets small root-owned shims that run each tool AS minecraft through sudo,
-# not the scripts themselves: you must never run something minecraft can edit as yourself.
-cat > /etc/profile.d/mcs.sh <<PROFILE
-# Added by MCSuser: MCS tools for the $mcuser user.
-if [ "\$(id -un 2>/dev/null)" = "$mcuser" ]; then
-  case ":\$PATH:" in *:$prefix/bin:*) ;; *) PATH="\$PATH:$prefix/bin" ;; esac
-fi
-PROFILE
-chmod 644 /etc/profile.d/mcs.sh
-for t in MCSimport MCScreate MCSconf MCSfetch MCSweb MCSbackup MCSdelete MCSstart MCSstop; do
-  printf '#!/bin/sh\n# Added by MCSuser: runs the MCS tool as the %s user.\nexec sudo -u %s -H %s/bin/%s "$@"\n' "$mcuser" "$mcuser" "$prefix" "$t" > "$bindir/$t"
-  chmod 755 "$bindir/$t"
-done
-# These two only look, so they run as whoever typed them, with no sudo. MCSbrowse opens the folder in your own
-# file manager: being in the $mcuser group (and the folder's ACLs) is what lets you in.
-for t in MCSbrowse MCShelp; do
-  printf '#!/bin/sh\n# Added by MCSuser: runs the root-owned MCS tool as you.\nexec %s/bin/%s "$@"\n' "$prefix" "$t" > "$bindir/$t"
-  chmod 755 "$bindir/$t"
-done
-
-# Helpers over SSH. Anyone in the $mcuser group may run the everyday MCS commands as $mcuser, never as root.
-# sudo asks for their own password. Each command is named by its full path in the root-owned program folder,
-# so nobody in the group can swap in another script. MCSdelete, MCSweb, MCSkey, MCSrcon, MCSoffbox and MCScred
-# are left out on purpose: those stay with the operator. Running MCSuser again replaces this file.
-helper_cmds=(MCScreate MCSimport MCSconf MCSfetch MCSbackup MCSstart MCSstop)
-sudo_rule=/etc/sudoers.d/magrathea
-if [[ -d /etc/sudoers.d ]] && command -v visudo >/dev/null; then
-  t="$(mktemp)"
-  {
-    echo "# Added by MCSuser: people in the $mcuser group may run these MCS commands as $mcuser, never as root."
-    echo "# Running MCSuser again replaces this file; MCSuninstall removes it."
-    printf '%%%s ALL=(%s) ' "$mcuser" "$mcuser"
-    printf '%s, ' "${helper_cmds[@]/#/$prefix/bin/}" | sed 's/, $//'
-    echo
-  } > "$t"
-  # visudo checks it first: a broken file in sudoers.d can stop sudo working for everyone. The name with a dot
-  # in it is ignored by sudo, so the rule only takes effect when it is renamed into place, whole.
-  if visudo -cqf "$t"; then
-    install -m 440 -o root -g root "$t" /etc/sudoers.d/.magrathea.tmp && mv -f /etc/sudoers.d/.magrathea.tmp "$sudo_rule"
-  else
-    echo "NOTE: the helpers' sudo rule did not pass visudo's check, so it was not installed. Please report this."
-  fi
-  rm -f "$t"
-else
-  echo "NOTE: sudo (with /etc/sudoers.d) is not installed, so helpers in the $mcuser group cannot run the MCS commands."
-fi
-
-# Fix PERMS on the data folder (the program folder stays root-owned).
-echo -e "\nSetting ${mcuser} folder permissions and adding $SUDO_USER to the $mcuser group."
-chown -hR "$mcuser:$mcuser" "$mchome"
-# Everything else inside runs as $mcuser, not root. A mod can swap a folder here for a link while
-# this runs, and root would follow it to anywhere on the machine; $mcuser can only change its own.
-# From /, because $mcuser may not be able to look into the folder you started this in.
-as_mc () { (cd / && runuser -u "$mcuser" -- "$@"); }
-as_mc mkdir -p "$mchome"/{instance,import/mods,import/config,backups/mods,backups/PlayerData,backups/instance,.config/MCS}
-as_mc chmod -R g+rwX,o-rwx "$mchome"
-as_mc find "$mchome" -type d -exec chmod g+s {} +
-if command -v setfacl >/dev/null; then
-  as_mc setfacl -Rdm u::rwX,g:"$mcuser":rwX,o::- "$mchome"
-fi
-usermod -aG "$mcuser" "$SUDO_USER"
-
-# The broker starts again by itself on the next request, with the new program.
-systemctl try-restart MCScred.service 2>/dev/null || true
-# A web interface that is already running still has the old program loaded, so restart it.
-# try-restart does nothing if it is not running. Minecraft servers are not touched.
-if systemctl is-active --quiet MCSweb; then
-  echo "Restarting the web interface so it runs the new version (a job running in it is stopped)."
-  systemctl try-restart MCSweb || echo "NOTE: the restart failed; run: sudo systemctl restart MCSweb"
-fi
+# The end of a move: unit changes pointed at the new folders, the old program removed, servers started again.
+migrate_finish
 
 echo -e "\nYour shiny new home for Minecraft is done.
 Log out and back in so your new '$mcuser' group membership takes effect.

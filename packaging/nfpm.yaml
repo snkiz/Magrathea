@@ -1,0 +1,59 @@
+# How the .deb is put together. nFPM (https://nfpm.goreleaser.com) reads this; packaging/build.sh runs it after
+# filling build/root with the files. Paths here are from the top of the repo.
+# The same file can make an .rpm later (Fedora and atomic milestone): mostly a matter of adding its overrides.
+
+name: magrathea
+arch: all                      # scripts and Python only, so one package fits every machine
+platform: linux
+version: ${MAGRATHEA_VERSION}  # from mcs/VERSION, set by build.sh
+version_schema: none           # use it exactly as written (0.10, not 0.10.0)
+section: games
+priority: optional
+maintainer: "snkiz <snkiz@users.noreply.github.com>"
+homepage: https://github.com/snkiz/Magrathea
+license: AGPL-3.0-only
+description: |
+  Manager for Minecraft servers, built on systemd
+   Runs each Minecraft server as a sandboxed systemd service under its own
+   minecraft user, with a local web page, backups and mod checks.
+   Not an official Minecraft product. Not approved by or associated with
+   Mojang or Microsoft.
+
+depends:
+  - python3 (>= 3.10)  # the code uses Python 3.10 features
+  - systemd
+  - sudo               # the commands run as the minecraft user through sudo
+  - acl                # keeps new files in the data folder shared with the minecraft group
+recommends:
+  - polkitd | policykit-1                                 # without it the web page can't start or stop servers
+  - openjdk-25-jre-headless | openjdk-21-jre-headless     # a server won't start without Java
+
+contents:
+  # The program, root-owned. Modes come from build.sh (folders 755, files 644, commands 755).
+  - src: ./build/root/opt/magrathea
+    dst: /opt/magrathea
+    type: tree
+  # Read only by root: mcssetup.sh copies it into the settings folder.
+  - src: ./build/curseforge-project
+    dst: /opt/magrathea/curseforge-project
+    file_info: {mode: 0600}
+  - src: ./build/root/usr/lib/systemd/system/MCS*
+    dst: /usr/lib/systemd/system/
+  - src: ./build/root/usr/share/polkit-1/rules.d/50-mcs.rules
+    dst: /usr/share/polkit-1/rules.d/50-mcs.rules
+  - src: ./build/root/usr/bin/MCS*
+    dst: /usr/bin/
+  # Config files: an operator's own edits are kept on upgrade, and purge removes them.
+  - src: ./build/root/etc/sudoers.d/magrathea
+    dst: /etc/sudoers.d/magrathea
+    type: config
+    file_info: {mode: 0440}
+  - src: ./build/root/etc/profile.d/mcs.sh
+    dst: /etc/profile.d/mcs.sh
+    type: config
+
+scripts:
+  preinstall: ./packaging/deb/preinst
+  postinstall: ./packaging/deb/postinst
+  preremove: ./packaging/deb/prerm
+  postremove: ./packaging/deb/postrm

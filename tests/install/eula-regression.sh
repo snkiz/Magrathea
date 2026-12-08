@@ -5,7 +5,7 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-(cd "$HERE" && ./MCSuser "${MCSUSER_ARGS[@]}") >/dev/null 2>&1
+reinstall >/dev/null 2>&1
 echo "token:    $(cat ${DATA_DIR}/.config/MCS/EULA.token)"
 echo "template: $(grep -h '^eula=' ${PROG_DIR}/lib/MCS/eula.txt)   (reset by reinstall, as expected)"
 printf 'eulatest\n\nn\nn\nn\n' | su minecraft -s /bin/bash -c "${PROG_DIR}/bin/MCScreate" 2>&1 | grep -E "command not found|No desktop|ready"

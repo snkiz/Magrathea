@@ -5,19 +5,18 @@
 # 'teardown' removes all of that again.
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 INST=smoke
 
 install_stage () {
-  hr "MCSuser (fresh install)"
-  (cd "$HERE" && ./MCSuser "${MCSUSER_ARGS[@]}") 2>&1 | tail -n 25
+  hr "fresh install ($([[ -n "$DEB" ]] && echo "the .deb" || echo MCSuser))"
+  reinstall 2>&1 | tail -n 25
   hr "result"
   id minecraft; ls -la ${DATA_DIR} | head -20
-  ls -l /etc/systemd/system/MCS@.service /etc/systemd/system/MCS@.socket
+  ls -l "$UNIT_DIR/MCS@.service" "$UNIT_DIR/MCS@.socket"
   ls -l ${PROG_DIR}/bin
   id "$SUDO_USER"
-  hr "MCSuser again (should be idempotent: replaces the program, keeps the data)"
-  (cd "$HERE" && ./MCSuser "${MCSUSER_ARGS[@]}") 2>&1 | tail -n 8
+  hr "install again (should be idempotent: replaces the program, keeps the data)"
+  reinstall 2>&1 | tail -n 8
   hr "web page on the tests' own port ($WEB_PORT), started"
   # A drop-in file changes the installed unit without editing it, the same as 'systemctl edit MCSweb'.
   # The empty ExecStart= clears the original line before the new one replaces it.
@@ -80,11 +79,16 @@ teardown_stage () {
   # run.sh teardown runs install/uninstall.sh (the real uninstaller) first. This removes by hand whatever is left,
   # so a test box is clean even when the uninstaller failed.
   hr "teardown"
+  if [[ -n "$DEB" ]] && dpkg-query -W magrathea >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive dpkg --purge magrathea 2>&1 | tail -n 3
+  fi
   systemctl stop "MCS@$INST" 2>/dev/null
   systemctl disable "MCS@$INST" 2>/dev/null
   systemctl disable --now MCSweb 2>/dev/null; rm -rf /etc/systemd/system/MCSweb.service.d
   systemctl disable --now MCSbackup.timer MCSoffbox.timer MCScred.socket 2>/dev/null; systemctl stop MCScred.service 2>/dev/null
-  rm -f /etc/systemd/system/MCSinit@.service /etc/systemd/system/MCScred.socket /etc/systemd/system/MCScred.service /etc/systemd/system/MCS@.service /etc/systemd/system/MCS@.socket /etc/systemd/system/MCSweb.service /etc/systemd/system/MCSbackup.service /etc/systemd/system/MCSbackup.timer /etc/systemd/system/MCSoffbox.service /etc/systemd/system/MCSoffbox.timer /etc/polkit-1/rules.d/50-mcs.rules /etc/profile.d/mcs.sh /etc/sudoers.d/magrathea
+  for u in MCSinit@.service MCScred.socket MCScred.service MCS@.service MCS@.socket MCSweb.service MCSbackup.service \
+           MCSbackup.timer MCSoffbox.service MCSoffbox.timer; do rm -f "/etc/systemd/system/$u" "$UNIT_DIR/$u"; done
+  rm -f /etc/polkit-1/rules.d/50-mcs.rules "$POLKIT_DIR/50-mcs.rules" /etc/profile.d/mcs.sh /etc/sudoers.d/magrathea
   for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSkey MCSrcon MCScred MCSoffbox MCSbackup MCSdelete MCSstart MCSstop MCShelp; do rm -f "${BIN_DIR}/$t"; done
   systemctl daemon-reload
   [[ -n "${SUDO_USER:-}" ]] && gpasswd -d "$SUDO_USER" minecraft 2>&1 | tail -n 1

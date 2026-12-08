@@ -31,6 +31,12 @@ To test the packager options, set any of `MAGRATHEA_TEST_PREFIX`, `MAGRATHEA_TES
 `MAGRATHEA_TEST_BIN` when you start them, e.g. `sudo SUDO_USER=$USER MAGRATHEA_TEST_PREFIX=/usr/lib/magrathea bash
 tests/run.sh all`. The installs in the tests then pass the matching options to MCSuser.
 
+To test the .deb instead of MCSuser, build it (`bash packaging/build.sh`, see the top of that file for nFPM) and set
+`MAGRATHEA_TEST_DEB` to it: `sudo SUDO_USER=$USER MAGRATHEA_TEST_DEB=dist/magrathea_<version>_all.deb bash
+tests/run.sh all`. The installs then use apt, the package's folders come from `packaging/deb-paths.conf`, and
+teardown tests `apt remove` and `apt purge` (`install/deb-remove.sh`) instead of MCSuninstall. On GitHub, tick
+"Test the .deb package" when starting the hosted run.
+
 `lib.sh` holds the helpers the scripts share (PASS and FAIL lines, the count at the end, running as `minecraft`,
 calling the web API). It is loaded by the scripts, not run on its own.
 
@@ -65,6 +71,7 @@ sudo bash tests/keys/cred.sh                                  # the key broker (
 sudo bash tests/server/init.sh                                # the server jar completes server.properties
 sudo bash tests/install/install-check.sh                      # the install check spots bad rules (plants, then removes)
 sudo SUDO_USER=$USER bash tests/install/reinstall-links.sh    # running MCSuser again does not follow planted links
+sudo SUDO_USER=$USER bash tests/install/migrate.sh            # moving the program and settings folders (0.9 -> now)
 sudo SUDO_USER=$USER bash tests/install/full.sh teardown      # remove everything again
 ```
 

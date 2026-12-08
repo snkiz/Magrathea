@@ -47,9 +47,13 @@ carries the plain version of this for readers.
 
 ## Where things are
 
-- `mcs/lib/MCS/paths.conf` sets every folder Magrathea uses (`/opt/mcs`, `/opt/minecraft`, `/etc/MCS`,
-  `/usr/local/bin`) and the `minecraft` user. Scripts read it through `MCS.lib` (bash) or `mcspaths.py` (Python);
-  don't write those folders into code. Changing them is for packagers only, and the file says so.
+- `mcs/lib/MCS/paths.conf` sets every folder Magrathea uses (`/opt/magrathea`, `/opt/minecraft`,
+  `/etc/opt/magrathea`, `/usr/local/bin`) and the `minecraft` user. Scripts read it through `MCS.lib` (bash) or
+  `mcspaths.py` (Python); don't write those folders into code. Changing them is for packagers only, and the file says
+  so. `/opt/minecraft` is Minecraft's own layout and stays out of `/var/opt` on purpose. When a default folder
+  changes, add the old one to `mcs/lib/MCS/moves.conf` and `mcsmigrate.sh` moves existing installs.
+- `packaging/build.sh` makes the release zip and the .deb; `.github/workflows/release.yml` runs it and makes a draft
+  release.
 - `mcs/VERSION` is the release number. The web page, the downloader and the release notice read it.
 - `MCSuser` installs and `MCSuninstall` removes. The commands themselves are in `mcs/bin/`.
 - `tests/` are real-machine tests and they are destructive: throwaway machines only. `tests/README.md` explains the

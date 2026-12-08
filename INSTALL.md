@@ -43,10 +43,41 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
 
 ## Install
 
-1. Put the Magrathea folder on the machine (clone it, or unpack a release download) and go into it:
+There are two ways in. They put everything in the same folders, so your servers don't care which you used.
+
+- **The .deb package** (Debian and Ubuntu): apt installs it, updates it and removes it, like any other package.
+- **The installer script** (`MCSuser`, from the zip or a git clone): any Linux with systemd.
+
+Packages: the .deb on the GitHub release page is built by this project, and SHA256SUMS lets you check it. A package in
+a distribution's own archive (Debian, Ubuntu universe and so on), kept by a maintainer who answers for it and passes
+bugs on to us, is fine too. Other copies, such as one person's upload to a user repository, haven't been checked by
+anyone here. Use them at your own risk.
+
+### From the .deb
+
+Download `magrathea_<version>_all.deb` from the release page, then:
+
+```
+sudo apt install ./magrathea_<version>_all.deb
+```
+
+The `./` matters: it tells apt this is a file, not a package name to look up. apt pulls in Python, sudo and acl,
+and by default polkit and a Java too. The package sets up the same things the script does (below) and adds you to
+the `minecraft` group. **Log out and back in** so that takes effect.
+
+Updating: install the newer .deb the same way. Running servers keep going and use the new version at their next
+restart. Removing: see [Uninstalling](#uninstalling).
+
+Already have a script install? Remove it first with `MCSuninstall` (not `--purge`): your servers, backups, login
+keys and the `minecraft` user stay, and the package picks them up. The package refuses to install over a script
+install, because the script's copies of the systemd units would quietly win over the package's.
+
+### With the installer script
+
+1. Put the Magrathea folder on the machine (clone it, or unzip a release download) and go into it:
 
    ```
-   cd Magrathea          # a release download unpacks to a folder named after the release
+   cd Magrathea          # a release zip unpacks to a folder named after the release, e.g. magrathea-0.10
    ```
 
 2. Run the installer **as your normal user** (it asks for sudo itself; do not run it as root):
@@ -55,7 +86,7 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
    ./MCSuser
    ```
 
-   It creates a `minecraft` system user, installs the Magrathea program in `/opt/mcs` (owned by root) and
+   It creates a `minecraft` system user, installs the Magrathea program in `/opt/magrathea` (owned by root) and
    creates `/opt/minecraft` (owned by `minecraft`) for your servers and backups. It installs the systemd
    units, the polkit rule and the `MCS...` commands, turns on the backup timer, and adds you to the
    `minecraft` group. Read it first if you like; it is commented. It is safe to run again: it
@@ -63,7 +94,7 @@ work but have not been tried. A physical machine (Debian) is the next thing to t
 
    It ends by checking that the permissions Magrathea relies on behave as expected, and says if something is
    worth a look. It only reports: it never changes anyone else's rules, and it is not a security audit.
-   To check again later: `sudo bash /opt/mcs/lib/MCS/mcscheck.sh`
+   To check again later: `sudo bash /opt/magrathea/lib/MCS/mcscheck.sh`
 
 3. **Log out and back in** so your new group membership takes effect.
 
@@ -169,13 +200,16 @@ delete any server's files and the on-box backups, and start and stop servers. Th
 
 | Path | What |
 | --- | --- |
-| `/opt/mcs` | the Magrathea program: commands, web page, tools (owned by root; nothing the `minecraft` user runs can change it) |
+| `/opt/magrathea` | the Magrathea program: commands, web page, tools (owned by root; nothing the `minecraft` user runs can change it) |
 | `/opt/minecraft/instance/<server>` | each server's files |
 | `/opt/minecraft/backups/instance` | the backups |
 | `/opt/minecraft/.config/MCS` | Magrathea's settings |
-| `/etc/MCS` | login keys and the off-box settings (root-owned) |
+| `/etc/opt/magrathea` | login keys and the off-box settings (root-owned) |
+| `/usr/local/bin` | the `MCS...` commands (`/usr/bin` with the .deb: packages may not use `/usr/local`) |
 
-These are the defaults. Every Magrathea tool reads its folders from one file, `lib/MCS/paths.conf` in the program
+These are the defaults. Before 0.10 the program was in `/opt/mcs` and the settings in `/etc/MCS`; updating moves
+them (see [Updating](#updating)). The servers stay in `/opt/minecraft` on purpose: that folder is Minecraft's own
+program and files, laid out the way Mojang ships them, and you need it somewhere easy to find. Every Magrathea tool reads its folders from one file, `lib/MCS/paths.conf` in the program
 folder, which records where this install put things.
 
 ### Installing somewhere else (for packagers)
@@ -193,9 +227,9 @@ Give MCSuser the folders you want. Leave out any you are happy with:
 
 | Option | Default | What goes there |
 | --- | --- | --- |
-| `--prefix` | `/opt/mcs` | the Magrathea program |
+| `--prefix` | `/opt/magrathea` | the Magrathea program |
 | `--home` | `/opt/minecraft` | your servers, backups and settings |
-| `--conf` | `/etc/MCS` | login keys and other root-only settings |
+| `--conf` | `/etc/opt/magrathea` | login keys and other root-only settings |
 | `--bin` | `/usr/local/bin` | the `MCS...` commands |
 
 Folders must be full paths made of letters, numbers, `.`, `_`, `-` and `/`. Nothing may go inside `/home` or `/root`
@@ -205,8 +239,9 @@ game an empty `/srv` (or `/var`) with only that server's own folder in it. MCSus
 `paths.conf` and into the systemd units. Editing that file by hand afterwards does not move anything. The user stays
 `minecraft`: the systemd units and the polkit rule name it.
 
-Run MCSuser with the same options every time you update. Moving an existing install to new folders is not supported
-yet.
+Run MCSuser with the same options every time you update. Running it with other `--prefix`, `--conf` or `--bin` folders
+moves the program, settings and commands there (the same way an update from 0.9 does). `--home` is never moved:
+MCSuser stops and says so rather than leave your servers behind.
 
 ## Who can do what (so you know what to trust)
 
@@ -216,18 +251,28 @@ yet.
 - Mods and plugins run as the `minecraft` user, and so does the web page. Anything they can read or
   delete on this machine, a mod can too, including the on-box backups. That is
   the reason for the separate copy, and for only installing mods you trust.
-- The Magrathea program in `/opt/mcs` is owned by root. A mod, a helper in the `minecraft` group or the web page
+- The Magrathea program in `/opt/magrathea` is owned by root. A mod, a helper in the `minecraft` group or the web page
   can read and run it but cannot change it, so a mod cannot rewrite the web page's code or the key tool.
 
 ## Updating
 
 Pull the new files and run `./MCSuser` again (with the same options, if you chose your own folders). It replaces
-`/opt/mcs`; servers and backups are left alone. If the web page is running it is restarted so it uses the new version,
-which stops any job running in it (a download, for example) and signs everyone out; Minecraft servers keep running.
+`/opt/magrathea`; servers and backups are left alone. If the web page is running it is restarted so it uses the new
+version, which stops any job running in it (a download, for example) and signs everyone out; Minecraft servers keep
+running. With the .deb, install the newer package instead.
+
+**Updating from 0.9 or older** moves two folders: the program from `/opt/mcs` to `/opt/magrathea`, and the settings
+(login keys and all) from `/etc/MCS` to `/etc/opt/magrathea`. MCSuser says what it will move before it starts.
+Running servers are stopped cleanly first (players get the usual warning and the world is saved), because their
+units run the program from the old folder, and started again at the end. Your own changes to Magrathea's units
+(`systemctl edit`, for a web port say) are pointed at the new folders, and each one changed is listed. Servers and
+backups are not moved. If both settings folders exist with something in them, it stops and asks you to choose:
+it won't mix two sets of login keys.
 
 ## Uninstalling
 
-Run `./MCSuninstall` from the download, or `/opt/mcs/MCSuninstall` if you deleted the download. Like MCSuser, run
+With the .deb, use apt (below). Otherwise run `./MCSuninstall` from the download, or `/opt/magrathea/MCSuninstall` if
+you deleted the download. Like MCSuser, run
 it as your normal user; it asks for sudo itself. Start with a dry run, which lists everything and changes nothing:
 
 ```
@@ -238,9 +283,10 @@ There are two ways to remove Magrathea:
 
 - `./MCSuninstall` removes the program, the systemd units (and any changes you made to them with
   `systemctl edit`), the polkit rule, the PATH setting and the MCS commands. It **keeps** your servers, worlds and
-  backups in `/opt/minecraft`, your settings and login keys in `/etc/MCS`, and the `minecraft` user that owns them.
+  backups in `/opt/minecraft`, your settings and login keys in `/etc/opt/magrathea`, and the `minecraft` user that
+  owns them.
   Running `./MCSuser` again later picks up where you left off. You type `uninstall` to confirm.
-- `./MCSuninstall --purge` also **deletes** `/opt/minecraft`, `/etc/MCS` and the `minecraft` user and group. First
+- `./MCSuninstall --purge` also **deletes** `/opt/minecraft`, `/etc/opt/magrathea` and the `minecraft` user and group. First
   it offers a final, checked backup of each server into a `magrathea-final-<date>` folder in your own home folder,
   owned by you, with a README.txt that says how to unpack each one and run it without Magrathea. Only the servers as
   they are now are saved, not the older backups; copy `/opt/minecraft/backups` first if you want those. You type the
@@ -256,6 +302,18 @@ starts there is no undo, but if it stops halfway, running it again finishes the 
 
 If you installed into your own folders, MCSuninstall reads them from the installed `paths.conf`. Running the copy
 inside the program folder finds them by itself; from the download, add `--prefix <your program folder>`.
+
+### The .deb
+
+- `sudo apt remove magrathea` stops every server cleanly first (the usual warning, then the world is saved), then
+  removes the program, units and commands. It **keeps** your servers, backups, login keys and settings, the
+  `minecraft` user, and what starts at boot, so installing the package again (or running MCSuser) picks up where you
+  left off. Installing the package again also starts the servers that were running when you removed it.
+- `sudo apt purge magrathea` also clears what the package set up: what starts at boot, your changes to its units, the
+  sudo rule and the PATH setting. It still **keeps** your servers, backups, login keys and the `minecraft` user: a
+  package can't know whether you want them. It ends by listing them and how to delete them by hand.
+
+MCSuninstall refuses to remove a package install, so apt's records stay right.
 
 ## Known rough edges
 
