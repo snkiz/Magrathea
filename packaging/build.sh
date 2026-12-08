@@ -57,8 +57,10 @@ fi
 
 #############################################################################
 ### The zip. Unzip on Linux keeps the commands executable.
+# packaging/ is left out: it only builds these files (and needs a git clone to do it), so it's no use to someone
+# installing from the zip. GitHub's own source download still has it, for packagers.
 zip="dist/magrathea-$version.zip"
-(cd build && zip -qrX "../$zip" "magrathea-$version")
+(cd build && zip -qrX "../$zip" "magrathea-$version" -x "magrathea-$version/packaging/*")
 echo "made $zip"
 
 #############################################################################
