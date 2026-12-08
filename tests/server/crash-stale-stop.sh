@@ -14,11 +14,17 @@ echo "restarted: $(systemctl is-active "$S") after ~$((i*2))s; waiting 45s to se
 sleep 45
 state=$(systemctl is-active "$S")
 echo "state now: $state"
-# The crash restart is a new run with its own id (#101), and systemd counted it (the page's crash notice reads that).
-runs="$(cut -d' ' -f1 "$DATA_DIR/instance/smoke/.mcs-runs" 2>/dev/null | sort -u | wc -l)"
-restarts="$(systemctl show -p NRestarts --value "$S")"
-echo "runs noted: $runs (want 2), NRestarts: $restarts (want 1 or more)"
-[[ $runs == 2 && $restarts -ge 1 ]] || { echo "FAIL: the restart was not seen as a new run"; rc_runs=1; }
+# The crash restart is a new run with its own id (#101), and the crashed run's end was written down (MCS-ended):
+# the page's crash notice reads that, beside systemd's NRestarts (only shown here: Debian 13's systemd 257 left it
+# at 0 after this very restart in testing).
+ids="$(cut -d' ' -f1 "$DATA_DIR/instance/smoke/.mcs-runs" 2>/dev/null)"
+runs="$(sort -u <<<"$ids" | grep -c .)"
+ended="$(cat "$DATA_DIR/instance/smoke/.mcs-ended" 2>/dev/null)"
+echo "runs noted: $runs (want 2); how the crashed run ended: ${ended:-nothing written}; NRestarts: $(systemctl show -p NRestarts --value "$S")"
+[[ $runs == 2 ]] || { echo "FAIL: the restart was not seen as a new run"; rc_runs=1; }
+read -r e_id e_result _ <<<"$ended"
+[[ "$e_id" == "$(head -n 1 <<<"$ids")" && -n "$e_result" && "$e_result" != success ]] ||
+  { echo "FAIL: the crashed run's end was not written down as a failure"; rc_runs=1; }
 journalctl -u "$S" --since "$since" --no-pager -o cat | grep -E "Stopping the server|SHUTTING|Server is up|Done \(" | sed 's/^/   /'
 if [[ $state == active ]] && ! journalctl -u "$S" --since "$since" -o cat | grep -q "Stopping the server"; then
   echo "PASS: restarted server stayed up"; rc=0

@@ -64,6 +64,13 @@ check("file: odd text is not used", from_file("garbage") == "")
 check("file: still running wins", from_file(f"{RUN} success exited 0", {"ActiveState": "active"}) == "")
 check("file: no line for this run, systemd's fields are used",
       from_file(f"{OLD} success exited 0", {"ActiveState": "failed", "ExecMainCode": "2", "ExecMainStatus": "9"}) == "signal:KILL")
+up = {"ActiveState": "active", "NRestarts": "0"}
+check("crash before this run counts as a restart when systemd says 0", from_file(f"{OLD} exit-code exited 137") == "" and w.restarts_of(d, up) == 1)
+check("a clean end before this run is no restart", from_file(f"{OLD} success exited 0") == "" and w.restarts_of(d, up) == 0)
+check("systemd's own count wins when it has one", w.restarts_of(d, {"ActiveState": "active", "NRestarts": "3"}) == 3)
+from_file(f"{OLD} signal killed KILL")
+check("stopped: no restarts shown", w.restarts_of(d, {"ActiveState": "inactive", "NRestarts": "0"}) == 0)
+check("the newest run's own end is not 'the run before'", from_file(f"{RUN} exit-code exited 1", up) == "" and w.restarts_of(d, up) == 0)
 (d / ".mcs-ended").unlink()
 check("no file: systemd's fields", w.how_it_ended({"ActiveState": "inactive", "ExecMainCode": "1", "ExecMainStatus": "0"}, d) == "clean")
 

@@ -355,6 +355,30 @@ def ended_line(d: Path) -> tuple[str, str] | None:
     return (code, status) if code else None
 
 
+def run_before_failed(d: Path) -> bool:
+    """Did the run before the newest one end badly (a crash, an error code, a kill)? From the .mcs-ended line, which
+    MCS-ended writes when a run ends: it's about the run before only while its id is the second-newest in .mcs-runs.
+    The page uses it beside systemd's NRestarts, which not every systemd counts the same way (Debian 13's systemd 257
+    left it at 0 after a crash restart in testing)."""
+    r = runs(d)
+    if len(r) < 2:
+        return False
+    try:
+        parts = (d / ".mcs-ended").read_text(encoding="ascii", errors="replace")[:200].split()
+    except OSError:
+        return False
+    return len(parts) == 4 and parts[0] == r[-2][0] and parts[1] != "success"
+
+
+def restarts_of(d: Path, st: dict) -> int:
+    """Gives: how many times the server restarted itself after a crash since it was last started by hand (systemd's
+    NRestarts), or 1 when systemd says 0 but the run before this one ended badly (run_before_failed). 0 when stopped."""
+    if st.get("ActiveState") not in ("active", "activating"):
+        return 0
+    n = int(st["NRestarts"]) if st.get("NRestarts", "").isdigit() else 0
+    return n or (1 if run_before_failed(d) else 0)
+
+
 def how_it_ended(st: dict, d: Path | None = None) -> str:
     """Gives: how the server's main process last ended (#48): "clean" (it exited by itself with 0, as the game does
     after "stop", so the world was saved), "exit:<code>" (it exited with an error code), "signal:<NAME>" (it was killed
@@ -428,7 +452,7 @@ def describe(name: str, st: dict | None = None) -> dict:
             "result": st.get("Result", ""), "status_text": st.get("StatusText", ""),
             "enabled": st.get("UnitFileState", "") == "enabled", "pid": int(st.get("MainPID", "0") or 0),
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
-            "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
+            "restarts": restarts_of(d, st), "port": server_port(d),
             "ended": how_it_ended(st, d), "starting_for": starting_for(st),
             "run": (r[-1][0][:8] if (r := runs(d)) else ""), "run_started": r[-1][1] if r else None,
             "has_last_run": len(r) > 1,
@@ -1380,11 +1404,12 @@ def api_machine(h, m, q, body):
 
 def crash_notices(states: dict[str, dict]) -> list[dict]:
     """A server that crashed and was restarted by systemd (Restart=on-failure), while it runs again (#101).
-    systemd counts those restarts (NRestarts) and starts the count again when someone starts the server by hand.
+    systemd counts those restarts (NRestarts) and starts the count again when someone starts the server by hand;
+    restarts_of also reads the run before's .mcs-ended line, for a systemd that leaves the count at 0.
     One notice per run, so hiding it hides only this crash; opening the last run hides it too (the page does that)."""
     out = []
     for name, st in states.items():
-        restarts = int(st.get("NRestarts", "0") or 0) if st.get("NRestarts", "").isdigit() else 0
+        restarts = restarts_of(INSTANCES / name, st)
         r = runs(INSTANCES / name)
         if not restarts or st.get("ActiveState") not in ("active", "activating") or len(r) < 2:
             continue
