@@ -338,13 +338,41 @@ function renderHome() {
   const now = Date.now();
   const sig = JSON.stringify([state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.enabled, s.icon, s.ended, s.restarts,
     s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0, Math.round((folderSize(s.name) || 0) / 5e7)]),
-    Object.entries(tickShown).filter(([, t]) => t.until > now)]);
+    Object.entries(tickShown).filter(([, t]) => t.until > now), state.deleted]);
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
   main.dataset.home = sig;
   main.replaceChildren(...[h("h1", {}, "Servers"),
     state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
     h("div", { class: "home-grid" }, ...state.servers.map(homeCard),
-      h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server")))].filter(Boolean));
+      h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server"))),
+    deletedCard()].filter(Boolean));
+}
+
+/* ---------- deleted servers (#77) ----------
+   Only shown when MCSdelete has left at least one final backup. Restore puts the server back under its old name;
+   deleting the final backup for good stays on the server computer, where it asks for the folder's name typed. */
+async function refreshDeleted() {
+  try { state.deleted = await api("GET", "/api/deleted"); } catch { return; }
+  if (!state.current) renderHome();
+}
+function deletedCard() {
+  const list = state.deleted || [];
+  if (!list.length) return null;
+  return h("section", { class: "card deleted-card", "aria-label": "Deleted servers" },
+    h("h2", {}, "Deleted servers"),
+    h("p", { class: "muted small" }, "MCSdelete keeps one final backup of each server it deletes. Restoring puts the server back, stopped, under its old name. The final backup stays here until you remove it."),
+    h("ul", { class: "deleted-list" }, ...list.map((d) => {
+      const why = d.exists ? `A server called ${d.name} exists now, so this can't be restored over it.` : !d.restorable ? "This folder does not hold exactly one final backup, so it is left alone." : null;
+      return h("li", {},
+        h("div", { class: "grow" }, h("strong", {}, d.name), h("span", { class: "muted small" }, ` deleted ${d.deleted ? fmtTime(d.deleted) : "(date unknown)"} · ${fmtBytes(d.size)}`),
+          why ? h("div", { class: "small warn-text" }, why) : null,
+          h("div", { class: "muted small" }, "Remove for good, on the server computer: ", h("code", { class: "mono" }, `MCSdelete backups ${d.folder}`))),
+        h("button", { class: "btn small", disabled: !!why, onclick: () => restoreDeleted(d) }, "Restore"));
+    })));
+}
+function restoreDeleted(d) {
+  if (!confirm(`Put ${d.name} back as it was when it was deleted?\n\nIt comes back stopped, with start at boot off. Its final backup stays in the Deleted servers list until you remove it.`)) return;
+  startJob(api("POST", `/api/deleted/${encodeURIComponent(d.folder)}/restore`, { confirm: true }), () => { refreshDeleted(); refreshServers(); });
 }
 function homeCard(s) {
   const up = s.state === "active", busy = ["activating", "deactivating"].includes(s.state);
@@ -396,6 +424,7 @@ function route() {
     state.current = null;
     delete main.dataset.home;
     renderHome();
+    refreshDeleted();
     return;
   }
   state.current = decodeURIComponent(m[1]);
@@ -1700,7 +1729,7 @@ const HELP_MACHINE = [
   "Remote control (RCON or the management server): `sudo MCSrcon`.",
   "A separate copy of the backups that this page and mods can't delete: `sudo MCSoffbox`.",
   "The CurseForge key: `sudo MCScred`.",
-  "Delete a server: `MCSdelete <server>`.",
+  "Delete a server: `MCSdelete <server>`. Put it back: the Deleted servers card on the home page, or `MCSdelete restore <folder>`.",
 ];
 const HELP_CONSOLE = [
   "`help`: the commands this server has. Mods add their own.",

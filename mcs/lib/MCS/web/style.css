@@ -94,6 +94,11 @@ details > summary { cursor: pointer; }
 .qc-chips { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .qc-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
 .tick-btn { min-width: 6.5rem; }
+/* deleted servers (#77): under the cards, only when there is something in it */
+.deleted-card { margin-top: 20px; }
+.deleted-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.deleted-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.deleted-list code { overflow-wrap: anywhere; }
 .new-tile { align-items: center; justify-content: center; border-style: dashed; box-shadow: none; background: transparent; color: var(--muted); }
 .new-tile .plus { font-size: 2rem; line-height: 1; }
 

@@ -5,6 +5,7 @@
   MCSdelete --server backups      the same, for a server that happens to be called "backups"
   MCSdelete backups               list what deleted servers left behind
   MCSdelete backups <folder>      step two: delete that final backup for good
+  MCSdelete restore <folder>      undo step one: put that server back under its old name
 
 Step one, in order. Any failure before the server folder goes leaves everything as it was
 (except that the server stays stopped, and it says so):
@@ -20,6 +21,11 @@ Why a separate folder for the final backup: a new server with the same name star
 and pruning (which only looks in backups/instance) can never remove it.
 Off-box copies (MCSoffbox) are root's and are never touched.
 
+Restore (also on the web page's "Deleted servers" card, #77): unpacks the final backup with the same checks as any
+restore, refuses if a server with that name exists now or its game port is taken, and copies the backup schedule
+back. The final backup stays in backups/deleted: Magrathea can't know whether it was copied anywhere else, so only
+the operator removes it (step two). Start at boot is never turned back on; that stays root's.
+
 Runs as the minecraft user, through the shim MCSuser puts on the PATH. No root needed:
 stopping a server is allowed by the polkit rule, and everything deleted belongs to minecraft.
 """
@@ -30,6 +36,7 @@ import os
 import re
 import shutil
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -239,6 +246,71 @@ def delete_backups(folder: str) -> int:
     return 0
 
 
+### Undo step one: put a deleted server back ---------------------------------------------------
+def deleted_info(p: Path) -> dict:
+    """Needs: a folder from deleted_folders(). Gives: its server name, when it was deleted (seconds, read from the
+    folder name on this machine's clock), its size, and the final backup in it (None if there isn't exactly one)."""
+    name, _, stamp = p.name.rpartition("-")
+    name, _, day = name.rpartition("-")
+    try:
+        when = time.mktime(time.strptime(f"{day}-{stamp}", "%Y%m%d-%H%M%S"))
+    except ValueError:
+        when = None
+    pat = mb.backup_re(name)
+    archives = [f for f in p.iterdir() if f.is_file() and not f.is_symlink() and pat.fullmatch(f.name)] if mf.NAME_RE.match(name) else []
+    return {"folder": p.name, "name": name, "deleted": when, "size": size_of(p),
+            "archive": archives[0] if len(archives) == 1 else None, "exists": (INSTANCES / name).exists()}
+
+
+def restore_deleted(folder: str) -> str:
+    """Needs: a folder name in backups/deleted. Puts the server back under its old name and gives that name.
+    Refused (nothing changed) if the folder isn't ours, a server with the name exists now, or its port is taken."""
+    p = DELETED / (folder or "")
+    if not DELETED_RE.fullmatch(folder or "") or p.is_symlink() or not p.is_dir():
+        raise Refused(f"there is no folder called {folder} in {DELETED} (MCSdelete backups lists them)")
+    info = deleted_info(p)
+    name, archive = info["name"], info["archive"]
+    if not mf.NAME_RE.match(name):
+        raise Refused(f"{folder} does not hold a server name Magrathea can use")
+    if archive is None:
+        raise Refused(f"{folder} should hold exactly one final backup of {name}; it doesn't, so it was left alone")
+    with mb.exclusive():  # no backup or restore runs meanwhile, here or anywhere
+        d = INSTANCES / name
+        if d.exists() or d.is_symlink():
+            raise Refused(f"a server called {name} exists now. Delete or rename it first; nothing clever is tried")
+        say(f"checking {archive.name}...")
+        _, unpacked = mb._verify(name, archive)  # the normal restore's checks: only {name}/..., files and folders only
+        if shutil.disk_usage(INSTANCES).free < unpacked:
+            raise Refused(f"not enough disk space: it needs about {unpacked // 2**20} MB free")
+        staging = mb._scratch("new", name, int(time.time()))
+        try:
+            staging.mkdir(parents=True)
+            say("unpacking...")
+            with tarfile.open(archive, "r:gz") as tf:
+                mb._safe_extract(tf, staging)
+            new = staging / name
+            if not new.is_dir() or new.is_symlink():
+                raise Refused("the final backup does not hold the server folder")
+            port = mf.read_prop(new, "server-port", "25565")
+            if port.isdigit():
+                try:
+                    mf.check_port(int(port), skip=name)
+                except mf.McsError as e:
+                    raise Refused(f"{e}. Change the other server's port first") from None
+            if d.exists() or d.is_symlink():  # again, right before the move
+                raise Refused(f"a server called {name} appeared meanwhile")
+            os.rename(new, d)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        settings = p / "backup-settings.json"
+        if settings.is_file() and not settings.is_symlink() and not mb._path(name).exists():
+            with mb._state_lock():
+                shutil.copyfile(settings, mb._path(name))  # a copy: the deleted folder stays as it was
+    say(f"{name} is back. It is stopped; start it when you are ready. Start at boot is off.")
+    say(f"Its final backup is still in {p}. Remove it when you no longer need it: MCSdelete backups {folder}")
+    return name
+
+
 ### Command line --------------------------------------------------------------------------------
 HELP = __doc__.split("\n\n")[1]
 
@@ -252,7 +324,7 @@ def main(argv: list[str]) -> int:
         return 2
     # A server may be called "backups" too: MCSdelete --server backups.
     server = argv[1] if len(argv) == 2 and argv[0] == "--server" else None
-    if len(argv) == 1 and argv[0] not in ("-h", "--help", "backups"):
+    if len(argv) == 1 and argv[0] not in ("-h", "--help", "backups", "restore"):
         server = argv[0]
     try:
         if server is not None:
@@ -261,6 +333,13 @@ def main(argv: list[str]) -> int:
             return list_deleted()
         if len(argv) == 2 and argv[0] == "backups":
             return delete_backups(argv[1])
+        if len(argv) == 2 and argv[0] == "restore":
+            try:
+                restore_deleted(argv[1])
+                return 0
+            except (Refused, mb.BackupError) as e:
+                say(f"Nothing was restored: {e}")
+                return 1
         say(HELP)
         return 0 if argv in (["-h"], ["--help"]) else 2
     except Refused as e:

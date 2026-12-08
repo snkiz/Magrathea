@@ -57,6 +57,7 @@ import mcsmodcheck as modcheck  # noqa: E402
 import mcsrelease as release  # noqa: E402
 import mcseula as eula  # noqa: E402
 import mcsmachine as machine  # noqa: E402
+import mcsdelete as md  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -1258,6 +1259,36 @@ def api_backup_test(h, m, q, body):
     name = m.group(1)
     fname = backup_file(name, m.group(2)).name
     return test_job(name, fname).to_dict()
+
+
+@route("GET", "/api/deleted")
+def api_deleted(h, m, q, body):
+    """What deleted servers left in backups/deleted (#77), for the home page's card. Only folders that fit MCSdelete's
+    name pattern and aren't links (md.deleted_folders); the archive's own name is not sent."""
+    out = []
+    for p in md.deleted_folders():
+        i = md.deleted_info(p)
+        out.append({"folder": i["folder"], "name": i["name"], "deleted": i["deleted"], "size": i["size"],
+                    "exists": i["exists"], "restorable": i["archive"] is not None})
+    return out
+
+
+@route("POST", r"/api/deleted/([^/]+)/restore")
+def api_deleted_restore(h, m, q, body):
+    folder = m.group(1)
+    if not md.DELETED_RE.fullmatch(folder):
+        raise ApiError(400, "not a deleted server's folder")
+    if (body or {}).get("confirm") is not True:
+        raise ApiError(400, "send confirm: true")
+
+    def fn(job: Job) -> int:
+        try:
+            md.restore_deleted(folder)
+            return 0
+        except (md.Refused, mb.BackupError) as e:
+            job.add(f"Nothing was restored: {e}")
+            return 1
+    return start_job(f"Restore the deleted server from {folder}", fn).to_dict()
 
 
 @route("GET", "/api/offbox")

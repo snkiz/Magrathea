@@ -73,6 +73,7 @@
 ##              # one checked final backup and deletes the rest.                ##
 ##   MCSdelete <server>           # step one: the server and its old backups    ##
 ##   MCSdelete backups [<folder>] # step two: list, or delete a final backup    ##
+##   MCSdelete restore <folder>   # undo step one: put that server back         ##
 ##   Start at boot and remote control must be switched off first (sudo).        ##
 ## MCShelp      # Shows this file.                                              ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
