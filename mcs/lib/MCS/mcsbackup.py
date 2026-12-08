@@ -1022,9 +1022,12 @@ def notices(name: str) -> list[dict]:
         return out
     now = time.time()
     clean = [b for b in list_backups(name) if b["kind"] == "clean"]
+    # A scheduled backup skips a stopped server whose files haven't changed since its newest backup, so an old
+    # backup can still be up to date. A recent "unchanged" check counts as a fresh backup here.
+    unchanged = state.get("last_status") == "skipped" and now - state.get("last_time", 0) <= STALE_DAYS * 86400
     if state.get("last_status") == "failed":
         add("bad", "failed", f"The last backup of {name} failed: {state.get('last_message', '')}")
-    elif clean and (now - clean[0]["time"]) > STALE_DAYS * 86400:
+    elif clean and (now - clean[0]["time"]) > STALE_DAYS * 86400 and not unchanged:
         add("bad", "old", f"The newest good backup of {name} is {int((now - clean[0]['time']) // 86400)} days old.")
     elif not clean and now - state.get("first_seen", now) > STALE_DAYS * 86400:
         add("bad", "none", f"{name} has no backup yet.")
