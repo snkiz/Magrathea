@@ -348,3 +348,16 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
   /* On a server's page the footer stays under the left column, and the players card keeps the full height beside it. */
   .shell:has(#players) .foot { margin-right: 360px; border-right: 1px solid var(--line); }
 }
+
+/* Scrollbars in the page's own colours instead of the browser's (Corey, 2026-12-08): a slim rounded thumb on a clear
+   track, following light and dark. Firefox and newer Chrome/Edge use the two standard properties; Safari (and older
+   Chrome) uses the ::-webkit-scrollbar rules. The console is dark in both modes, so its thumb is set apart. */
+* { scrollbar-width: thin; scrollbar-color: var(--idle) transparent; }
+.console, .joblog { scrollbar-color: #5a5a5a var(--console-bg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--idle); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+::-webkit-scrollbar-corner { background: transparent; }
+.console::-webkit-scrollbar-thumb, .joblog::-webkit-scrollbar-thumb { background-color: #5a5a5a; }
+.console::-webkit-scrollbar-track, .joblog::-webkit-scrollbar-track { background: var(--console-bg); }
