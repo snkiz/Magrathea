@@ -1,0 +1,49 @@
+#!/bin/bash
+# The .deb's last step, after its files are gone. dpkg passes remove, purge, upgrade and a few others.
+#
+# Neither remove nor purge ever deletes servers, worlds, backups, login keys or the minecraft user. A package
+# can't know whether you still want them, and they are your work. Both say what was kept and how to delete it
+# by hand. Purge also clears what the package itself set up: what started at boot, your changes to its units
+# (systemctl edit) and its copy of the CurseForge key.
+#
+# The program folder is already gone here, so these are the package's folders, written out
+# (the same as mcs/lib/MCS/paths.conf).
+mchome=/opt/minecraft
+confdir=/etc/opt/magrathea
+
+case "$1" in
+  remove|purge) ;;
+  *) exit 0 ;;
+esac
+
+if [[ "$1" == purge ]]; then
+  # What starts at boot: the links systemctl enable made, which point at units that no longer exist.
+  find /etc/systemd/system -path '*.wants/MCS*' -type l -print -delete 2>/dev/null | sed 's/^/removed /'
+  # Your changes to the units (systemctl edit). They would be left pointing at nothing.
+  for d in /etc/systemd/system/MCS*.service.d /etc/systemd/system/MCS*.socket.d /etc/systemd/system/MCS*.timer.d; do
+    [[ -d "$d" && ! -L "$d" ]] && rm -rf "$d" && echo "removed $d (your changes to that unit)"
+  done
+  rm -f "$confdir/cred/curseforge-project"
+  rmdir "$confdir/cred" 2>/dev/null
+  rm -rf /var/lib/magrathea   # what apt remove stopped, for installing again (see prerm)
+fi
+if [[ -d /run/systemd/system ]]; then
+  systemctl daemon-reload
+  systemctl reset-failed 'MCS*' 2>/dev/null
+fi
+
+echo
+echo "Magrathea's program is removed. Kept on purpose:"
+[[ -d "$mchome" ]] && echo "  $mchome: your servers, worlds and backups"
+[[ -d "$confdir" ]] && echo "  $confdir: web login keys and your settings (remote control, off-box copy, site keys)"
+id -u minecraft >/dev/null 2>&1 && echo "  the minecraft user and group, which own those files"
+if [[ "$1" == remove ]]; then
+  echo "  what starts at boot. Installing the package again also starts again what was running."
+fi
+echo "Installing the package again, or MCSuser, uses all of these as they are."
+echo
+echo "To delete them for good, by hand, once you are sure (copy $mchome/backups somewhere first if you want them):"
+echo "  sudo rm -rf $mchome $confdir"
+echo "  sudo userdel minecraft; sudo groupdel minecraft"
+echo "Delete the user only after the folders: files left owned by a deleted user can go to the next new one."
+exit 0
