@@ -36,6 +36,7 @@ h2 { font-size: 1.05rem; }
 h3 { font-size: .95rem; }
 .muted { color: var(--muted); }
 .warn-text { color: var(--warn); }
+.bad-text { color: var(--danger); }
 h3.group { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .08em; margin: 16px 0 8px; }
 h2.inline, h3.inline { display: inline; }
 details > summary { cursor: pointer; }
@@ -302,6 +303,9 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 .fill-chip { border-style: dashed; }  /* fills the command box instead of sending */
 /* machine-wide stats in the top bar, at the right before the buttons: two rows of two, small */
 .sys-stats { display: grid; grid-template-columns: auto auto; gap: 0 14px; margin-right: 8px; font-size: .72rem; line-height: 1.35; white-space: nowrap; }
+/* the server's clock, left of the machine stats (#18); a phone has no room for it, the backups tab still names the zone */
+.sys-clock { font-size: .8rem; color: var(--muted); white-space: nowrap; margin-right: 6px; }
+@media (max-width: 600px) { .sys-clock { display: none; } }
 @media (max-width: 760px) { .sys-stats { gap: 0 8px; font-size: .66rem; margin-right: 0; } .topbar { gap: 6px; padding: 0 10px; } }
 .srv-controls .note { margin: 10px 0 0; }
 /* AutoStart and Proxy stacked beside the Start/Restart/Stop buttons, same width so they line up */

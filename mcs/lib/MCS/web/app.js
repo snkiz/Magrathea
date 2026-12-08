@@ -2,7 +2,7 @@
 /* MCS web UI. No dependencies. All text goes in via textContent, never innerHTML. */
 
 const $app = document.getElementById("app");
-const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {}, jobs: [] };
+const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {}, jobs: [], machine: null };
 
 /* ---------- helpers ---------- */
 function h(tag, attrs, ...kids) {
@@ -107,9 +107,10 @@ async function boot() {
   await refreshServers();
   route();
   refreshNotices();
+  refreshMachine();
   clearInterval(state.poll);
   let tick = 0;
-  state.poll = setInterval(() => { if (!document.hidden) { applySeason(); refreshServers(); if (++tick % 8 === 0) refreshNotices(); } }, 4000);
+  state.poll = setInterval(() => { if (!document.hidden) { applySeason(); refreshServers(); refreshMachine(); if (++tick % 8 === 0) refreshNotices(); } }, 4000);
 }
 
 /* Project links: plain links to other sites, opened in a new tab. Nothing is loaded from them, and noreferrer
@@ -130,12 +131,11 @@ function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
       h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
-      /* The whole machine at a glance (#18). Placeholders for now: the server side does not report these yet. */
+      /* The whole machine at a glance (#18): the server's clock, then memory, swap, disk and load. Filled by renderMachine. */
       h("span", { class: "spacer" }),
+      h("div", { class: "sys-clock", id: "sysclock", title: "The time on the server computer" }),
       h("div", { class: "sys-stats", id: "sysstats", "aria-label": "This machine" },
-        [["RAM", "Free memory on this machine"], ["Swap", "Swap in use"], ["Disk", "Free space on the disk that holds the servers"],
-         ["Load", "Load average over 1, 5 and 15 minutes, as in top or htop"]].map(([label, title]) =>
-          h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " –"))),
+        ["RAM", "Swap", "Disk", "Load"].map((label) => h("span", { class: "stat", "data-stat": label }, h("span", { class: "muted" }, label), " –"))),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       iconBtn("settings", "Settings", { onclick: openSettings }),
       iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
@@ -204,6 +204,47 @@ function fillRunNote(el = document.getElementById("runnote")) {
     h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
 }
 
+/* ---------- the machine at a glance (#18) ---------- */
+async function refreshMachine() {
+  try { state.machine = await api("GET", "/api/machine"); } catch { return; }
+  renderMachine();
+  const cur = state.servers.find((s) => s.name === state.current);
+  if (cur) updateHeader(cur);
+  else if (!state.current) renderHome();
+}
+/* The server's clock, hours and minutes, with its zone (#18, #19). */
+function clockText() {
+  const tz = state.settings.tz || {}, now = new Date(), parts = { hour: "2-digit", minute: "2-digit" };
+  if (tz.name) {
+    try { return now.toLocaleTimeString(undefined, { ...parts, timeZone: tz.name, timeZoneName: "short" }); } catch { /* fall through */ }
+  }
+  if (typeof tz.offset !== "number") return now.toLocaleTimeString(undefined, parts);
+  return `${new Date(now.getTime() + tz.offset * 60000).toLocaleTimeString(undefined, { ...parts, timeZone: "UTC" })} ${tz.abbr || ""}`.trim();
+}
+function renderMachine() {
+  const clock = document.getElementById("sysclock"), box = document.getElementById("sysstats"), m = state.machine;
+  if (clock) clock.textContent = clockText();
+  if (!box || !m) return;
+  const set = (label, value, title, cls = "") => {
+    const el = box.querySelector(`[data-stat="${label}"]`);
+    if (!el) return;
+    el.className = "stat " + cls; el.title = title;
+    el.replaceChildren(h("span", { class: "muted" }, label), " ", value);
+  };
+  set("RAM", fmtBytes(m.mem_available), `${fmtBytes(m.mem_available)} of ${fmtBytes(m.mem_total)} memory free on this machine`);
+  set("Swap", m.swap_total ? fmtBytes(m.swap_used) : "none", m.swap_total ? `${fmtBytes(m.swap_used)} of ${fmtBytes(m.swap_total)} swap in use` : "This machine has no swap");
+  set("Disk", fmtBytes(m.disk_free), `${fmtBytes(m.disk_free)} of ${fmtBytes(m.disk_total)} free on the disk that holds the servers and backups` +
+    (m.disk_low ? ". Getting full: see the notice." : ""), m.disk_low ? "warn-text" : "");
+  if (m.load) {
+    /* The 5-minute average, coloured by the last minute (Corey, PR #97): busy from 70% of the cores, overloaded from all of them. */
+    const per = m.load[0] / (m.cpus || 1);
+    set("Load", m.load[1].toFixed(2), `Load average ${m.load.map((x) => x.toFixed(2)).join(", ")} over 1, 5 and 15 minutes, as in top or htop, on ${m.cpus} cores.` +
+      (per >= 1 ? " Overloaded in the last minute." : per >= 0.7 ? " Busy in the last minute." : ""), per >= 1 ? "bad-text" : per >= 0.7 ? "warn-text" : "");
+  }
+}
+/* How much room a server's folder takes, as last counted (null until the first count is in). */
+const folderSize = (name) => state.machine && state.machine.sizes ? state.machine.sizes[name] ?? null : null;
+
 /* ---------- the server list: a panel that opens from the home button, at every width ----------
    The home page shows the servers as cards; the panel is the quick way to jump between them from anywhere. */
 const sideOpen = () => !!document.querySelector(".shell.side-open");
@@ -225,7 +266,8 @@ const WEEK = 7 * 24 * 3600 * 1000;
    - Warnings are acknowledged with "I understand". A nearly full backup drive only gets worse, so it comes back after a week.
    - Info is just information: "Got it" hides it. The off-box nudge is the exception: it comes back after a week, because it is there for a reason.
    Hidden notices are remembered in this browser only; Settings can bring them back. */
-const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK };
+/* Memory and disk on this machine change with time, so "I understand" lasts a week there too. */
+const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK, "machine:memory": WEEK, "machine:disk": WEEK };
 function noticeRule(n) {
   if (n.job) return null;
   if (n.id.startsWith("pending:")) return { why: "Goes away after the restart." };
@@ -375,11 +417,13 @@ function renderServer() {
      It stays at the top while the page scrolls, so the server's name and state are always in sight.
    - the controls (#controls): Start, Restart, Stop on one row with start-at-boot and proxy status, and a line under them
      with the version, jar and port. These scroll away with the page.
-   Drawn first, hooked up after: the icon (#63), disk use (#18) and proxy status (Velocity) are placeholders for now. */
+   Disk is the server folder's size, counted in the background once a minute (#18). */
 function updateHeader(s) {
   const head = document.getElementById("head"), controls = document.getElementById("controls");
   if (!head || !controls) return;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]);
+  const size = folderSize(s.name), m = state.machine;
+  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
+    size == null ? null : Math.round(size / 5e7), m ? Math.round(m.disk_free / 1e9) : null]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
   const busy = ["activating", "deactivating"].includes(s.state);
@@ -395,7 +439,8 @@ function updateHeader(s) {
     /* second row, under the name: memory and disk, with the state (or "3 players online") at the right end */
     h("div", { class: "srv-stats small" },
       stat("RAM", up && s.memory ? fmtBytes(s.memory) : "–", up ? "Memory the server is using now" : "Shown while the server runs"),
-      stat("Disk", "–", "Coming soon: how much room the server's folder takes, and what is left on the disk"),
+      stat("Disk", fmtBytes(size), size == null ? "Counting how much room the server's folder takes…" :
+        `The server's folder takes ${fmtBytes(size)}` + (m ? `. ${fmtBytes(m.disk_free)} left on the disk.` : ".") + " Backups are not counted here."),
       /* On wide screens the players card shows who is online (#54), so the badge there says only the state. */
       h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }),
         up && s.status_text ? [h("span", { class: "on-narrow" }, s.status_text), h("span", { class: "on-wide" }, "running")] : s.state)));

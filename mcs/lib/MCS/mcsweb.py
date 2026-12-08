@@ -56,6 +56,7 @@ import mcsrcon as mr  # noqa: E402
 import mcsmodcheck as modcheck  # noqa: E402
 import mcsrelease as release  # noqa: E402
 import mcseula as eula  # noqa: E402
+import mcsmachine as machine  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -1083,9 +1084,36 @@ def api_modcheck(h, m, q, body):
     return mod_problems(m.group(1))
 
 
+def machine_servers(states: dict[str, dict] | None = None) -> list[dict]:
+    """Each server's memory setting, whether it runs or starts at boot, and what it uses now: for the memory notice."""
+    names = instance_names()
+    states = unit_states(names) if states is None else states
+    out = []
+    for n in names:
+        st = states.get(n, {})
+        mem = st.get("MemoryCurrent", "")
+        out.append({"running": st.get("ActiveState") in ("active", "activating", "reloading"),
+                    "enabled": st.get("UnitFileState", "") == "enabled",
+                    "xmx": machine.xmx_bytes(read_conf(INSTANCES / n).get("RAM", "")),
+                    "memory": int(mem) if mem.isdigit() else None})
+    return out
+
+
+@route("GET", "/api/machine")
+def api_machine(h, m, q, body):
+    """The machine at a glance (#18): memory, swap, load, disk, and how much room each server's folder takes.
+    Read-only; nothing in the request picks a path."""
+    names = instance_names()
+    return {**machine.snapshot(HOME), "sizes": machine.sizes({n: INSTANCES / n for n in names})}
+
+
 @route("GET", "/api/notices")
 def api_notices(h, m, q, body):
     out = mb.notices_all()
+    try:
+        out += machine.notices(machine.snapshot(HOME), machine_servers())
+    except Exception as e:  # noqa: BLE001 - a odd /proc must never break the notices
+        log(f"machine notices: {type(e).__name__}: {e}")
     remote = mr.load()
     for name in instance_names():
         if remote.get(name):
