@@ -48,6 +48,9 @@ SyslogIdentifier=MCS-%i
 
 ExecStart=/opt/magrathea/bin/MCS-run %i
 ExecStop=/opt/magrathea/bin/MCS-stop %i
+# Writes down how the run ended (#48): systemd forgets it once the stopped unit is unloaded. "-": a failure
+# here never marks the server failed.
+ExecStopPost=-/opt/magrathea/bin/MCS-ended
 
 [Install]
 WantedBy=multi-user.target

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Checks how the page reads the way a server's last run ended (#48), and "still starting" time, from systemd's
-fields. No systemd needed: the fields are written out here. Touches nothing.
+fields and the .mcs-ended file. No systemd needed: the fields are written out here. Touches only a temporary folder.
 
 Safe to run anywhere:  python3 -I tests/safe/how-it-ended.py
 """
@@ -39,6 +39,33 @@ check("still running: nothing", ended("active", "0", "0") == "")
 check("never ran: nothing", ended("inactive", "0", "0") == "")
 check("fields missing: nothing", w.how_it_ended({"ActiveState": "inactive"}) == "")
 check("odd text: nothing", ended("inactive", "x", "0") == "")
+
+### The .mcs-ended line MCS-ended writes (systemd forgets a normally stopped server's fields once it unloads the unit)
+d = Path(tempfile.mkdtemp())
+RUN, OLD = "a" * 32, "b" * 32
+(d / ".mcs-runs").write_text(f"{OLD} 1700000000\n{RUN} 1700000100\n")
+gone = {"ActiveState": "inactive"}  # what systemctl show gives for an unloaded unit: no ExecMain fields
+
+
+def from_file(line, st=gone):
+    (d / ".mcs-ended").write_text(line + "\n")
+    return w.how_it_ended(st, d)
+
+
+check("file: exited 0 is clean", from_file(f"{RUN} success exited 0") == "clean")
+check("file: exited 143 is a forced stop", from_file(f"{RUN} success exited 143") == "signal:TERM")
+check("file: exited 1 is an error code", from_file(f"{RUN} exit-code exited 1") == "exit:1")
+check("file: killed by name", from_file(f"{RUN} signal killed KILL") == "signal:KILL")
+check("file: killed by number", from_file(f"{RUN} signal killed 9") == "signal:KILL")
+check("file: core dump", from_file(f"{RUN} core-dump dumped ABRT") == "signal:ABRT")
+check("file: an older run's line is not used", from_file(f"{OLD} success exited 0") == "")
+check("file: an unknown signal name is not used", from_file(f"{RUN} signal killed NOPE") == "")
+check("file: odd text is not used", from_file("garbage") == "")
+check("file: still running wins", from_file(f"{RUN} success exited 0", {"ActiveState": "active"}) == "")
+check("file: no line for this run, systemd's fields are used",
+      from_file(f"{OLD} success exited 0", {"ActiveState": "failed", "ExecMainCode": "2", "ExecMainStatus": "9"}) == "signal:KILL")
+(d / ".mcs-ended").unlink()
+check("no file: systemd's fields", w.how_it_ended({"ActiveState": "inactive", "ExecMainCode": "1", "ExecMainStatus": "0"}, d) == "clean")
 
 now_us = int(time.monotonic() * 1e6)
 ago_us = min(180_000_000, now_us - 1_000_000)  # 3 minutes, or less on a machine (a CI runner) that booted moments ago

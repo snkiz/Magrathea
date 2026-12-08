@@ -334,14 +334,36 @@ def last_run(name: str, n: int = 200) -> dict:
             "started": r[0][1]}
 
 
-def how_it_ended(st: dict) -> str:
-    """Gives: how the server's main process last ended, from systemd (#48): "clean" (it exited by itself with 0, as the
-    game does after "stop", so the world was saved), "exit:<code>" (it exited with an error code), "signal:<NAME>" (it
-    was killed or forced to stop), or "" while it runs or when systemd does not know. Result= alone is not enough: the
-    unit counts SIGTERM as success (SuccessExitStatus), but a server stopped that way did not stop cleanly."""
+def ended_line(d: Path) -> tuple[str, str] | None:
+    """Gives: how the server's newest run ended, as (ExecMainCode, ExecMainStatus) in systemctl show's numbers, from the
+    .mcs-ended line MCS-ended writes after each stop (#48); None if there is none for the newest run. systemd itself
+    forgets this as soon as a normally stopped server's unit is unloaded, so the file is what's left to read."""
+    try:
+        parts = (d / ".mcs-ended").read_text(encoding="ascii", errors="replace")[:200].split()
+    except OSError:
+        return None
+    r = runs(d)
+    if len(parts) != 4 or not r or parts[0] != r[-1][0]:  # an older run's line says nothing about this one
+        return None
+    code = {"exited": "1", "killed": "2", "dumped": "3"}.get(parts[2])
+    status = parts[3]
+    if code and not status.isdigit():  # a signal by name, as systemd gives it: TERM, KILL...
+        try:
+            status = str(signal.Signals["SIG" + status].value)
+        except KeyError:
+            return None
+    return (code, status) if code else None
+
+
+def how_it_ended(st: dict, d: Path | None = None) -> str:
+    """Gives: how the server's main process last ended (#48): "clean" (it exited by itself with 0, as the game does
+    after "stop", so the world was saved), "exit:<code>" (it exited with an error code), "signal:<NAME>" (it was killed
+    or forced to stop), or "" while it runs or when that isn't known. Read from the server's .mcs-ended (ended_line),
+    else from systemd's own fields while it still has them (a failed unit keeps them). Result= alone is not enough:
+    the unit counts SIGTERM as success (SuccessExitStatus), but a server stopped that way did not stop cleanly."""
     if st.get("ActiveState") in ("active", "activating", "reloading"):
         return ""
-    code, status = st.get("ExecMainCode", ""), st.get("ExecMainStatus", "")
+    code, status = (d and ended_line(d)) or (st.get("ExecMainCode", ""), st.get("ExecMainStatus", ""))
     if not (code.isdigit() and status.isdigit()):
         return ""
     sig = None
@@ -407,7 +429,7 @@ def describe(name: str, st: dict | None = None) -> dict:
             "enabled": st.get("UnitFileState", "") == "enabled", "pid": int(st.get("MainPID", "0") or 0),
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
             "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
-            "ended": how_it_ended(st), "starting_for": starting_for(st),
+            "ended": how_it_ended(st, d), "starting_for": starting_for(st),
             "run": (r[-1][0][:8] if (r := runs(d)) else ""), "run_started": r[-1][1] if r else None,
             "has_last_run": len(r) > 1,
             "online": players_now(name, st.get("ActiveState") == "active"), "max_players": mf.read_prop(d, "max-players", ""),
