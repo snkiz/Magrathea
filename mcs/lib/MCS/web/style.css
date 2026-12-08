@@ -203,6 +203,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-fill); 
 .notice .grow { overflow-wrap: anywhere; }
 @media (max-width: 760px) { .icon-btn .lbl { display: none; } .icon-btn { padding: 6px 8px; } }
 .players-btn .lbl { display: inline; }  /* it carries the player count ("3 / 20"), so it never shrinks to the icon */
+.btn.players-btn { border-radius: 99px; }  /* a button that is also an indicator, so it takes the state badge's pill shape (Corey, 2026-12-07) */
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .foot { grid-column: 1 / -1; padding: 14px 16px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .foot p { margin: 0 0 4px; max-width: 80ch; }
