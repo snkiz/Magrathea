@@ -130,7 +130,8 @@ const footer = () => h("footer", { class: "foot" },
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
-      h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
+      /* The home page is the server list at every width (Corey, 2026-12-07): the name takes you there. */
+      h("a", { class: "brand home-btn", id: "homebtn", href: "#/", "aria-label": "Magrathea: all servers" }, h("i"), h("span", { class: "brand-word" }, "Magrathea")),
       /* The whole machine at a glance (#18): the server's clock, then memory, swap, disk and load. Filled by renderMachine. */
       h("span", { class: "spacer" }),
       h("div", { class: "sys-clock", id: "sysclock", title: "The time on the server computer" }),
@@ -139,7 +140,6 @@ function buildShell() {
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       iconBtn("settings", "Settings", { onclick: openSettings }),
       iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
-    h("nav", { class: "side", id: "side", "aria-label": "Servers" }),
     h("main", { class: "main", id: "main" }),
     h("div", { class: "notices", id: "notices", role: "status", hidden: true }),
     footer()));
@@ -148,9 +148,6 @@ function buildShell() {
     /* Ask where the click started, not where its target is now: the button redraws its own label, which detaches what was clicked. */
     document.addEventListener("click", (e) => { if (noticeUi.open && !e.composedPath().some((el) => el.id === "notices" || el.id === "noticebtn")) { noticeUi.open = false; renderNotices(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && noticeUi.open) { noticeUi.open = false; renderNotices(); } });
-    /* the server list closes the same ways */
-    document.addEventListener("click", (e) => { if (sideOpen() && !e.composedPath().some((el) => el.id === "side" || el.id === "homebtn")) toggleSide(false); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen()) toggleSide(false, true); });
     /* and so does the players panel, where it is a panel (narrow screens) */
     document.addEventListener("click", (e) => { if (playersOpen() && !e.composedPath().some((el) => el.id === "players" || el.id === "playersbtn")) togglePlayers(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && playersOpen()) togglePlayers(false, true); });
@@ -254,18 +251,6 @@ function renderMachine() {
 /* How much room a server's folder takes, as last counted (null until the first count is in). */
 const folderSize = (name) => state.machine && state.machine.sizes ? state.machine.sizes[name] ?? null : null;
 
-/* ---------- the server list: a panel that opens from the home button, at every width ----------
-   The home page shows the servers as cards; the panel is the quick way to jump between them from anywhere. */
-const sideOpen = () => !!document.querySelector(".shell.side-open");
-function toggleSide(open = !sideOpen(), refocus = false) {
-  const shell = document.querySelector(".shell"), btn = document.getElementById("homebtn");
-  if (!shell || !btn) return;
-  shell.classList.toggle("side-open", open);
-  btn.setAttribute("aria-expanded", String(open));
-  if (open) { const first = document.querySelector('#side .srv[aria-current="page"], #side .srv, #side button'); if (first) first.focus(); }
-  else if (refocus) btn.focus();
-}
-
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -336,45 +321,66 @@ function renderNotices() {
 async function refreshServers() {
   try { state.servers = await api("GET", "/api/instances"); } catch { return; }
   prunePending();
-  renderSide();
   const cur = state.servers.find((s) => s.name === state.current);
   if (cur) { updateHeader(cur); if (state.tab === "console" && state.consoleRun != null && cur.run !== state.consoleRun) reopenConsole(cur); }
   else if (!state.current) renderHome();
 }
 
-/* ---------- home: one card per server, and a tile to make a new one ---------- */
+/* ---------- home: one card per server, and a tile to make a new one ----------
+   Each card is a quick panel for its server (#64): icon, state, players, memory, disk, version and port, the same
+   indicators as the server's header, and Start / Restart / Stop, with the tick rate on request. The card's name is
+   the link to the server's page, stretched over the card, so a click anywhere but a button opens the server. */
+const tickShown = {};  // server name -> { text, until }: the last tick-rate answer, shown on its button for a while
+const TICK_SHOW_MS = 15000;
 function renderHome() {
   const main = document.getElementById("main");
   if (!main) return;
-  const sig = JSON.stringify(state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]));
+  const now = Date.now();
+  const sig = JSON.stringify([state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.enabled, s.icon, s.ended, s.restarts,
+    s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0, Math.round((folderSize(s.name) || 0) / 5e7)]),
+    Object.entries(tickShown).filter(([, t]) => t.until > now)]);
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
   main.dataset.home = sig;
-  const card = (s) => {
-    const up = s.state === "active";
-    const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
-    if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
-    return h("a", { class: "srv-card", href: `#/s/${encodeURIComponent(s.name)}/console` },
-      h("span", { class: "nm" }, s.name),
-      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), up && s.status_text ? s.status_text : s.state),
-      h("span", { class: "muted small" }, bits.join(" · ")));
-  };
   main.replaceChildren(...[h("h1", {}, "Servers"),
     state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
-    h("div", { class: "home-grid" }, ...state.servers.map(card),
+    h("div", { class: "home-grid" }, ...state.servers.map(homeCard),
       h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server")))].filter(Boolean));
 }
-
-function renderSide() {
-  const side = document.getElementById("side");
-  if (!side) return;
-  const sig = JSON.stringify([state.current, state.servers.map((x) => [x.name, x.state, x.type, x.mc])]);
-  if (side.dataset.sig === sig) return;
-  side.dataset.sig = sig;
-  side.replaceChildren(h("div", { class: "side-in" }, h("a", { class: "srv home-link", href: "#/", "aria-current": state.current ? false : "page" }, "All servers"), h("h3", {}, "Servers"),
-    ...state.servers.map((s) => h("button", { class: "srv", "aria-current": s.name === state.current ? "page" : false, onclick: () => { location.hash = `#/s/${s.name}/${state.tab}`; } },
-      h("span", { class: "dot " + s.state }),
-      h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet")))),
-    h("button", { class: "btn small", onclick: openCreate }, "+ New server")));
+function homeCard(s) {
+  const up = s.state === "active", busy = ["activating", "deactivating"].includes(s.state);
+  const size = folderSize(s.name);
+  const stats = [up && s.status_text ? s.status_text : null, up && s.memory ? `RAM ${fmtBytes(s.memory)}` : null, size != null ? `Disk ${fmtBytes(size)}` : null].filter(Boolean);
+  const version = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
+  /* Same plain indicator as the header (#48); the proxy one is hidden until Velocity support is in. */
+  const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
+  const note = s.restarts > 0 && isUp(s) ? h("span", { class: "tag warn" }, "restarted after a crash")
+    : s.state === "inactive" && s.ended && s.ended !== "clean" ? h("span", { class: "tag warn" }, "last stop was forced") : null;
+  const tick = tickCommand(s);
+  const shown = tickShown[s.name] && tickShown[s.name].until > Date.now() ? tickShown[s.name].text : null;
+  return h("div", { class: "srv-card quick" },
+    h("div", { class: "qc-top" }, srvIcon(s),
+      h("a", { class: "nm", href: `#/s/${encodeURIComponent(s.name)}/console` }, s.name),
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" ? "running" : s.state)),
+    stats.length ? h("span", { class: "small" }, stats.join(" · ")) : null,
+    h("span", { class: "muted small" }, version.join(" · ")),
+    h("div", { class: "qc-chips" }, boot, note),
+    h("div", { class: "qc-btns" },
+      h("button", { class: "btn small primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
+      h("button", { class: "btn small", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
+      h("button", { class: "btn small danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
+      tick ? h("button", { class: "btn small tick-btn", disabled: !up, "aria-live": "polite", title: `Asks the server how fast it is ticking (sends "${tick}" to its console)`,
+        onclick: (e) => askTick(s, e.currentTarget) }, shown || "Tick rate") : null));
+}
+/* Ask once, on request (Corey, 2026-12-07): a timer would put a command in the console and the log every few seconds.
+   The answer stays on the button for 15 seconds, then it goes back to its label. */
+async function askTick(s, btn) {
+  btn.disabled = true; btn.textContent = "Asking…";
+  let text;
+  try { text = (await api("POST", `/api/instances/${encodeURIComponent(s.name)}/tick`, {})).text; } catch (e) { text = "No answer"; toast(e.message, true); }
+  tickShown[s.name] = { text, until: Date.now() + TICK_SHOW_MS };
+  const again = () => { const main = document.getElementById("main"); if (main && !state.current) { delete main.dataset.home; renderHome(); } };
+  again();
+  setTimeout(again, TICK_SHOW_MS + 100);
 }
 
 /* ---------- routing ---------- */
@@ -384,11 +390,10 @@ function route() {
   const main = document.getElementById("main");
   if (!main) return;
   stopStreams();
-  if (sideOpen()) toggleSide(false);  // a server was picked from the list
   if (playersOpen()) togglePlayers(false);
   const m = location.hash.match(/^#\/s\/([^/]+)(?:\/([a-z]+))?/);
   if (!m) {
-    state.current = null; renderSide();
+    state.current = null;
     delete main.dataset.home;
     renderHome();
     return;
@@ -396,7 +401,6 @@ function route() {
   state.current = decodeURIComponent(m[1]);
   state.tab = m[2] || "console";
   delete main.dataset.home;
-  renderSide();
   renderServer();
 }
 
@@ -425,7 +429,7 @@ function renderServer() {
 /* The server page header. Two parts:
    - the title bar (#head): the server's icon, its name and state, and a line with memory and disk use under the name.
      It stays at the top while the page scrolls, so the server's name and state are always in sight.
-   - the controls (#controls): Start, Restart, Stop on one row with start-at-boot and proxy status, and a line under them
+   - the controls (#controls): Start, Restart, Stop on one row with start-at-boot status, and a line under them
      with the version, jar and port. These scroll away with the page.
    Disk is the server folder's size, counted in the background once a minute (#18). */
 function updateHeader(s) {
@@ -456,8 +460,7 @@ function updateHeader(s) {
   /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
      is in the Help box. These two are plain indicators, not buttons. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
-  /* Placeholder until Velocity support: no server is behind a proxy yet. */
-  const proxy = h("span", { class: "status-chip" }, h("span", { class: "dot inactive" }), "Proxy Off");
+  /* The Proxy indicator comes back with Velocity support (Corey, 2026-12-07: hidden until then, not a dead "Off"). */
   const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet"];
   /* Later: when Geyser/Floodgate is on, its version goes here too (comes with the Geyser work). */
   bits.push(`port ${s.port}`);
@@ -466,7 +469,7 @@ function updateHeader(s) {
       h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
       h("button", { class: "btn", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
       h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
-      h("span", { class: "status-stack" }, boot, proxy)),
+      h("span", { class: "status-stack" }, boot)),
     h("div", { class: "muted small srv-jar" }, bits.join(" · ")));
   const end = endNote(s);
   if (end) controls.append(end);

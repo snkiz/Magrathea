@@ -53,18 +53,6 @@ details > summary { cursor: pointer; }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
 .brand i { width: 20px; height: 20px; border-radius: 5px; background: var(--accent); display: inline-block; }
 .spacer { flex: 1; }
-/* The server list is a panel that slides in from the left when the home button is pressed, at every width. */
-.side { background: var(--panel); border-right: 1px solid var(--line); position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(300px, 85vw); z-index: 32; overflow-y: auto; box-shadow: var(--shadow);
-  visibility: hidden; transform: translateX(-100%); transition: transform .2s, visibility 0s .2s; }
-.shell.side-open .side { visibility: visible; transform: none; transition: transform .2s; }
-.side-in { padding: 12px; }
-.home-link { color: var(--text); text-decoration: none; font-weight: 600; margin-bottom: 8px; }
-.side h3 { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .08em; margin: 4px 8px 8px; }
-.srv { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border: 0; background: none; border-radius: 8px; cursor: pointer; }
-.srv:hover { background: var(--panel-2); }
-.srv[aria-current="page"] { background: var(--accent-soft); }
-.srv .nm { font-weight: 600; display: block; }
-.srv .sub { color: var(--muted); font-size: .8rem; display: block; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
 .dot.active { background: var(--ok); }
 .dot.activating, .dot.deactivating, .dot.reloading { background: var(--warn); }
@@ -86,12 +74,26 @@ details > summary { cursor: pointer; }
   .players-btn.icon-btn, .players-close { display: inline-flex; }
 }
 /* home page: a card per server, and a tile to make a new one */
-.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }
 .srv-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 120px; padding: 16px; text-align: left; font: inherit; color: var(--text); text-decoration: none;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; }
 .srv-card:hover { border-color: var(--accent); }
 .srv-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .srv-card .nm { font-weight: 700; font-size: 1.1rem; overflow-wrap: anywhere; }
+/* a server's card is its quick panel (#64): the name is the link, stretched over the whole card; the buttons sit above it */
+.srv-card.quick { position: relative; cursor: default; gap: 6px; }
+.srv-card.quick:has(.nm:hover) { border-color: var(--accent); }
+.srv-card.quick:hover { border-color: var(--line); }
+.srv-card.quick .nm { color: var(--text); text-decoration: none; flex: 1; min-width: 0; }
+.srv-card.quick .nm::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.srv-card.quick .nm:focus-visible { outline: none; }
+.srv-card.quick .nm:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.srv-card.quick .btn { position: relative; z-index: 1; }
+.qc-top { display: flex; align-items: center; gap: 10px; width: 100%; }
+.qc-top .srv-icon { width: 40px; height: 40px; }
+.qc-chips { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qc-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.tick-btn { min-width: 6.5rem; }
 .new-tile { align-items: center; justify-content: center; border-style: dashed; box-shadow: none; background: transparent; color: var(--muted); }
 .new-tile .plus { font-size: 2rem; line-height: 1; }
 
@@ -154,7 +156,7 @@ label { display: block; font-weight: 600; font-size: .85rem; margin-bottom: 4px;
 .dock.folded { opacity: 0; transform: translate(25%, -70vh) scale(.15); pointer-events: none; visibility: hidden; transition: opacity .4s, transform .4s, visibility 0s .4s; }
 .narrow-only { display: none; }
 .home-btn { display: flex; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .dock, .dock.folded, .side, .shell.side-open .side, .players, .shell.players-open .players { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dock, .dock.folded, .players, .shell.players-open .players { transition: none; } }
 .dock .card { margin: 0; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
 #toasts { position: fixed; top: calc(var(--top-h) + 12px); right: 16px; display: grid; gap: 8px; z-index: 40; max-width: min(92vw, 380px); }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -318,6 +320,8 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 /* the server's clock, left of the machine stats (#18); a phone has no room for it, the backups tab still names the zone */
 .sys-clock { font-size: .8rem; color: var(--muted); white-space: nowrap; margin-right: 6px; }
 @media (max-width: 600px) { .sys-clock { display: none; } }
+/* the smallest phones: the machine's numbers need the room, so the name shrinks to its square (still the home link) */
+@media (max-width: 430px) { .brand-word { display: none; } }
 @media (max-width: 760px) { .sys-stats { gap: 0 8px; font-size: .66rem; margin-right: 0; } .topbar { gap: 6px; padding: 0 10px; } }
 .srv-controls .note { margin: 10px 0 0; }
 .srv-ended { margin-top: 4px; }

@@ -889,6 +889,59 @@ def api_instance(h, m, q, body):
     return info
 
 
+def tick_command(meta: dict) -> str | None:
+    """The command that reports the tick rate, as the page's console chips use: Paper's own "tps"; vanilla and Fabric
+    have "tick query" from Minecraft 1.20.3 on (year versions such as 26.1 count), and nothing before."""
+    if meta.get("type") == "paper":
+        return "tps"
+    nums = [int(x) if x.isdigit() else 0 for x in str(meta.get("mc", "")).split(".")[:3]] + [0, 0, 0]
+    return "tick query" if meta.get("type") and tuple(nums[:3]) >= (1, 20, 3) else None
+
+
+TICK_MSPT = re.compile(r"Average time per tick:\s*([0-9]+(?:\.[0-9]+)?)\s*ms")
+TICK_TARGET = re.compile(r"Target tick rate:\s*([0-9]+(?:\.[0-9]+)?)")
+TICK_TPS = re.compile(r"TPS from last 1m, 5m, 15m:\s*\*?([0-9]+(?:\.[0-9]+)?)")
+
+
+def tick_answer(lines: list[str]) -> str | None:
+    """Gives: a short answer for the card's button from the server's reply, or None if the reply isn't in yet.
+    Reply wording from memory, not checked against every version: vanilla's tick query prints "Target tick rate: 20.0
+    per second" and "Average time per tick: 3.2ms (Target: 50.0ms)"; Paper's tps prints "TPS from last 1m, 5m, 15m: 20.0, ..."."""
+    text = "\n".join(lines)
+    if m := TICK_TPS.search(text):
+        return f"{float(m.group(1)):.1f} TPS"
+    if m := TICK_MSPT.search(text):
+        mspt = float(m.group(1))
+        t = TICK_TARGET.search(text)
+        target = float(t.group(1)) if t else 20.0
+        tps = target if mspt <= 0 else min(target, 1000 / mspt)
+        return f"{tps:.1f} TPS · {mspt:.1f} ms"
+    return None
+
+
+@route("POST", r"/api/instances/([^/]+)/tick")
+def api_tick(h, m, q, body):
+    """Ask a running server for its tick rate, once (#64): send the command, then read this run's replies from the
+    journal for a few seconds. On request only, never on a timer, so the console and log aren't filled with it."""
+    name = m.group(1)
+    d = inst(name)
+    cmd, r = tick_command(mf.load_meta(d)), runs(d)
+    if not cmd:
+        raise ApiError(400, "this server's version has no tick rate command (Minecraft 1.20.3 or newer, or Paper)")
+    if not r:
+        raise ApiError(409, "the server is not running, or was started before this version of Magrathea")
+    since = int(time.time()) - 1
+    send_console(name, cmd)
+    for _ in range(8):
+        time.sleep(0.5)
+        out = subprocess.run(["journalctl", "--no-pager", f"--since=@{since}"] + journal_args(name, r[-1][0]),
+                             capture_output=True, timeout=10)
+        answer = tick_answer([t for raw in out.stdout.splitlines() if (t := journal_text(raw, name)) is not None])
+        if answer:
+            return {"text": answer}
+    raise ApiError(504, "the server did not answer in 4 seconds")
+
+
 @route("GET", r"/api/instances/([^/]+)/lastrun")
 def api_last_run(h, m, q, body):
     inst(m.group(1))
