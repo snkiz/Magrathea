@@ -46,6 +46,12 @@ req GET /api/instances; want "list servers" 200 '"name": "smoke"'
 req GET /api/instances/smoke; want "server detail" 200 '"properties"'
 req GET /api/instances/..%2Fetc; want "path traversal in name rejected" 400
 req GET /api/instances/nope; want "unknown server 404" 404
+req GET /api/machine; want "machine stats (#18)" 200 '"mem_total"'
+req GET /api/instances/smoke/icon; want "no server-icon.png: 404, the page keeps its tile (#63)" 404
+req GET /api/instances/..%2Fetc/icon; want "icon: path traversal in name rejected" 400
+req GET /api/deleted; want "deleted servers list (#77)" 200
+req POST /api/deleted/..%2Fetc/restore '{"confirm":true}'; want "deleted restore: a path is refused" 400
+req POST /api/deleted/smoke-20000101-000000/restore '{}'; want "deleted restore: needs confirm" 400
 req GET /api/versions?type=fabric; want "version list" 200 '"1.21'
 req GET /api/eula; want "eula status" 200 '"agreed": true'
 
@@ -147,6 +153,10 @@ req POST /api/instances/smoke/action '{"action":"explode"}'; want "unknown actio
 req POST /api/instances/smoke/action '{"action":"start"}'; want "start accepted (polkit allows it)" 200
 for i in $(seq 1 90); do sleep 2; req GET /api/instances/smoke; grep -q '"state": "active"' <<<"$BODY" && break; done
 grep -q '"state": "active"' <<<"$BODY" && pass "server became active after ~$((i*2))s" || bad "server never became active" "$(journalctl -u MCS@smoke -n 5 --no-pager -o cat 2>&1)"
+sudo -u minecraft tail -n 1 "${DATA_DIR}/instance/smoke/.mcs-runs" 2>/dev/null | grep -Eq '^[0-9a-f]{32} [0-9]+$' &&
+  pass "MCS-run noted this run's id (#101)" || bad "no run id in .mcs-runs"
+grep -q '"run": "[0-9a-f]\{8\}"' <<<"$BODY" && pass "the page gets the run id" || bad "no run id in the server detail"
+req POST /api/instances/smoke/tick '{}'; want "tick rate answered (#64)" 200 'TPS'
 # mods run as minecraft: on a running server it may do only what the rule names
 mc () { sudo -u minecraft systemctl --no-ask-password "$@" 2>&1; }
 refused () { local out; out="$(mc "${@:2}")"; grep -qiE 'denied|authentication' <<<"$out" && pass "$1" || bad "$1" "$out"; }
@@ -178,6 +188,8 @@ echo "-- stop"
 req POST /api/instances/smoke/action '{"action":"stop"}'; want "stop accepted" 200
 for i in $(seq 1 60); do sleep 2; req GET /api/instances/smoke; grep -q '"state": "inactive"' <<<"$BODY" && break; done
 grep -q '"state": "inactive"' <<<"$BODY" && pass "server stopped after ~$((i*2))s" || bad "server did not stop"
+grep -q '"ended": "clean"' <<<"$BODY" && pass "the stop reads as clean (#48)" || bad "stop not read as clean" "$(grep -o '"ended": "[^"]*"' <<<"$BODY")"
+req GET /api/instances/smoke/lastrun; want "last run answers (#101)" 200 '"lines"'
 
 echo "-- mods through the UI backend (Modrinth)"
 req GET "/api/instances/smoke/search?q=lithium"; want "search Modrinth" 200 '"source": "modrinth"'
