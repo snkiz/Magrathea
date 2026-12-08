@@ -526,7 +526,8 @@ function updateHeader(s) {
 const playerCount = (s) => s.online == null ? null : `${s.online}${s.max_players ? " / " + s.max_players : ""}`;
 function playersBtn(s, onclick = () => togglePlayers()) {
   const n = playerCount(s);
-  const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick });
+  /* Primary-styled (and pinstriped in the Christmas theme): it shows something and takes you somewhere (Corey, 2026-12-07). */
+  const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small primary icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick });
   if (n) { b.setAttribute("aria-label", `Players: ${s.online} on now${s.max_players ? " of " + s.max_players : ""}`); b.title = b.getAttribute("aria-label"); }
   return b;
 }
