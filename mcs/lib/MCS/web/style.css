@@ -199,6 +199,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-fill); 
 .notice.warn { border-color: var(--warn); }
 .notice .grow { overflow-wrap: anywhere; }
 @media (max-width: 760px) { .icon-btn .lbl { display: none; } .icon-btn { padding: 6px 8px; } }
+.players-btn .lbl { display: inline; }  /* it carries the player count ("3 / 20"), so it never shrinks to the icon */
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .foot { grid-column: 1 / -1; padding: 14px 16px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .foot p { margin: 0 0 4px; max-width: 80ch; }
@@ -296,16 +297,8 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 .srv-icon.has-img.activating, .srv-icon.has-img.deactivating, .srv-icon.has-img.reloading { border-color: var(--warn); }
 .srv-icon.has-img.failed { border-color: var(--danger); }
 .srv-head .srv-stats { grid-column: 2 / -1; margin-top: 0; }  /* under the name, out to the right edge */
-.srv-head .on-wide { display: none; }
 /* above the phone layout there is room for the bigger icon, beside both lines */
 @media (min-width: 801px) { .srv-icon { width: 48px; height: 48px; grid-row: span 2; } }
-@media (min-width: 1101px) {  /* wide: the players card is always open and shows who is online */
-  .srv-head .on-narrow { display: none; }
-  .srv-head .on-wide { display: inline; }
-  /* the players card shows no count (the server does not answer status pings): keep the status text here instead */
-  .srv-layout:has(#players .pcount:empty) .srv-head .on-narrow { display: inline; }
-  .srv-layout:has(#players .pcount:empty) .srv-head .on-wide { display: none; }
-}
 .srv-name { overflow-wrap: anywhere; }
 .srv-stats { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .srv-stats > .badge { margin-left: auto; }  /* the state sits at the right end of the line */

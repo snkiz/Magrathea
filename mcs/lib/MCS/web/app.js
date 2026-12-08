@@ -336,7 +336,7 @@ function renderHome() {
   const main = document.getElementById("main");
   if (!main) return;
   const now = Date.now();
-  const sig = JSON.stringify([state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.enabled, s.icon, s.ended, s.restarts,
+  const sig = JSON.stringify([state.servers.map((s) => [s.name, s.state, s.online, s.max_players, s.type, s.mc, s.port, s.enabled, s.icon, s.ended, s.restarts,
     s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0, Math.round((folderSize(s.name) || 0) / 5e7)]),
     Object.entries(tickShown).filter(([, t]) => t.until > now), state.deleted]);
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
@@ -345,7 +345,14 @@ function renderHome() {
     state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
     h("div", { class: "home-grid" }, ...state.servers.map(homeCard),
       h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server"))),
-    deletedCard()].filter(Boolean));
+    proxyCard(), deletedCard()].filter(Boolean));
+}
+
+/* ---------- the proxy (Velocity milestone) ----------
+   A place kept for a card like Deleted servers: what the proxy fronts, and its state. What goes in it is to be
+   decided with the Velocity work (Corey, 2026-12-07). Hidden until then, like the Proxy indicator. */
+function proxyCard() {
+  return null;
 }
 
 /* ---------- deleted servers (#77) ----------
@@ -377,12 +384,13 @@ function restoreDeleted(d) {
 function homeCard(s) {
   const up = s.state === "active", busy = ["activating", "deactivating"].includes(s.state);
   const size = folderSize(s.name);
-  const stats = [up && s.status_text ? s.status_text : null, up && s.memory ? `RAM ${fmtBytes(s.memory)}` : null, size != null ? `Disk ${fmtBytes(size)}` : null].filter(Boolean);
+  const stats = [playerCount(s) ? `${playerCount(s)} players` : null, up && s.memory ? `RAM ${fmtBytes(s.memory)}` : null, size != null ? `Disk ${fmtBytes(size)}` : null].filter(Boolean);
   const version = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet", `port ${s.port}`];
   /* Same plain indicator as the header (#48); the proxy one is hidden until Velocity support is in. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
-  const note = s.restarts > 0 && isUp(s) ? h("span", { class: "tag warn" }, "restarted after a crash")
-    : s.state === "inactive" && s.ended && s.ended !== "clean" ? h("span", { class: "tag warn" }, "last stop was forced") : null;
+  /* Short, so they fit beside AutoStart (and Proxy, later) on a full card; the title and the notice say the rest. */
+  const note = s.restarts > 0 && isUp(s) ? h("span", { class: "tag warn", title: "It stopped unexpectedly and systemd restarted it. The console's Last run shows what happened." }, "crashed")
+    : s.state === "inactive" && s.ended && s.ended !== "clean" ? h("span", { class: "tag warn", title: "The last run was forced to stop, so the world may not be fully saved." }, "forced stop") : null;
   const tick = tickCommand(s);
   const shown = tickShown[s.name] && tickShown[s.name].until > Date.now() ? tickShown[s.name].text : null;
   return h("div", { class: "srv-card quick" },
@@ -465,7 +473,7 @@ function updateHeader(s) {
   const head = document.getElementById("head"), controls = document.getElementById("controls");
   if (!head || !controls) return;
   const size = folderSize(s.name), m = state.machine;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.icon, s.ended, stuckFor(s), s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
+  const sig = JSON.stringify([s.name, s.state, s.online, s.max_players, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.icon, s.ended, stuckFor(s), s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
     size == null ? null : Math.round(size / 5e7), m ? Math.round(m.disk_free / 1e9) : null]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
@@ -477,15 +485,15 @@ function updateHeader(s) {
     /* top row: icon, name, Players button (narrow screens only) */
     srvIcon(s),
     h("h1", { class: "srv-name" }, s.name),
-    iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
-    /* second row, under the name: memory and disk, with the state (or "3 players online") at the right end */
+    /* The Players button (narrow screens) shows how many are on, "3 / 20", once the server has said (Corey, 2026-12-07). */
+    playersBtn(s),
+    /* second row, under the name: memory and disk, with the state at the right end */
     h("div", { class: "srv-stats small" },
       stat("RAM", up && s.memory ? fmtBytes(s.memory) : "–", up ? "Memory the server is using now" : "Shown while the server runs"),
       stat("Disk", fmtBytes(size), size == null ? "Counting how much room the server's folder takes…" :
         `The server's folder takes ${fmtBytes(size)}` + (m ? `. ${fmtBytes(m.disk_free)} left on the disk.` : ".") + " Backups are not counted here."),
-      /* On wide screens the players card shows who is online (#54), so the badge there says only the state. */
-      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }),
-        up && s.status_text ? [h("span", { class: "on-narrow" }, s.status_text), h("span", { class: "on-wide" }, "running")] : s.state)));
+      /* The state only, the same at every width: the player count is on the Players button and the players card. */
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), up ? "running" : s.state)));
   /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
      is in the Help box. These two are plain indicators, not buttons. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
@@ -506,6 +514,15 @@ function updateHeader(s) {
     h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". systemd gives up at 5 minutes and stops it."));
   if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
   fitConsole();  // the header can change height (the failed note), which moves the console
+}
+
+/* "3 / 20", or null while it isn't known (stopped, just started, or the server doesn't answer status pings). */
+const playerCount = (s) => s.online == null ? null : `${s.online}${s.max_players ? " / " + s.max_players : ""}`;
+function playersBtn(s) {
+  const n = playerCount(s);
+  const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() });
+  if (n) { b.setAttribute("aria-label", `Players: ${s.online} on now${s.max_players ? " of " + s.max_players : ""}`); b.title = b.getAttribute("aria-label"); }
+  return b;
 }
 
 /* How the last run ended (#48), shown while the server is stopped. Only a clean exit says the world was saved:

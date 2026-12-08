@@ -370,6 +370,31 @@ def starting_for(st: dict) -> int | None:
     return max(0, int(time.monotonic() - int(mono) / 1e6))
 
 
+PLAYERS_EVERY = 30  # seconds between asking a running server how many are on, as the players panel did
+_players: dict[str, tuple[float, int | None]] = {}  # server -> (when asked, how many on)
+_players_asking: set[str] = set()
+
+
+def players_now(name: str, running: bool) -> int | None:
+    """Gives: how many players a running server had on at the last ask, or None (stopped, not asked yet, or it doesn't
+    answer status pings). Asking takes up to a few seconds, so it happens in the background, at most every 30 seconds,
+    and the server list never waits for it."""
+    if not running:
+        _players.pop(name, None)
+        return None
+    when, count = _players.get(name, (0.0, None))
+    if time.time() - when > PLAYERS_EVERY and name not in _players_asking:
+        _players_asking.add(name)
+
+        def ask() -> None:
+            try:
+                _players[name] = (time.time(), mb.players_online(name))
+            finally:
+                _players_asking.discard(name)
+        threading.Thread(target=ask, daemon=True).start()
+    return count
+
+
 def describe(name: str, st: dict | None = None) -> dict:
     d = INSTANCES / name
     meta = mf.load_meta(d)
@@ -385,6 +410,7 @@ def describe(name: str, st: dict | None = None) -> dict:
             "ended": how_it_ended(st), "starting_for": starting_for(st),
             "run": (r[-1][0][:8] if (r := runs(d)) else ""), "run_started": r[-1][1] if r else None,
             "has_last_run": len(r) > 1,
+            "online": players_now(name, st.get("ActiveState") == "active"), "max_players": mf.read_prop(d, "max-players", ""),
             "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL"),
             "icon": icon[1] if (icon := read_icon(d)) else None}  # the icon's change time, so the page asks again when it changes
 
