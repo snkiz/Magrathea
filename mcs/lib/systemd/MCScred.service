@@ -9,8 +9,8 @@ After=MCScred.socket
 # A temporary user of its own: not root, not minecraft, owns nothing.
 DynamicUser=yes
 # The owner's own key, if any. Only root can read the folder; systemd hands the service a copy.
-LoadCredential=keys:/etc/MCS/cred
-ExecStart=/usr/bin/python3 -I -B /opt/mcs/lib/MCS/mcscred.py serve
+LoadCredential=keys:/etc/opt/magrathea/cred
+ExecStart=/usr/bin/python3 -I -B /opt/magrathea/lib/MCS/mcscred.py serve
 
 NoNewPrivileges=true
 ProtectSystem=strict

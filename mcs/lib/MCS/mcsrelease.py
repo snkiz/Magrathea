@@ -30,7 +30,7 @@ import mcspaths  # noqa: E402  the install folders, from paths.conf
 REPO = "snkiz/Magrathea"
 LIST_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
 NOTES_URL = f"https://github.com/{REPO}/releases/tag/"  # + the tag
-# The one-line VERSION file at the top of the program folder (/opt/mcs/VERSION by default), agreed with #6.
+# The one-line VERSION file at the top of the program folder (/opt/magrathea/VERSION by default), agreed with #6.
 VERSION_FILE = mcspaths.PROGRAM / "VERSION"
 CHECK_EVERY = 24 * 3600   # seconds between checks that worked
 RETRY_AFTER = 3 * 3600    # seconds before trying again after one that failed
