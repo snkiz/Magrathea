@@ -300,12 +300,15 @@ def players_online(name: str) -> int | None:
     """How many players are on, asked the way the game's own server list asks. None if it cannot be told."""
     try:
         port = int(mf.read_prop(INSTANCES / name, "server-port", "25565") or 25565)
+        if not 0 < port < 65536:  # a mod can write server.properties; 99999 would wrap round to another port
+            return None
         with socket.create_connection(("127.0.0.1", port), timeout=3) as sk:
             sk.settimeout(3)
 
             def varint() -> int:
+                # The answer comes from the server, so from its mods: a varint is at most 5 bytes, never more.
                 n = shift = 0
-                while True:
+                while shift < 35:
                     b = sk.recv(1)
                     if not b:
                         raise OSError("closed")
@@ -313,6 +316,7 @@ def players_online(name: str) -> int | None:
                     shift += 7
                     if not b[0] & 0x80:
                         return n
+                raise ValueError("varint too long")
 
             host = b"localhost"
             hs = b"\x00" + _varint(767) + _varint(len(host)) + host + struct.pack(">H", port) + b"\x01"
@@ -328,7 +332,9 @@ def players_online(name: str) -> int | None:
                     raise OSError("closed")
                 data += c
             return int(json.loads(data)["players"]["online"])
-    except (OSError, ValueError, KeyError, TypeError):
+    # RecursionError: deeply nested JSON in the answer. Without it a mod could make backups (which ask this
+    # before warning players) and the page's player count fail.
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return None
 
 
