@@ -30,3 +30,11 @@
 :root[data-season="xmas"] .hash-ok {
   color: transparent; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%237a1c18' stroke-width='3.2'/%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%23f6f1e3' stroke-width='2'/%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%23c4302b' stroke-width='2' stroke-dasharray='1.3 1.3' stroke-linecap='butt'/%3E%3C/svg%3E");
 }
+/* Scrollbars as candy canes (Corey, 2026-12-08): the 3px thumb in red and cream bands, like the hash-check tick.
+   Firefox can only colour a scrollbar flat, so there it is the cane's red. */
+:root[data-season="xmas"] :hover::-webkit-scrollbar-thumb {
+  background: repeating-linear-gradient(-45deg, #c4302b 0 4px, #f6f1e3 4px 8px);
+}
+@supports not selector(::-webkit-scrollbar) {
+  :root[data-season="xmas"] :hover { scrollbar-color: #c4302b transparent; }
+}
