@@ -238,7 +238,7 @@ def unit_states(names: list[str]) -> dict[str, dict]:
         return {}
     props = ["Id", "ActiveState", "SubState", "MainPID", "UnitFileState", "NRestarts", "Result",
              "StatusText", "MemoryCurrent", "ActiveEnterTimestamp", "ExecMainCode", "ExecMainStatus",
-             "InactiveExitTimestampMonotonic"]
+             "InactiveExitTimestampMonotonic", "ExecMainStartTimestampMonotonic"]
     cmd = ["systemctl", "show"] + [x for p in props for x in ("-p", p)] + [f"MCS@{n}.service" for n in names]
     r = run(cmd)
     states: dict[str, dict] = {}
@@ -409,9 +409,17 @@ def how_it_ended(st: dict, d: Path | None = None) -> str:
 
 def starting_for(st: dict) -> int | None:
     """Gives: seconds since a server that is still starting began, or None if it isn't starting. systemd's monotonic
-    clock is the same one Python's time.monotonic() reads on Linux, so no dates or zones are parsed."""
-    mono = st.get("InactiveExitTimestampMonotonic", "")
-    if st.get("ActiveState") != "activating" or not mono.isdigit() or mono == "0":
+    clock is the same one Python's time.monotonic() reads on Linux, so no dates or zones are parsed.
+    Counted from when this run's java started (ExecMainStartTimestamp). The older InactiveExitTimestamp is only the
+    fallback: a server that crashed and is being restarted never passes through "inactive", so that one still holds
+    the time of the first start, hours ago (#96). The 10 seconds between a crash and the restart (SubState
+    auto-restart) are not "starting" either."""
+    if st.get("ActiveState") != "activating" or st.get("SubState", "").startswith("auto-restart"):
+        return None
+    mono = st.get("ExecMainStartTimestampMonotonic", "")
+    if not mono.isdigit() or mono == "0":
+        mono = st.get("InactiveExitTimestampMonotonic", "")
+    if not mono.isdigit() or mono == "0":
         return None
     return max(0, int(time.monotonic() - int(mono) / 1e6))
 
@@ -1420,6 +1428,30 @@ def crash_notices(states: dict[str, dict]) -> list[dict]:
     return out
 
 
+STUCK_AFTER = 120  # seconds; the page's own "still starting" note starts at 2 minutes too (Corey, 2026-12-07)
+
+
+def start_notices(states: dict[str, dict]) -> list[dict]:
+    """A server that is taking long to start, or that systemd stopped because it did not finish starting in time
+    (#96). Before this, a hang was only shown on that server's own page. A start that times out is not tried again
+    on its own (MCS-ended cancels systemd's retry), so the second notice stays until the server is started again."""
+    out = []
+    for name, st in states.items():
+        secs = starting_for(st)
+        r = runs(INSTANCES / name)
+        run_id = r[-1][0][:8] if r else ""
+        if secs is not None and secs >= STUCK_AFTER:
+            out.append({"id": f"stuck:{name}:{run_id}", "level": "warn", "server": name, "tab": "console", "howto": None,
+                        "text": f"{name} has been starting for {secs // 60} minutes, which is longer than usual. "
+                                "The console shows where it is. At 5 minutes it is stopped and not tried again."})
+        elif st.get("ActiveState") == "failed" and st.get("Result") == "timeout":
+            out.append({"id": f"timeout:{name}:{run_id}", "level": "bad", "server": name, "tab": "lastrun", "howto": None,
+                        "text": f"{name} did not finish starting within 5 minutes, so it was stopped and will not be "
+                                "tried again on its own. Two mods that clash can hang a server like this: the Mods tab "
+                                "lists what the check finds, and the last run shows where it stopped."})
+    return out
+
+
 @route("GET", "/api/notices")
 def api_notices(h, m, q, body):
     out = mb.notices_all()
@@ -1429,6 +1461,7 @@ def api_notices(h, m, q, body):
     except Exception as e:  # noqa: BLE001 - a odd /proc must never break the notices
         log(f"machine notices: {type(e).__name__}: {e}")
     out += crash_notices(states)
+    out += start_notices(states)
     remote = mr.load()
     for name in instance_names():
         if remote.get(name):
@@ -1437,11 +1470,13 @@ def api_notices(h, m, q, body):
                         "text": f"{name}: remote control is allowed ({what}). It keeps working if a web key is revoked.",
                         "howto": None})
         try:
-            problems = [p for p in mod_problems(name) if p["level"] == "bad"]
+            # A mod carried twice is only a warning on the Mods tab, but it is what hangs a server, so it is listed here
+            # too (#96), as a warning that can be hidden.
+            problems = [p for p in mod_problems(name) if p["level"] == "bad" or p["kind"] == "bundled"]
         except Exception:  # noqa: BLE001 - a odd jar must never break the notices
             continue
         for p in problems[:3]:
-            out.append({"id": f"mods:{name}:{p['kind']}:{p['file']}", "level": "bad", "server": name, "tab": "mods",
+            out.append({"id": f"mods:{name}:{p['kind']}:{p['file']}", "level": p["level"], "server": name, "tab": "mods",
                         "text": f"{name}: {p['text']} {p['fix']}".strip(), "howto": None})
         if len(problems) > 3:
             out.append({"id": f"mods:{name}:more", "level": "bad", "server": name, "tab": "mods",

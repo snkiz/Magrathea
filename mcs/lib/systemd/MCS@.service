@@ -33,6 +33,8 @@ RuntimeDirectory=MCS-%i
 WorkingDirectory=/opt/minecraft/instance/%i
 EnvironmentFile=/opt/minecraft/instance/%i/service.conf
 
+# A crash is restarted after 10 seconds. A start that does not finish within TimeoutStartSec is not: MCS-ended
+# stops the unit instead (#96).
 Restart=on-failure
 RestartSec=10
 # 143 = java exiting on SIGTERM.
@@ -48,9 +50,10 @@ SyslogIdentifier=MCS-%i
 
 ExecStart=/opt/magrathea/bin/MCS-run %i
 ExecStop=/opt/magrathea/bin/MCS-stop %i
-# Writes down how the run ended (#48): systemd forgets it once the stopped unit is unloaded. "-": a failure
+# Writes down how the run ended (#48): systemd forgets it once the stopped unit is unloaded. After a start that
+# timed out it also cancels the retry below, since a server that hung once hangs again (#96). "-": a failure
 # here never marks the server failed.
-ExecStopPost=-/opt/magrathea/bin/MCS-ended
+ExecStopPost=-/opt/magrathea/bin/MCS-ended %i
 
 [Install]
 WantedBy=multi-user.target

@@ -162,6 +162,13 @@ unit_do () {  ### unit_do start|stop: what the web page's Start and Stop buttons
    if [[ "$1" == stop ]]; then how_it_stopped; return 0; fi
    echo "Done. How it is doing: systemctl status $unit"
  else
+   # A start that never finished: systemd stopped it at 5 minutes and, since #96, does not try again.
+   if [[ "$1" == start && "$(systemctl show -p Result --value "$unit" 2>/dev/null)" == timeout ]]; then
+     echo "$INSTANCE did not finish starting within 5 minutes, so it was stopped and will not be tried again on its own." >&2
+     echo "Two mods that clash can hang a server like this; the web page's Mods tab lists what its check finds." >&2
+     echo "Where it stopped: journalctl -u $unit -n 50" >&2
+     return 1
+   fi
    echo "Could not $1 $INSTANCE. systemctl status $unit may say why." >&2
    return 1
  fi
