@@ -93,6 +93,25 @@ if [[ -n "$owner" && "$owner" != root ]] && id -u "$owner" >/dev/null 2>&1; then
 fi
 
 #############################################################################
+### Servers that started at boot before an uninstall
+# MCSuninstall (kept data) switches them off and writes them down here. They are listed, not switched back on:
+# the new program may need a look first, and that is the operator's call. Said once, then the note goes.
+before="$confdir/at-boot-before-uninstall"
+if [[ -f "$before" && ! -L "$before" ]]; then
+  mapfile -t was < <(grep -E '^MCS@[A-Za-z0-9_][A-Za-z0-9._-]*\.service$' "$before")
+  off=()
+  for u in "${was[@]}"; do
+    systemctl is-enabled --quiet "$u" 2>/dev/null || off+=("$u")
+  done
+  if [[ ${#off[@]} -gt 0 ]]; then
+    echo -e "\nThese servers started at boot before Magrathea was uninstalled. They don't now:"
+    printf '  %s\n' "${off[@]}"
+    echo "Switch one back on when you're ready: sudo systemctl enable ${off[0]}   (or AutoStart on its web page)"
+  fi
+  rm -f "$before"
+fi
+
+#############################################################################
 ### Running services pick up the new program
 if [[ -d /run/systemd/system ]]; then
   # The broker starts again by itself on the next request, with the new program.
