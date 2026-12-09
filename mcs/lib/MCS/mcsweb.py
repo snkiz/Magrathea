@@ -973,7 +973,8 @@ def api_instance(h, m, q, body):
         try:
             info.update(velocity=velo.read(d), velocity_chain=velo.chain(d, name))
         except (mf.McsError, OSError, UnicodeDecodeError):
-            info.update(velocity=[], velocity_chain={"via": None, "geyser": None, "servers": [], "try": [], "notes": []})
+            info.update(velocity=[], velocity_chain={"via": None, "geyser": None, "floodgate": False, "key": False,
+                                                     "servers": [], "try": [], "notes": []})
     recorded = bool(info["type"] and info["mc"])  # if not, offer what the files suggest; the world's version is always useful
     info["detected"] = {"world_mc": mf.world_version(d)} if recorded else mf.detect(d, info["jar"])
     return info
@@ -1096,6 +1097,21 @@ def api_velocity(h, m, q, body):
         raise ApiError(400, "only a Velocity proxy has velocity.toml settings")
     velo.write(d, values, skip=m.group(1))
     return {"ok": True, "warnings": [VELOCITY_OFFLINE] if values.get("online-mode") == "false" else []}
+
+
+@route("POST", r"/api/instances/([^/]+)/floodgate-key")
+def api_floodgate_key(h, m, q, body):
+    """Copy the proxy's Floodgate key to one server behind it on this computer (Bedrock players need the same key on
+    both). Only a server velocity.toml lists, matched by its port; the key itself never comes back to the page."""
+    d = inst(m.group(1))
+    server = str(body.get("server", ""))
+    if not mf.NAME_RE.fullmatch(server):
+        raise ApiError(400, "bad server name")
+    inst(server)
+    if not mf.is_proxy(mf.load_meta(d)):
+        raise ApiError(400, "only a Velocity proxy shares its Floodgate key")
+    where = velo.copy_floodgate_key(d, m.group(1), server)
+    return {"ok": True, "where": where}
 
 
 VELOCITY_OFFLINE = ("online-mode is off on the proxy: it no longer checks players against Mojang, so anyone can join "

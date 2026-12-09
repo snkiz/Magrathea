@@ -7,8 +7,11 @@ newer or older Velocity may have other ones: those are left alone). Everything e
 Not a full TOML reader on purpose: velocity.toml is one known file with "key = value" lines and [sections]. A line
 this can't read with certainty is shown as "change it in the file", never guessed at.
 """
+import contextlib
 import hashlib
+import os
 import re
+import tempfile
 from pathlib import Path
 
 import mcsfetch as mf
@@ -224,14 +227,85 @@ def _has_file(d: Path, slugs: tuple[str, ...]) -> bool:
                for sub in ("plugins", "mods") if (d / sub).is_dir() for f in (d / sub).iterdir())
 
 
+KEY_NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}")
+MAX_KEY = 65536
+
+
+def floodgate_dir(d: Path) -> Path:
+    """Where Floodgate keeps its files: config/floodgate on Fabric, plugins/floodgate on Velocity, Paper and Folia."""
+    try:
+        kind = mf.load_meta(d).get("type")
+    except mf.McsError:
+        kind = None
+    return d / ("config" if kind == "fabric" else "plugins") / "floodgate"
+
+
+def key_path(d: Path) -> Path:
+    """Floodgate's key file: key.pem, unless its config.yml names another (key-file-name)."""
+    fd = floodgate_dir(d)
+    name = "key.pem"
+    conf = fd / "config.yml"
+    if conf.is_file() and not conf.is_symlink():
+        m = re.search(r"^key-file-name:\s*['\"]?([^'\"\s#]+)", conf.read_text(encoding="utf-8", errors="replace"), re.M)
+        if m:
+            if not KEY_NAME_RE.fullmatch(m.group(1)) or m.group(1) in (".", ".."):
+                raise mf.McsError(f"Floodgate's key-file-name in {d.name} is not a plain file name")
+            name = m.group(1)
+    return fd / name
+
+
 def floodgate_key(d: Path) -> bytes | None:
-    """The sha256 of Floodgate's key.pem: plugins/floodgate/ (Velocity, Paper) or config/floodgate/ (Fabric). Only
-    compared, never shown: proxy and servers must hold the same key, or Bedrock players can't get in."""
-    for where in ("plugins", "config"):
-        p = d / where / "floodgate" / "key.pem"
-        if p.is_file() and not p.is_symlink():
-            return hashlib.sha256(p.read_bytes()).digest()
+    """The sha256 of Floodgate's key. Only compared, never shown: the proxy and the servers behind it must hold the
+    same key, or Bedrock players can't get in."""
+    try:
+        p = key_path(d)
+    except mf.McsError:
+        return None
+    if p.is_file() and not p.is_symlink():
+        return hashlib.sha256(p.read_bytes()).digest()
     return None
+
+
+def _no_links(base: Path, path: Path) -> None:
+    """Refuse if any folder or file from base down to path is a symlink: a key goes only where it seems to go."""
+    rel = path.relative_to(base)
+    cur = base
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise mf.McsError(f"{cur.relative_to(base.parent)} is a link; not following it")
+
+
+def copy_floodgate_key(proxy: Path, proxy_name: str, server: str) -> str:
+    """Copy the proxy's Floodgate key to one server behind it on this computer, replacing that server's own. Floodgate
+    keeps using a key it finds; it makes a new one only when there is none. Returns where the key went."""
+    if not any(r["instance"] == server for r in chain(proxy, proxy_name)["servers"]):
+        raise mf.McsError(f"{server} is not a server on this computer that velocity.toml lists behind this proxy")
+    src = key_path(proxy)
+    _no_links(proxy, src)
+    if not src.is_file():
+        raise mf.McsError("the proxy has no Floodgate key yet: start the proxy once with Floodgate, and it makes one")
+    data = src.read_bytes()
+    if not data or len(data) > MAX_KEY:
+        raise mf.McsError("the proxy's Floodgate key file is empty or too big to be a key")
+    target = mf.INSTANCES / server
+    dst = key_path(target)
+    _no_links(target, dst)
+    for folder in (dst.parent.parent, dst.parent):
+        if not folder.exists():
+            folder.mkdir()
+            os.chmod(folder, 0o2770)  # like the rest of a server's folder
+    fd, tmp = tempfile.mkstemp(prefix=".mcs-", dir=dst.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o600)  # a secret: only the minecraft user reads it
+        os.replace(tmp, dst)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(tmp)
+        raise
+    return str(dst.relative_to(target))
 
 
 def _status_on(d: Path) -> bool | None:
@@ -266,16 +340,20 @@ def chain(d: Path, name: str) -> dict:
             bd = mf.INSTANCES / inst
             meta = mf.load_meta(bd)
             row.update(via=has_via(bd), status=_status_on(bd), mc=f"{meta.get('type', '')} {meta.get('mc', '')}".strip())
-            if meta.get("type") == "fabric" and not _has_file(bd, ("fabricproxy-lite",)):
+            fabric = meta.get("type") == "fabric"
+            row.update(fabric=fabric, fpl=_has_file(bd, ("fabricproxy-lite",)) if fabric else None,
+                       floodgate=_has_file(bd, ("floodgate",)))
+            if fabric and not row["fpl"]:
                 notes.append(f"{sname} is a Fabric server without FabricProxy-Lite. Fabric needs it to take the "
                              f"players' real accounts from the proxy.")
             if proxy_floodgate:
-                if not _has_file(bd, ("floodgate",)):
+                row["key_same"] = bool(proxy_key) and floodgate_key(bd) == proxy_key
+                if not row["floodgate"]:
                     notes.append(f"Floodgate is on the proxy but not on {sname}: Bedrock players need it on every "
                                  f"server behind the proxy.")
-                elif proxy_key and floodgate_key(bd) != proxy_key:
-                    notes.append(f"{sname}'s Floodgate key is not the proxy's. Copy key.pem from the proxy's "
-                                 f"plugins/floodgate folder to {sname}'s Floodgate folder, or Bedrock players can't get in.")
+                elif proxy_key and not row["key_same"]:
+                    notes.append(f"{sname}'s Floodgate key is not the proxy's, so Bedrock players can't get in there. "
+                                 f"Use \"Copy key\" below.")
         rows.append(row)
     with_via = [r for r in rows if r["via"]]
     if proxy_via and with_via:
@@ -289,4 +367,5 @@ def chain(d: Path, name: str) -> dict:
                              f"version that way; without an answer it takes it for Minecraft 1.13, and newer players "
                              f"get \"Outdated client\". Behind the proxy, turn enable-status on. A server that listens "
                              f"only on 127.0.0.1 (server-ip) stays out of strangers' sight either way.")
-    return {"via": proxy_via, "geyser": geyser, "servers": rows, "try": listed["try"], "notes": notes}
+    return {"via": proxy_via, "geyser": geyser, "floodgate": proxy_floodgate, "key": bool(proxy_key),
+            "servers": rows, "try": listed["try"], "notes": notes}

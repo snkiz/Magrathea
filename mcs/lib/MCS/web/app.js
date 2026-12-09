@@ -1143,43 +1143,69 @@ function proxySettings(body, s, info) {
       fold("ping", "Ping passthrough", inputs, false,
         h("p", { class: "muted small" }, "What the players' server list shows: the proxy's own answer, or parts of the answer from the first server behind it."))),
     fileNote);
-  /* The servers behind it, as the file lists them, matched to servers on this computer by port. Changing the list
-     comes with "behind local proxy" (#89). */
   const ch = info.velocity_chain || { servers: [], try: [], notes: [] };
+  const mods = info.mods || {};
+  /* After a job: remind to restart the server it changed, then draw this tab again. */
+  const done = (name, why) => (j) => { if (j && j.state === "done") markPending(name, why); redraw(); };
+  const addTo = (name, specs, why) => okToChange(name, why) && startJob(api("POST", `/api/instances/${name}/mods`, { specs, source: "direct", allow_beta: false }), done(name, why));
+  const removeAll = (keys, why) => keys.length ? startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key: keys[0], prune: true }),
+    (j) => (j && j.state === "done" && keys.length > 1) ? removeAll(keys.slice(1), why) : done(s.name, why)(j)) : null;
+  const copyKey = async (r) => {
+    if (!confirm(`Copy the proxy's Floodgate key to ${r.instance}? It replaces ${r.instance}'s own key.`) || !okToChange(r.instance, "Changing the Floodgate key")) return;
+    try { await api("POST", `/api/instances/${s.name}/floodgate-key`, { server: r.instance }); markPending(r.instance, "Floodgate key copied"); toast(`Key copied to ${r.instance}`); redraw(); } catch (x) { toast(x.message, true); }
+  };
+
+  /* The servers behind it, as the file lists them, matched to servers on this computer by port. Changing the list
+     comes with "behind local proxy" (#89). What a server is missing gets a button; nothing is done without one. */
   const row = (r) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, r.name), " ",
     ch.try.includes(r.name) ? h("span", { class: "tag" }, `try ${ch.try.indexOf(r.name) + 1}`) : null, " ",
     r.via ? h("span", { class: "tag" }, r.via) : null, " ",
+    r.floodgate ? h("span", { class: "tag" }, "Floodgate") : null, " ",
     r.status === false ? h("span", { class: "tag warn" }, "enable-status off") : null,
     h("div", { class: "muted small" }, h("span", { class: "mono" }, r.address), " · ",
       r.instance ? `${r.instance} on this computer${r.mc ? ", " + r.mc : ""}`
         : (r.address.startsWith("127.") || r.address.startsWith("localhost") ? "nothing on this computer uses that port" : "on another computer: Magrathea can't see what it runs"))),
+    r.instance && r.fabric && !r.fpl ? h("button", { class: "btn small", onclick: () => addTo(r.instance, ["modrinth:fabricproxy-lite"], "FabricProxy-Lite added") }, "Add FabricProxy-Lite") : null,
+    r.instance && ch.floodgate && !r.floodgate ? h("button", { class: "btn small", onclick: () => addTo(r.instance, ["direct:floodgate"], "Floodgate added") }, "Add Floodgate") : null,
+    r.instance && ch.floodgate && r.floodgate && ch.key && !r.key_same ? h("button", { class: "btn small primary", onclick: () => copyKey(r) }, "Copy key") : null,
     r.instance ? h("a", { class: "small", href: `#/s/${encodeURIComponent(r.instance)}/settings` }, "Open") : null);
   const behind = h("div", { class: "card" }, h("h2", {}, "Servers behind this proxy"),
     ...ch.notes.map((n) => h("div", { class: "note warn small" }, "⚠ " + n)),
     ch.servers.length ? h("div", { class: "list" }, ch.servers.map(row)) : h("p", { class: "muted" }, "velocity.toml lists none."),
-    h("p", { class: "muted small" }, "Read from velocity.toml. Setting servers up behind the proxy from this page comes later."));
+    h("p", { class: "muted small" }, "Read from velocity.toml. Setting servers up behind the proxy from this page comes later."),
+    ch.servers.some((r) => r.fabric && !r.fpl) ? h("p", { class: "muted small" }, "FabricProxy-Lite also needs the proxy's forwarding secret in its config. Magrathea will set that up with \"behind local proxy\"; until then, put it in by hand.") : null);
 
   /* ViaVersion (+ ViaBackwards) on the proxy: players on newer and older versions get in. One copy in the chain. */
-  const mods = info.mods || {};
   const viaKeys = ["direct:viaversion", "direct:viabackwards"].filter((k) => mods[k]);
-  const done = (why) => (j) => { if (j && j.state === "done") markPending(s.name, why); redraw(); };
-  const removeAll = (keys) => keys.length ? startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key: keys[0], prune: true }),
-    (j) => (j && j.state === "done" && keys.length > 1) ? removeAll(keys.slice(1)) : done("ViaVersion removed")(j)) : null;
+  const listed = (keys) => keys.length ? h("div", { class: "list" }, keys.map((k) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, mods[k].title), " ",
+    h("span", { class: "muted small" }, `${mods[k].version} · from ${mods[k].site || "its maker"}`))))) : null;
   const othersHave = ch.servers.filter((r) => r.via).map((r) => r.name);
   const via = h("div", { class: "card" }, h("h2", {}, "Players on other versions"),
     h("p", {}, "ViaVersion lets players on newer Minecraft versions join, and ViaBackwards older ones. On the proxy, one copy covers every server behind it."),
     ch.via && !mods["direct:viaversion"] ? h("p", { class: "muted small" }, `This proxy has ${ch.via}, put in another way (Mods & jar tab).`) : null,
-    viaKeys.length ? h("div", { class: "list" }, viaKeys.map((k) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, mods[k].title), " ",
-      h("span", { class: "muted small" }, `${mods[k].version} · from ${mods[k].site || "its maker"}`)))))
-      : null,
+    listed(viaKeys),
     othersHave.length && !viaKeys.length ? h("div", { class: "note warn small" }, `⚠ ${othersHave.join(", ")} already ${othersHave.length > 1 ? "have" : "has"} ViaVersion. Keep one copy in the chain, on the proxy.`) : null,
     h("div", { class: "row end" }, viaKeys.length
-      ? h("button", { class: "btn danger", onclick: () => confirm("Remove ViaVersion and ViaBackwards from this proxy?") && okToChange(s.name, "Removing ViaVersion") && removeAll(viaKeys) }, "Remove ViaVersion")
-      : h("button", { class: "btn primary", onclick: () => okToChange(s.name, "Adding ViaVersion") && startJob(api("POST", `/api/instances/${s.name}/mods`, { specs: ["direct:viaversion", "direct:viabackwards"], source: "direct", allow_beta: false }), done("ViaVersion added")) }, "Add ViaVersion + ViaBackwards")),
+      ? h("button", { class: "btn danger", onclick: () => confirm("Remove ViaVersion and ViaBackwards from this proxy?") && okToChange(s.name, "Removing ViaVersion") && removeAll(viaKeys, "ViaVersion removed") }, "Remove ViaVersion")
+      : h("button", { class: "btn primary", onclick: () => addTo(s.name, ["direct:viaversion", "direct:viabackwards"], "ViaVersion added") }, "Add ViaVersion + ViaBackwards")),
     h("p", { class: "muted small" }, "From the ViaVersion team's own GitHub releases, checked against their sha256. Updates come with \"Check for updates\" on the Mods & jar tab, where \"Allow test builds\" lets their test builds in when a new Minecraft is out."));
+
+  /* Geyser + Floodgate on the proxy: Bedrock players (phones, tablets, consoles). Floodgate also goes on every server
+     behind it, with the proxy's key: the buttons for that are in the servers card. */
+  const bedKeys = ["direct:geyser", "direct:floodgate"].filter((k) => mods[k]);
+  const bedrock = h("div", { class: "card" }, h("h2", {}, "Bedrock players"),
+    h("p", {}, "Geyser lets Bedrock players join (phones, tablets, consoles). Floodgate lets them in without a Java account."),
+    (ch.geyser || ch.floodgate) && !bedKeys.length ? h("p", { class: "muted small" }, "This proxy has Geyser or Floodgate, put in another way (Mods & jar tab).") : null,
+    listed(bedKeys),
+    ch.floodgate && !ch.key ? h("div", { class: "note small" }, "Start the proxy once: Floodgate makes its key on the first start. Then copy the key to each server behind the proxy (in the card below).") : null,
+    h("div", { class: "note warn small" }, "⚠ Caution: Bedrock players connect on another port, UDP 19132 by default. For players outside your home, the router must forward that port (UDP, not TCP) to this computer. Bedrock players who haven't linked a Java account get a name starting with a dot (.), so they can't take a Java player's name; on the whitelist they have a Floodgate id (it starts 00000000-0000-0000-). A linked account joins as its Java player."),
+    h("div", { class: "row end" }, bedKeys.length
+      ? h("button", { class: "btn danger", onclick: () => confirm("Remove Geyser and Floodgate from this proxy? Their settings folders stay.") && okToChange(s.name, "Removing Geyser") && removeAll(bedKeys, "Geyser removed") }, "Remove Geyser + Floodgate")
+      : h("button", { class: "btn primary", onclick: () => addTo(s.name, ["direct:geyser", "direct:floodgate"], "Geyser added") }, "Add Geyser + Floodgate")),
+    h("p", { class: "muted small" }, "From GeyserMC's own downloads, checked against their sha256. Geyser has many settings of its own: they are in its config.yml in the proxy's plugins folder (Files tab or MCSbrowse)."));
   const onlineOff = byKey["online-mode"] && byKey["online-mode"].value === "false";
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is off: the proxy does not check players against Mojang, so anyone can join as any name, and the servers behind it believe the proxy. Use this only on purpose.") : null;
-  body.append(...[runNote(s.name), onlineNote, card, via, behind, deleteNote].filter(Boolean));
+  body.append(...[runNote(s.name), onlineNote, card, via, bedrock, behind, deleteNote].filter(Boolean));
 }
 
 async function tabSettings(body, s) {
