@@ -11,7 +11,7 @@ Two notices come from here:
     can give them. Servers that run now already hold their memory, so what they use counts as theirs, on top of what
     is free. Stopped servers that don't start at boot are not counted.
   * disk: free space is below 10% of the disk, but never asks for more than twice the machine's memory, so a very
-    big disk doesn't warn with plenty left (Corey's rule, 2026-12-07).
+    big disk doesn't warn with plenty left (the maintainer's rule, 2026-12-07).
 """
 from __future__ import annotations
 
