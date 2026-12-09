@@ -74,6 +74,7 @@ out="$(helper_sudo -u minecraft -H "$PROG_DIR/bin/MCSstop" smoke 2>&1)"; rc=$?
 [[ $rc -eq 0 ]] && ! systemctl is-active --quiet MCS@smoke && pass "helper stops the server" || bad "helper stop (exit $rc)" "$out"
 grep -q 'systemctl stop MCS@smoke.service' <<<"$out" && pass "MCSstop names the systemctl command" ||
   bad "MCSstop did not name the systemctl command" "$out"
+grep -q 'stopped cleanly' <<<"$out" && pass "MCSstop says the stop was clean (#48)" || bad "MCSstop did not say how it stopped" "$out"
 out="$(as_mc "$PROG_DIR/bin/MCSstart no-such-server" 2>&1)" && bad "MCSstart on a missing server" "$out" ||
   pass "MCSstart refuses a server that does not exist"
 

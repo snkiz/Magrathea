@@ -34,7 +34,7 @@ check_dir () {  # check_dir <what> <value>: the same rule as MCSuser: a full pat
   echo "$1 in paths.conf is not a usable folder: '$2'. Nothing was changed." >&2; exit 1
 }
 
-two_deep () {  # two_deep <folder>: true if it has at least two parts (/opt/mcs yes, /srv no).
+two_deep () {  # two_deep <folder>: true if it has at least two parts (/opt/magrathea yes, /srv no).
   # A folder this script deletes whole must be at least this deep, so a bad paths.conf can never make it
   # delete /srv, /opt or /etc.
   [[ "$1" == /*/* ]]
@@ -92,7 +92,7 @@ main () {
     prefix="$(conf_get "$here/mcs/lib/MCS/paths.conf" PREFIX)"
   fi
   if [[ ! -f "$prefix/lib/MCS/paths.conf" && -f /etc/profile.d/mcs.sh ]]; then
-    # The line looks like:  case ":$PATH:" in *:/opt/mcs/bin:*) ;; ...
+    # The line looks like:  case ":$PATH:" in *:/opt/magrathea/bin:*) ;; ...
     prefix="$(sed -n 's|.*\*:\(/[^*]*\)/bin:\*).*|\1|p' /etc/profile.d/mcs.sh | head -n 1)"
   fi
   local pconf="$prefix/lib/MCS/paths.conf"
@@ -116,6 +116,20 @@ main () {
   bindir="$(conf_get "$pconf" BIN_DIR)";   check_dir BIN_DIR "$bindir"
   mcuser="$(conf_get "$pconf" MCUSER)"
   [[ "$mcuser" == minecraft ]] || { echo "MCUSER in $pconf is not minecraft. Nothing was changed." >&2; exit 1; }
+  # Where the units and the polkit rule are. Installs older than 0.10 don't say, and used these.
+  local unitdir polkitdir
+  unitdir="$(conf_get "$pconf" UNIT_DIR)"; unitdir="${unitdir:-/etc/systemd/system}"; check_dir UNIT_DIR "$unitdir"
+  polkitdir="$(conf_get "$pconf" POLKIT_DIR)"; polkitdir="${polkitdir:-/etc/polkit-1/rules.d}"
+  check_dir POLKIT_DIR "$polkitdir"
+  # An install from the .deb package belongs to apt: removing its files here would leave apt's records wrong.
+  if [[ "$(conf_get "$pconf" INSTALLED_BY)" == deb ]] || { command -v dpkg-query >/dev/null &&
+       dpkg-query -W -f='${Status}' magrathea 2>/dev/null | grep -q 'ok installed'; }; then
+    echo "Magrathea is installed from the .deb package here, so remove it with apt instead:" >&2
+    echo "  sudo apt remove magrathea   keeps your servers, backups, login keys and the $mcuser user" >&2
+    echo "  sudo apt purge magrathea    also removes the package's settings; still keeps all of those" >&2
+    echo "Nothing was changed." >&2
+    exit 1
+  fi
 
   #############################################################################
   ### What is there (looked up once, shown, then removed)
@@ -123,7 +137,7 @@ main () {
   # The unit files are the ones MCSuser copies in: their names come from the program folder's own copies.
   local units=() u
   for u in "$prefix"/lib/systemd/*.service "$prefix"/lib/systemd/*.socket "$prefix"/lib/systemd/*.timer; do
-    [[ -f "/etc/systemd/system/${u##*/}" ]] && units+=("${u##*/}")
+    [[ -f "$unitdir/${u##*/}" ]] && units+=("${u##*/}")
   done
   # Drop-in folders: changes made with 'systemctl edit' (a web port, for example), for the main units and for
   # single servers. They would be left pointing at nothing, so they go too.
@@ -143,7 +157,7 @@ main () {
     [[ -f "$f" && ! -L "$f" ]] && grep -q '^# Added by MCSuser' "$f" && shims+=("$f")
   done
   local others=()
-  [[ -f /etc/polkit-1/rules.d/50-mcs.rules ]] && others+=(/etc/polkit-1/rules.d/50-mcs.rules)
+  [[ -f "$polkitdir/50-mcs.rules" ]] && others+=("$polkitdir/50-mcs.rules")
   [[ -f /etc/profile.d/mcs.sh ]] && others+=(/etc/profile.d/mcs.sh)
   # The helpers' sudo rule, only if MCSuser wrote it.
   [[ -f /etc/sudoers.d/magrathea ]] && grep -q '^# Added by MCSuser' /etc/sudoers.d/magrathea &&
@@ -195,7 +209,7 @@ main () {
   fi
   echo
   echo "Removed:"
-  [[ ${#units[@]} -gt 0 ]] && printf '  /etc/systemd/system/%s\n' "${units[@]}"
+  [[ ${#units[@]} -gt 0 ]] && printf "  $unitdir/%s\n" "${units[@]}"
   [[ ${#dropins[@]} -gt 0 ]] && printf '  %s/   (your changes to a unit)\n' "${dropins[@]}"
   [[ ${#others[@]} -gt 0 ]] && printf '  %s\n' "${others[@]}"
   [[ ${#shims[@]} -gt 0 ]] && printf '  %s\n' "${shims[@]}"
@@ -316,8 +330,13 @@ main () {
   ### Remove. Program folder last: it holds paths.conf, so if this stops halfway, running it again finishes.
   echo -e "\nremoving Magrathea..."
   [[ ${#atboot[@]} -gt 0 ]] && systemctl disable "${atboot[@]}" >/dev/null 2>&1
+  # Kept for the next install (MCSuser or the .deb), which lists them and says how to switch them back on. It
+  # doesn't switch them on itself: the new program may need a look first.
+  if [[ -z "$purge" && -d "$confdir" && ! -L "$confdir" ]] && printf '%s\n' "${atboot[@]}" | grep -q '^MCS@'; then
+    printf '%s\n' "${atboot[@]}" | grep '^MCS@' | install -m 600 /dev/stdin "$confdir/at-boot-before-uninstall"
+  fi
   systemctl disable MCSweb.service MCSbackup.timer MCSoffbox.timer MCScred.socket >/dev/null 2>&1
-  for u in "${units[@]}"; do rm -f "/etc/systemd/system/$u"; done
+  for u in "${units[@]}"; do rm -f "$unitdir/$u"; done
   for f in "${dropins[@]}"; do rm -rf "$f"; done
   systemctl daemon-reload
   systemctl reset-failed 'MCS*' 2>/dev/null
@@ -350,6 +369,11 @@ main () {
   else
     echo "Kept: $mchome, $confdir and the $mcuser user. Run ./MCSuser to install again,"
     echo "or ./MCSuninstall --purge from the download to delete them too."
+    if printf '%s\n' "${atboot[@]}" | grep -q '^MCS@'; then
+      echo "These servers no longer start at boot; installing again lists them, and doesn't switch them back on:"
+      printf '  %s\n' "${atboot[@]}" | grep 'MCS@'
+      echo "  To switch one back on: sudo systemctl enable MCS@<server> (or AutoStart on its web page)."
+    fi
   fi
   [[ -n "$offbox" ]] && echo "The off-box copies in $offbox were not touched."
   return 0

@@ -3,7 +3,7 @@
 
 Minecraft has two ways to be controlled over the network: RCON, and (1.21.9 and newer)
 the "management server". Both are OFF in MCS unless the owner allows one, per server,
-with sudo. The permission is kept in /etc/MCS/remote.json, owned by root and only
+with sudo. The permission is kept in /etc/opt/magrathea/remote.json, owned by root and only
 readable by the minecraft group, so the web page, a mod or a helper cannot grant it.
 
 server.properties itself belongs to the minecraft user and can be edited by many

@@ -1,0 +1,67 @@
+#!/bin/bash
+# shellcheck disable=SC2034  # new_confdir, new_bindir and mig_lib are set here for mcsmigrate.sh to read
+# The .deb's step after its files are unpacked. dpkg passes configure, and the version it is upgrading from
+# (empty on a first install).
+#
+# It runs the same shared steps as MCSuser, from the program just unpacked:
+#   mcsmigrate.sh  picks up settings an older install left behind (0.9 kept them in /etc/MCS)
+#   mcssetup.sh    the minecraft user, folders, permissions, the backup timer and the key broker
+#   mcscheck.sh    says if the permissions Magrathea relies on look wrong (only reports)
+# It never switches the web page on or makes a login key: that stays the operator's choice, as with MCSuser.
+# Running game servers are left alone on an upgrade: they pick up the new program at their next restart.
+
+[[ "$1" == configure ]] || exit 0
+lib=/opt/magrathea/lib/MCS
+get () {  # get <NAME>: the value of NAME= in the package's paths.conf
+  sed -n "s/^$1=//p" "$lib/paths.conf" | tail -n 1
+}
+new_prefix="$(get PREFIX)"; new_confdir="$(get CONF_DIR)"; new_bindir="$(get BIN_DIR)"; mchome="$(get MCS_HOME)"
+mig_lib="$lib"
+# Whoever ran apt through sudo is added to the minecraft group, the same as with MCSuser.
+owner="${SUDO_USER:-}"
+[[ "$owner" == root ]] && owner=""
+
+# shellcheck source=mcs/lib/MCS/mcsmigrate.sh
+. "$lib/mcsmigrate.sh"
+migrate_find
+migrate_check
+migrate_say
+migrate_stop
+migrate_conf
+bash "$lib/mcssetup.sh" "$owner" || exit 1
+migrate_finish
+
+# Installing again after apt remove: start again what the remove stopped (prerm wrote it down): the servers
+# that were running, the web page, the off-box timer. --no-block: a server can take minutes to start.
+stopped=/var/lib/magrathea/stopped-by-remove
+again=""
+if [[ -f "$stopped" ]]; then
+  again=1
+  if [[ -d /run/systemd/system ]]; then
+    while read -r u; do
+      # Only names of Magrathea's own units: the file is root's, but checked anyway before systemctl sees it.
+      [[ "$u" =~ ^MCS(@[A-Za-z0-9_][A-Za-z0-9._-]*\.service|web\.service|offbox\.timer)$ ]] || continue
+      systemctl start --no-block "$u" && echo "started $u again (it was running before apt remove)"
+    done < "$stopped"
+  fi
+  rm -f "$stopped"
+fi
+
+if [[ -z "${2:-}" || -n "$again" ]]; then   # a first install, or again after apt remove
+  echo
+  echo "Magrathea is installed. The program is in $new_prefix (owned by root), your servers go in $mchome,"
+  echo "and the MCS commands are on your PATH. MCShelp lists them; MCScreate makes a new server."
+  if [[ -n "$owner" ]]; then
+    echo "Log out and back in so your new 'minecraft' group membership takes effect."
+  else
+    echo "Add yourself to the minecraft group, then log out and back in: sudo usermod -aG minecraft <your login>"
+  fi
+  echo
+  echo "Prefer a browser? Start the web interface (listens on 127.0.0.1 only):"
+  echo "  sudo systemctl enable --now MCSweb"
+  echo "then make yourself a login key (shown once): sudo MCSkey add <your name>"
+  echo "and open http://localhost:8080."
+fi
+# Last, so a warning is not scrolled away. It only reports; the install is done either way.
+bash "$lib/mcscheck.sh" "$owner" || true
+exit 0

@@ -6,7 +6,7 @@ page and MCSfetch send it "what to ask" over a local socket; it adds the key, as
 CurseForge, and hands back the answer. It never hands back the key.
 
 Which key: the owner's own (sudo MCScred set curseforge) or else the project key. Both are
-kept root-only in /etc/MCS/cred and passed to this service by systemd, so the minecraft
+kept root-only in /etc/opt/magrathea/cred and passed to this service by systemd, so the minecraft
 user, and so mods, cannot read either one on this machine. The project key does come from
 public source, so someone can still copy it from there; the limits and the log are for that.
 

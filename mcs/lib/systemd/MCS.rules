@@ -4,7 +4,8 @@
 // The verbs matter: "manage-units" also covers set-property, bind (which mounts a host folder into a
 // running server), kill and more, and mods run as the minecraft user. Only add a verb MCS needs.
 // Deliberately absent: manage-unit-files, so it cannot enable or link units.
-// Installed (root-owned copy) to /etc/polkit-1/rules.d/50-mcs.rules by MCSuser.
+// Installed (root-owned copy) as 50-mcs.rules: in /etc/polkit-1/rules.d by MCSuser, in
+// /usr/share/polkit-1/rules.d by the .deb package.
 polkit.addRule(function(action, subject) {
     if (subject.user !== "minecraft") {
         return polkit.Result.NOT_HANDLED;

@@ -8,7 +8,7 @@ set -u
 SRC="$(cd "$(dirname "$(readlink -f "$0")")/../.." && pwd)"
 HOME_DIR=${DATA_DIR}
 
-OUTSIDE="$(mktemp -d /opt/mcs-test-outside.XXXXXX)"; chmod 755 "$OUTSIDE"
+OUTSIDE="$(mktemp -d /opt/magrathea-test-outside.XXXXXX)"; chmod 755 "$OUTSIDE"
 KEEP="$(mktemp -d /root/mcs-test-keep.XXXXXX)"
 cleanup () {
   [[ -L $HOME_DIR/import ]] && rm $HOME_DIR/import
@@ -19,8 +19,8 @@ trap cleanup EXIT
 
 mv $HOME_DIR/import "$KEEP/import" || exit 1
 runuser -u minecraft -- ln -s "$OUTSIDE" $HOME_DIR/import || exit 1
-OUT="$(bash "$SRC/MCSuser" "${MCSUSER_ARGS[@]}" 2>&1)"; RC=$?
-[[ $RC -eq 0 ]] && pass "the install still finishes" || bad "MCSuser failed ($RC)" "$(tail -5 <<<"$OUT")"
+OUT="$(reinstall 2>&1)"; RC=$?
+[[ $RC -eq 0 ]] && pass "the install still finishes" || bad "the install failed ($RC)" "$(tail -5 <<<"$OUT")"
 [[ -z "$(ls -A "$OUTSIDE")" ]] && pass "nothing was made outside the data folder" || bad "root made things through the link" "$(ls -lA "$OUTSIDE")"
 [[ "$(stat -c '%a %U' "$OUTSIDE")" == "755 root" ]] && pass "the outside folder's owner and mode are unchanged" || bad "the outside folder was changed" "$(stat -c '%A %U:%G' "$OUTSIDE")"
 finish

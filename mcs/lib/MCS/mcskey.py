@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """MCSkey - make, list and revoke MCSweb login keys, and read the audit log.
 
-Runs from the root-owned MCS program folder (/opt/mcs/lib/MCS/mcskey.py, through
+Runs from the root-owned MCS program folder (/opt/magrathea/lib/MCS/mcskey.py, through
 /usr/local/bin/MCSkey). That folder is deliberately not writable by the minecraft
 user: mods run as that user, and anything it can edit must never be able to hand
 out web logins.
 
-The keys live in /etc/MCS/keys.json, owned by root and only READABLE by the
+The keys live in /etc/opt/magrathea/keys.json, owned by root and only READABLE by the
 minecraft group. The web service can check a key but cannot add, change or
 revoke one, and neither can a mod, a helper in the minecraft group, or a web
 login. Changing keys needs sudo (this script asks for it itself).

@@ -10,10 +10,13 @@ on:
     # Optional: install into other folders, to test the packager options (MCSuser --prefix and friends).
     # Leave them empty for a normal default install.
     inputs:
-      prefix: {description: "Program folder (empty = /opt/mcs)", required: false, default: ""}
+      prefix: {description: "Program folder (empty = /opt/magrathea)", required: false, default: ""}
       home: {description: "Data folder (empty = /opt/minecraft)", required: false, default: ""}
-      conf: {description: "Config folder (empty = /etc/MCS)", required: false, default: ""}
+      conf: {description: "Config folder (empty = /etc/opt/magrathea)", required: false, default: ""}
       bin: {description: "Command folder (empty = /usr/local/bin)", required: false, default: ""}
+      # Instead of MCSuser: build the .deb from this commit and run the suite against it. The folders above
+      # must stay empty then (the package has its own).
+      deb: {description: "Test the .deb package instead of MCSuser", type: boolean, required: false, default: false}
 
 permissions:
   contents: read
@@ -37,6 +40,15 @@ jobs:
           sudo apt-get install -y python3 polkitd acl openjdk-21-jre-headless
           python3 --version; systemctl --version | head -n 1
 
+      - name: Build the .deb
+        if: ${{ inputs.deb }}
+        # The same pinned nFPM and build script as the release workflow.
+        run: |
+          v="$(sed -n 's/^NFPM_VERSION=\([0-9.]*\).*/\1/p' packaging/build.sh)"
+          go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@v$v"
+          bash packaging/build.sh
+          echo "T_DEB=$(ls "$PWD"/dist/magrathea_*_all.deb)" >> "$GITHUB_ENV"
+
       - name: Full suite (run.sh all)
         # "runner" is the runner's normal user; run.sh needs one for the installer and the web tests.
         shell: bash
@@ -48,7 +60,8 @@ jobs:
           T_BIN: ${{ inputs.bin }}
         run: |
           sudo SUDO_USER=runner MAGRATHEA_TEST_PREFIX="$T_PREFIX" MAGRATHEA_TEST_HOME="$T_HOME" \
-            MAGRATHEA_TEST_CONF="$T_CONF" MAGRATHEA_TEST_BIN="$T_BIN" bash tests/run.sh all 2>&1 | tee suite.log
+            MAGRATHEA_TEST_CONF="$T_CONF" MAGRATHEA_TEST_BIN="$T_BIN" MAGRATHEA_TEST_DEB="${T_DEB:-}" \
+            bash tests/run.sh all 2>&1 | tee suite.log
 
       - name: Keep the log
         if: always()

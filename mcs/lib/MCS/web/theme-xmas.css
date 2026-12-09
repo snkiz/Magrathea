@@ -5,7 +5,9 @@
    The green is deliberately deep and muted so it stays clear of Modrinth's bright mint.
    "Running" stays a lighter green (--ok) and trouble stays red, so the accent does not mean "ok".
    Contrast checked (WCAG ratios): accent on background 6.0, on panel 5.2; button ink on accent 7.2;
-   light mode accent on background 6.0, white on accent 6.5. */
+   light mode accent on background 6.0, white on accent 6.5.
+   Dark mode buttons (Corey, 2026-12-07): neon green on a dark green, like GitHub's labels, not black on light green.
+   Neon text on the fill 8.1; the edge, which gives the button its shape on the panel, 6.9 against the panel. */
 :root[data-season="xmas"] {
   --bg: #f3f6f3; --panel: #ffffff; --panel-2: #eaf0eb; --line: #d6e0d8; --text: #17211b; --muted: #5a6b60;
   --accent: #1f6b3a; --accent-fill: #1f6b3a; --accent-edge: #1f6b3a; --accent-ink: #ffffff; --accent-soft: #e3f1e7; --danger: #b3261e; --warn: #7a6200;
@@ -14,7 +16,7 @@
 @media (prefers-color-scheme: dark) {
   :root[data-season="xmas"] {
     --bg: #1e2622; --panel: #27312c; --panel-2: #2f3b35; --line: #3f4d46; --text: #e8efe9; --muted: #a3b3a9;
-    --accent: #5cb377; --accent-fill: #5cb377; --accent-edge: #5cb377; --accent-ink: #08170d; --accent-soft: #263a2e; --danger: #ff7d7d; --warn: #e8cf4a;
+    --accent: #5cb377; --accent-fill: #1a4a2d; --accent-edge: #4fd27a; --accent-ink: #7dff9e; --accent-soft: #263a2e; --danger: #ff7d7d; --warn: #e8cf4a;
     --ok: #8fd19e; --idle: #7d8a82; --console-bg: #151c18; --console-text: #e8efe9;
   }
 }
@@ -27,4 +29,13 @@
    The ✓ character stays in the page (made transparent) so its size and the screen-reader text are unchanged. */
 :root[data-season="xmas"] .hash-ok {
   color: transparent; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%237a1c18' stroke-width='3.2'/%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%23f6f1e3' stroke-width='2'/%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%23c4302b' stroke-width='2' stroke-dasharray='1.3 1.3' stroke-linecap='butt'/%3E%3C/svg%3E");
+}
+/* Scrollbars as candy canes (Corey, 2026-12-08): the 3px thumb in bright red and cream bands, wide enough to read
+   as stripes at normal zoom (thin, dull ones looked like a missing texture). Firefox can only colour a scrollbar flat,
+   so there it is the cane's red. */
+:root[data-season="xmas"] :hover::-webkit-scrollbar-thumb {
+  background: repeating-linear-gradient(-45deg, #f2312a 0 7px, #fff8ea 7px 12px);
+}
+@supports not selector(::-webkit-scrollbar) {
+  :root[data-season="xmas"] :hover { scrollbar-color: #f2312a transparent; }
 }

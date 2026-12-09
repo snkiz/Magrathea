@@ -105,6 +105,39 @@ java arguments and a shutdown message with a configurable timer. \n"
 browse () {  ### Open INSTANCE folder. Runs as you: the minecraft group's access is what lets you in.
  open_dir "$mcsHI/$INSTANCE"
 }
+how_it_stopped () {  ### how_it_stopped: says how INSTANCE's last run ended (#48).
+ # Needs: INSTANCE. Only says the world was saved when the game exited by itself with 0, as it does after "stop".
+ # The unit counts a SIGTERM as success, so Result= alone can't tell a clean stop from a forced one. How the process
+ # ended is in the .mcs-ended line MCS-ended writes after each stop (run id, result, exited/killed/dumped, code or
+ # signal name), because systemd unloads a normally stopped server's unit and forgets it. A failed unit stays
+ # loaded, so systemctl show's ExecMainCode (1 = exited by itself, 2 or 3 = a signal) and ExecMainStatus are the
+ # fallback.
+ local unit="MCS@$INSTANCE.service" dir="$mcsHI/$INSTANCE" code="" status="" id result how last
+ if read -r id result how status < "$dir/.mcs-ended" 2>/dev/null; then
+   last="$(tail -n 1 "$dir/.mcs-runs" 2>/dev/null)"
+   if [[ -n "$id" && "${last%% *}" == "$id" ]]; then   # an older run's line says nothing about this one
+     case "$how" in exited) code=1 ;; killed) code=2 ;; dumped) code=3 ;; esac
+     # A signal comes by name (TERM, KILL); kill -l turns it into its number.
+     if [[ -n "$code" && ! "$status" =~ ^[0-9]+$ ]]; then status="$(kill -l "$status" 2>/dev/null)" || code=""; fi
+   fi
+ fi
+ if [[ -z "$code" ]]; then
+   code="$(systemctl show -p ExecMainCode --value "$unit" 2>/dev/null)"
+   status="$(systemctl show -p ExecMainStatus --value "$unit" 2>/dev/null)"
+ fi
+ case "$code:$status" in
+   1:0) echo "$INSTANCE stopped cleanly. The world was saved." ;;
+   # Java, and the wrapper passing on its code, exit with 128 + the signal's number when a signal ended them.
+   1:129|1:13[0-9]|1:14[0-9]|1:15[0-9]) echo "$INSTANCE was forced to stop (signal $(kill -l $((status - 128)) 2>/dev/null || echo $((status - 128))), exit code $status). The world may not be fully saved." >&2
+        echo "What it printed last: journalctl -u $unit -n 50" >&2 ;;
+   1:*) echo "$INSTANCE exited with error code $status, so it did not stop cleanly. The world may not be fully saved." >&2
+        echo "What it printed last: journalctl -u $unit -n 50" >&2 ;;
+   2:*|3:*) echo "$INSTANCE was forced to stop (signal $(kill -l "$status" 2>/dev/null || echo "$status")). The world may not be fully saved." >&2
+        echo "What it printed last: journalctl -u $unit -n 50" >&2 ;;
+   *) echo "Stopped. systemd did not say how the server ended: systemctl status $unit" ;;
+ esac
+}
+
 unit_do () {  ### unit_do start|stop: what the web page's Start and Stop buttons do, for INSTANCE.
  # Runs as the minecraft user, which MCS's polkit rule lets start and stop MCS servers and nothing else.
  # Each message names the systemctl command, so you can learn it.
@@ -119,9 +152,14 @@ unit_do () {  ### unit_do start|stop: what the web page's Start and Stop buttons
    systemctl --no-ask-password reset-failed "$unit" "MCS@$INSTANCE.socket" 2>/dev/null
    echo "Starting $INSTANCE: systemctl start $unit (waits until it is ready, up to 5 minutes)"
  else
+   case "$(systemctl show -p ActiveState --value "$unit" 2>/dev/null)" in inactive|failed)
+     echo "$INSTANCE is not running."
+     return 0 ;;
+   esac
    echo "Stopping $INSTANCE: systemctl stop $unit (players are warned, then the world is saved)"
  fi
  if systemctl --no-ask-password "$1" "$unit"; then
+   if [[ "$1" == stop ]]; then how_it_stopped; return 0; fi
    echo "Done. How it is doing: systemctl status $unit"
  else
    echo "Could not $1 $INSTANCE. systemctl status $unit may say why." >&2

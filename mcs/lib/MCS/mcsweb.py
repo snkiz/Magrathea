@@ -56,6 +56,8 @@ import mcsrcon as mr  # noqa: E402
 import mcsmodcheck as modcheck  # noqa: E402
 import mcsrelease as release  # noqa: E402
 import mcseula as eula  # noqa: E402
+import mcsmachine as machine  # noqa: E402
+import mcsdelete as md  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -235,7 +237,8 @@ def unit_states(names: list[str]) -> dict[str, dict]:
     if not names:
         return {}
     props = ["Id", "ActiveState", "SubState", "MainPID", "UnitFileState", "NRestarts", "Result",
-             "StatusText", "MemoryCurrent", "ActiveEnterTimestamp"]
+             "StatusText", "MemoryCurrent", "ActiveEnterTimestamp", "ExecMainCode", "ExecMainStatus",
+             "InactiveExitTimestampMonotonic"]
     cmd = ["systemctl", "show"] + [x for p in props for x in ("-p", p)] + [f"MCS@{n}.service" for n in names]
     r = run(cmd)
     states: dict[str, dict] = {}
@@ -246,6 +249,196 @@ def unit_states(names: list[str]) -> dict[str, dict]:
         if m:
             states[m.group(1)] = kv
     return states
+
+
+ICON_MAX = 64 * 1024  # a 64 x 64 PNG is a few kB; anything this big is not a server icon
+
+
+def read_icon(d: Path) -> tuple[bytes, int] | None:
+    """Gives: server-icon.png from a server's folder and its change time, or None if it is missing or not a real
+    64 x 64 PNG (#63). Only that one name, fixed here; never a link (O_NOFOLLOW), only a plain file, at most 64 KB.
+    The PNG check reads the file's own header: the 8-byte signature, then the IHDR chunk with width and height."""
+    try:
+        fd = os.open(d / "server-icon.png", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > ICON_MAX:
+            return None
+        data = os.read(fd, ICON_MAX + 1)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    if len(data) > ICON_MAX or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    if int.from_bytes(data[16:20], "big") != 64 or int.from_bytes(data[20:24], "big") != 64:
+        return None
+    return data, int(st.st_mtime)
+
+
+RUN_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def runs(d: Path) -> list[tuple[str, int]]:
+    """Gives: the server's last two runs as (systemd invocation id, start time), oldest first, from the .mcs-runs file
+    MCS-run writes at each start (#101). Lines that aren't a 32-hex id and a number are skipped. The file is in the
+    server's folder, so a mod could write it: the ids are only ever used together with a check that each journal line
+    belongs to this server's unit (journal_lines), so a planted id can't show another program's log."""
+    out = []
+    try:
+        text = (d / ".mcs-runs").read_text(encoding="ascii", errors="replace")[:4096]
+    except OSError:
+        return []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and RUN_ID.fullmatch(parts[0]) and parts[1].isdigit():
+            out.append((parts[0], int(parts[1])))
+    return out[-2:]
+
+
+def journal_args(name: str, run_id: str | None) -> list[str]:
+    """The journalctl matches for one server: one run of it when the id is known (the game's own lines carry
+    _SYSTEMD_INVOCATION_ID, systemd's lines about the unit carry INVOCATION_ID), else every run, as before #101."""
+    if run_id:
+        return ["-o", "json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,UNIT",
+                f"_SYSTEMD_INVOCATION_ID={run_id}", "+", f"INVOCATION_ID={run_id}"]
+    return ["-u", f"MCS@{name}.service", "-o", "json", "--output-fields=MESSAGE,_SYSTEMD_UNIT,UNIT"]
+
+
+def journal_text(raw: bytes, name: str) -> str | None:
+    """Gives: the message of one journal line (JSON), or None if it isn't this server's unit's."""
+    try:
+        e = json.loads(raw)
+    except ValueError:
+        return None
+    unit = f"MCS@{name}.service"
+    if e.get("_SYSTEMD_UNIT") != unit and e.get("UNIT") != unit:
+        return None
+    msg = e.get("MESSAGE")
+    if isinstance(msg, list):  # the journal gives text that isn't UTF-8 as a list of byte values
+        msg = bytes(x for x in msg if isinstance(x, int) and 0 <= x < 256).decode("utf-8", "replace")
+    return msg if isinstance(msg, str) else None
+
+
+def last_run(name: str, n: int = 200) -> dict:
+    """The tail of the run before the newest one, for the console's "Last run" button (#101)."""
+    r = runs(INSTANCES / name)
+    if len(r) < 2:
+        return {"lines": [], "started": None}
+    out = subprocess.run(["journalctl", "--no-pager", "-n", str(n)] + journal_args(name, r[0][0]),
+                         capture_output=True, timeout=20)  # bytes: the journal's text is not always UTF-8
+    lines = [t for raw in out.stdout.splitlines() if (t := journal_text(raw, name)) is not None]
+    return {"lines": [ANSI.sub(b"", t.encode()).decode("utf-8", "replace").replace("\r", "") for t in lines],
+            "started": r[0][1]}
+
+
+def ended_line(d: Path) -> tuple[str, str] | None:
+    """Gives: how the server's newest run ended, as (ExecMainCode, ExecMainStatus) in systemctl show's numbers, from the
+    .mcs-ended line MCS-ended writes after each stop (#48); None if there is none for the newest run. systemd itself
+    forgets this as soon as a normally stopped server's unit is unloaded, so the file is what's left to read."""
+    try:
+        parts = (d / ".mcs-ended").read_text(encoding="ascii", errors="replace")[:200].split()
+    except OSError:
+        return None
+    r = runs(d)
+    if len(parts) != 4 or not r or parts[0] != r[-1][0]:  # an older run's line says nothing about this one
+        return None
+    code = {"exited": "1", "killed": "2", "dumped": "3"}.get(parts[2])
+    status = parts[3]
+    if code and not status.isdigit():  # a signal by name, as systemd gives it: TERM, KILL...
+        try:
+            status = str(signal.Signals["SIG" + status].value)
+        except KeyError:
+            return None
+    return (code, status) if code else None
+
+
+def run_before_failed(d: Path) -> bool:
+    """Did the run before the newest one end badly (a crash, an error code, a kill)? From the .mcs-ended line, which
+    MCS-ended writes when a run ends: it's about the run before only while its id is the second-newest in .mcs-runs.
+    The page uses it beside systemd's NRestarts, which not every systemd counts the same way (Debian 13's systemd 257
+    left it at 0 after a crash restart in testing)."""
+    r = runs(d)
+    if len(r) < 2:
+        return False
+    try:
+        parts = (d / ".mcs-ended").read_text(encoding="ascii", errors="replace")[:200].split()
+    except OSError:
+        return False
+    return len(parts) == 4 and parts[0] == r[-2][0] and parts[1] != "success"
+
+
+def restarts_of(d: Path, st: dict) -> int:
+    """Gives: how many times the server restarted itself after a crash since it was last started by hand (systemd's
+    NRestarts), or 1 when systemd says 0 but the run before this one ended badly (run_before_failed). 0 when stopped."""
+    if st.get("ActiveState") not in ("active", "activating"):
+        return 0
+    n = int(st["NRestarts"]) if st.get("NRestarts", "").isdigit() else 0
+    return n or (1 if run_before_failed(d) else 0)
+
+
+def how_it_ended(st: dict, d: Path | None = None) -> str:
+    """Gives: how the server's main process last ended (#48): "clean" (it exited by itself with 0, as the game does
+    after "stop", so the world was saved), "exit:<code>" (it exited with an error code), "signal:<NAME>" (it was killed
+    or forced to stop), or "" while it runs or when that isn't known. Read from the server's .mcs-ended (ended_line),
+    else from systemd's own fields while it still has them (a failed unit keeps them). Result= alone is not enough:
+    the unit counts SIGTERM as success (SuccessExitStatus), but a server stopped that way did not stop cleanly."""
+    if st.get("ActiveState") in ("active", "activating", "reloading"):
+        return ""
+    code, status = (d and ended_line(d)) or (st.get("ExecMainCode", ""), st.get("ExecMainStatus", ""))
+    if not (code.isdigit() and status.isdigit()):
+        return ""
+    sig = None
+    if code == "1":  # CLD_EXITED: it exited by itself
+        if status == "0":
+            return "clean"
+        if not 129 <= int(status) <= 159:
+            return f"exit:{status}"
+        sig = int(status) - 128  # Java, and the wrapper passing on its code, exit with 128 + the signal's number
+    elif code in ("2", "3"):  # CLD_KILLED, CLD_DUMPED: a signal ended it
+        sig = int(status)
+    if sig is None:
+        return ""
+    try:
+        return "signal:" + signal.Signals(sig).name.removeprefix("SIG")
+    except ValueError:
+        return f"signal:{sig}"
+
+
+def starting_for(st: dict) -> int | None:
+    """Gives: seconds since a server that is still starting began, or None if it isn't starting. systemd's monotonic
+    clock is the same one Python's time.monotonic() reads on Linux, so no dates or zones are parsed."""
+    mono = st.get("InactiveExitTimestampMonotonic", "")
+    if st.get("ActiveState") != "activating" or not mono.isdigit() or mono == "0":
+        return None
+    return max(0, int(time.monotonic() - int(mono) / 1e6))
+
+
+PLAYERS_EVERY = 30  # seconds between asking a running server how many are on, as the players panel did
+_players: dict[str, tuple[float, int | None]] = {}  # server -> (when asked, how many on)
+_players_asking: set[str] = set()
+
+
+def players_now(name: str, running: bool) -> int | None:
+    """Gives: how many players a running server had on at the last ask, or None (stopped, not asked yet, or it doesn't
+    answer status pings). Asking takes up to a few seconds, so it happens in the background, at most every 30 seconds,
+    and the server list never waits for it."""
+    if not running:
+        _players.pop(name, None)
+        return None
+    when, count = _players.get(name, (0.0, None))
+    if time.time() - when > PLAYERS_EVERY and name not in _players_asking:
+        _players_asking.add(name)
+
+        def ask() -> None:
+            try:
+                _players[name] = (time.time(), mb.players_online(name))
+            finally:
+                _players_asking.discard(name)
+        threading.Thread(target=ask, daemon=True).start()
+    return count
 
 
 def describe(name: str, st: dict | None = None) -> dict:
@@ -259,8 +452,13 @@ def describe(name: str, st: dict | None = None) -> dict:
             "result": st.get("Result", ""), "status_text": st.get("StatusText", ""),
             "enabled": st.get("UnitFileState", "") == "enabled", "pid": int(st.get("MainPID", "0") or 0),
             "memory": int(mem) if mem.isdigit() else None, "since": st.get("ActiveEnterTimestamp", ""),
-            "restarts": int(st.get("NRestarts", "0") or 0), "port": server_port(d),
-            "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL")}
+            "restarts": restarts_of(d, st), "port": server_port(d),
+            "ended": how_it_ended(st, d), "starting_for": starting_for(st),
+            "run": (r[-1][0][:8] if (r := runs(d)) else ""), "run_started": r[-1][1] if r else None,
+            "has_last_run": len(r) > 1,
+            "online": players_now(name, st.get("ActiveState") == "active"), "max_players": mf.read_prop(d, "max-players", ""),
+            "jar": conf.get("SERVER", ""), "configured": conf.get("SERVER", "NULL") not in ("", "NULL"),
+            "icon": icon[1] if (icon := read_icon(d)) else None}  # the icon's change time, so the page asks again when it changes
 
 
 def list_jdks() -> list[str]:
@@ -764,6 +962,74 @@ def api_instance(h, m, q, body):
     return info
 
 
+def tick_command(meta: dict) -> str | None:
+    """The command that reports the tick rate, as the page's console chips use: Paper's own "tps"; vanilla and Fabric
+    have "tick query" from Minecraft 1.20.3 on (year versions such as 26.1 count), and nothing before."""
+    if meta.get("type") == "paper":
+        return "tps"
+    nums = [int(x) if x.isdigit() else 0 for x in str(meta.get("mc", "")).split(".")[:3]] + [0, 0, 0]
+    return "tick query" if meta.get("type") and tuple(nums[:3]) >= (1, 20, 3) else None
+
+
+TICK_MSPT = re.compile(r"Average time per tick:\s*([0-9]+(?:\.[0-9]+)?)\s*ms")
+TICK_TARGET = re.compile(r"Target tick rate:\s*([0-9]+(?:\.[0-9]+)?)")
+TICK_TPS = re.compile(r"TPS from last 1m, 5m, 15m:\s*\*?([0-9]+(?:\.[0-9]+)?)")
+
+
+def tick_answer(lines: list[str]) -> str | None:
+    """Gives: a short answer for the card's button from the server's reply, or None if the reply isn't in yet.
+    Reply wording from memory, not checked against every version: vanilla's tick query prints "Target tick rate: 20.0
+    per second" and "Average time per tick: 3.2ms (Target: 50.0ms)"; Paper's tps prints "TPS from last 1m, 5m, 15m: 20.0, ..."."""
+    text = "\n".join(lines)
+    if m := TICK_TPS.search(text):
+        return f"{float(m.group(1)):.1f} TPS"
+    if m := TICK_MSPT.search(text):
+        mspt = float(m.group(1))
+        t = TICK_TARGET.search(text)
+        target = float(t.group(1)) if t else 20.0
+        tps = target if mspt <= 0 else min(target, 1000 / mspt)
+        return f"{tps:.1f} TPS · {mspt:.1f} ms"
+    return None
+
+
+@route("POST", r"/api/instances/([^/]+)/tick")
+def api_tick(h, m, q, body):
+    """Ask a running server for its tick rate, once (#64): send the command, then read this run's replies from the
+    journal for a few seconds. On request only, never on a timer, so the console and log aren't filled with it."""
+    name = m.group(1)
+    d = inst(name)
+    cmd, r = tick_command(mf.load_meta(d)), runs(d)
+    if not cmd:
+        raise ApiError(400, "this server's version has no tick rate command (Minecraft 1.20.3 or newer, or Paper)")
+    if not r:
+        raise ApiError(409, "the server is not running, or was started before this version of Magrathea")
+    since = int(time.time()) - 1
+    send_console(name, cmd)
+    for _ in range(8):
+        time.sleep(0.5)
+        out = subprocess.run(["journalctl", "--no-pager", f"--since=@{since}"] + journal_args(name, r[-1][0]),
+                             capture_output=True, timeout=10)
+        answer = tick_answer([t for raw in out.stdout.splitlines() if (t := journal_text(raw, name)) is not None])
+        if answer:
+            return {"text": answer}
+    raise ApiError(504, "the server did not answer in 4 seconds")
+
+
+@route("GET", r"/api/instances/([^/]+)/lastrun")
+def api_last_run(h, m, q, body):
+    inst(m.group(1))
+    return last_run(m.group(1))
+
+
+@route("GET", r"/api/instances/([^/]+)/icon")
+def api_icon(h, m, q, body):
+    """The server's icon (#63), checked by read_icon. 404 means the page keeps its plain tile."""
+    icon = read_icon(inst(m.group(1)))
+    if not icon:
+        raise ApiError(404, "no icon")
+    h._send(200, icon[0], "image/png", {"Cache-Control": "private, max-age=3600"})  # the page adds ?v=<change time>
+
+
 @route("POST", r"/api/instances/([^/]+)/action")
 def api_action(h, m, q, body):
     unit_action(m.group(1), str(body.get("action", "")))
@@ -1067,6 +1333,36 @@ def api_backup_test(h, m, q, body):
     return test_job(name, fname).to_dict()
 
 
+@route("GET", "/api/deleted")
+def api_deleted(h, m, q, body):
+    """What deleted servers left in backups/deleted (#77), for the home page's card. Only folders that fit MCSdelete's
+    name pattern and aren't links (md.deleted_folders); the archive's own name is not sent."""
+    out = []
+    for p in md.deleted_folders():
+        i = md.deleted_info(p)
+        out.append({"folder": i["folder"], "name": i["name"], "deleted": i["deleted"], "size": i["size"],
+                    "exists": i["exists"], "restorable": i["archive"] is not None})
+    return out
+
+
+@route("POST", r"/api/deleted/([^/]+)/restore")
+def api_deleted_restore(h, m, q, body):
+    folder = m.group(1)
+    if not md.DELETED_RE.fullmatch(folder):
+        raise ApiError(400, "not a deleted server's folder")
+    if (body or {}).get("confirm") is not True:
+        raise ApiError(400, "send confirm: true")
+
+    def fn(job: Job) -> int:
+        try:
+            md.restore_deleted(folder)
+            return 0
+        except (md.Refused, mb.BackupError) as e:
+            job.add(f"Nothing was restored: {e}")
+            return 1
+    return start_job(f"Restore the deleted server from {folder}", fn).to_dict()
+
+
 @route("GET", "/api/offbox")
 def api_offbox(h, m, q, body):
     return mb.offbox_status()
@@ -1083,9 +1379,56 @@ def api_modcheck(h, m, q, body):
     return mod_problems(m.group(1))
 
 
+def machine_servers(states: dict[str, dict] | None = None) -> list[dict]:
+    """Each server's memory setting, whether it runs or starts at boot, and what it uses now: for the memory notice."""
+    names = instance_names()
+    states = unit_states(names) if states is None else states
+    out = []
+    for n in names:
+        st = states.get(n, {})
+        mem = st.get("MemoryCurrent", "")
+        out.append({"running": st.get("ActiveState") in ("active", "activating", "reloading"),
+                    "enabled": st.get("UnitFileState", "") == "enabled",
+                    "xmx": machine.xmx_bytes(read_conf(INSTANCES / n).get("RAM", "")),
+                    "memory": int(mem) if mem.isdigit() else None})
+    return out
+
+
+@route("GET", "/api/machine")
+def api_machine(h, m, q, body):
+    """The machine at a glance (#18): memory, swap, load, disk, and how much room each server's folder takes.
+    Read-only; nothing in the request picks a path."""
+    names = instance_names()
+    return {**machine.snapshot(HOME), "sizes": machine.sizes({n: INSTANCES / n for n in names})}
+
+
+def crash_notices(states: dict[str, dict]) -> list[dict]:
+    """A server that crashed and was restarted by systemd (Restart=on-failure), while it runs again (#101).
+    systemd counts those restarts (NRestarts) and starts the count again when someone starts the server by hand;
+    restarts_of also reads the run before's .mcs-ended line, for a systemd that leaves the count at 0.
+    One notice per run, so hiding it hides only this crash; opening the last run hides it too (the page does that)."""
+    out = []
+    for name, st in states.items():
+        restarts = restarts_of(INSTANCES / name, st)
+        r = runs(INSTANCES / name)
+        if not restarts or st.get("ActiveState") not in ("active", "activating") or len(r) < 2:
+            continue
+        at = datetime.datetime.fromtimestamp(r[-1][1]).astimezone().strftime("%H:%M %Z")
+        times = "" if restarts == 1 else f" It has restarted itself {restarts} times since it was last started by hand."
+        out.append({"id": f"crash:{name}:{r[-1][0][:8]}", "level": "warn", "server": name, "tab": "lastrun", "howto": None,
+                    "text": f"{name} stopped unexpectedly and restarted itself at {at}.{times} The last run shows what happened."})
+    return out
+
+
 @route("GET", "/api/notices")
 def api_notices(h, m, q, body):
     out = mb.notices_all()
+    states = unit_states(instance_names())
+    try:
+        out += machine.notices(machine.snapshot(HOME), machine_servers(states))
+    except Exception as e:  # noqa: BLE001 - a odd /proc must never break the notices
+        log(f"machine notices: {type(e).__name__}: {e}")
+    out += crash_notices(states)
     remote = mr.load()
     for name in instance_names():
         if remote.get(name):
@@ -1329,7 +1672,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -- streaming endpoints (registered below, outside the JSON router) --
     def stream_console(self, name: str, n: int) -> None:
-        proc = subprocess.Popen(["journalctl", "-u", f"MCS@{name}.service", "-f", "-n", str(n), "-o", "cat", "--no-pager"],
+        """The live console: the newest run only (#101), so each start begins clean. When the server starts again the
+        page sees a new run id and opens a new stream."""
+        r = runs(INSTANCES / name)
+        proc = subprocess.Popen(["journalctl", "-f", "-n", str(n), "--no-pager"] + journal_args(name, r[-1][0] if r else None),
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
             self.send_response(200)
@@ -1350,7 +1696,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     break
                 buf += data
                 *lines, buf = buf.split(b"\n")
-                out = b"".join(b"data: " + ANSI.sub(b"", ln).replace(b"\r", b"") + b"\n\n" for ln in lines)
+                texts = [t.encode("utf-8", "replace") for ln in lines if (t := journal_text(ln, name)) is not None]
+                # One SSE event per line: a message with line breaks inside becomes several lines, each its own event.
+                out = b"".join(b"data: " + ANSI.sub(b"", part).replace(b"\r", b"") + b"\n\n" for t in texts for part in t.split(b"\n"))
                 if out:
                     self.wfile.write(out)
                     self.wfile.flush()
@@ -1419,7 +1767,7 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     CONF_DIR.mkdir(parents=True, exist_ok=True)
     for old in (OLD_TOKEN_FILE, CONF_DIR / "keys.json", CONF_DIR / "audit.log", CONF_DIR / "audit.log.1"):
-        if old.exists():  # leftovers from earlier versions; keys now live in /etc/MCS and are never read from here
+        if old.exists():  # leftovers from earlier versions; keys now live in the settings folder (/etc/opt/magrathea from 0.10) and are never read from here
             old.unlink()
             log(f"removed old {old.name}")
     if not load_keys():

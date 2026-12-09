@@ -11,7 +11,9 @@ since="$(date '+%Y-%m-%d %H:%M:%S')"
 MCScred remove curseforge >/dev/null
 chk "project key file is root only" test "$(stat -c '%U:%G %a' ${CONF_DIR}/cred/curseforge-project)" = "root:root 600"
 chk "minecraft cannot read the project key" bash -c '! su minecraft -s /bin/bash -c "cat ${CONF_DIR}/cred/curseforge-project" >/dev/null 2>&1'
-chk "no key file in the program folder" test -z "$(find ${PROG_DIR} -name 'curseforge*')"
+# The install keeps a root-only copy in the program folder (MCSuser and the .deb both put it there for mcssetup.sh
+# to copy into the settings folder). It must be root's and unreadable to anyone else, like the one in cred/.
+chk "any key file in the program folder is root only" test -z "$(find ${PROG_DIR} -name 'curseforge*' ! \( -user root -group root -perm 600 \))"
 chk "socket is root:minecraft 660" test "$(stat -c '%U:%G %a' /run/MCScred.sock)" = "root:minecraft 660"
 chk "other users cannot use it" bash -c '! su nobody -s /bin/bash -c "python3 -I -c \"import socket; socket.socket(socket.AF_UNIX).connect(\\\"/run/MCScred.sock\\\")\"" 2>/dev/null'
 chk "no key: status says not available" bash -c "su minecraft -s /bin/bash -c 'MCScred status' | grep -q 'not available'"

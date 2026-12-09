@@ -1,6 +1,6 @@
 """mcspaths - the folders Magrathea uses, read from paths.conf next to this file.
 
-Every Python tool imports this instead of writing /opt/mcs or /opt/minecraft itself, so the
+Every Python tool imports this instead of writing /opt/magrathea or /opt/minecraft itself, so the
 folders are set in one place (paths.conf) and an install can live somewhere else.
 
 It reads only paths.conf, never an environment variable. Root-run tools (MCSkey, MCSrcon,
@@ -24,9 +24,9 @@ PROGRAM = LIB.parents[1]               # <program>, two folders up
 
 # The defaults, used for any name paths.conf leaves out (or if the file is missing).
 _DEFAULTS = {
-    "PREFIX": "/opt/mcs",
+    "PREFIX": "/opt/magrathea",
     "MCS_HOME": "/opt/minecraft",
-    "CONF_DIR": "/etc/MCS",
+    "CONF_DIR": "/etc/opt/magrathea",
     "BIN_DIR": "/usr/local/bin",
     "MCUSER": "minecraft",
 }

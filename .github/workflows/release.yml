@@ -1,0 +1,53 @@
+name: Release files
+
+# Builds the release files (the zip, the .deb and SHA256SUMS) with packaging/build.sh, and puts them on a DRAFT
+# release named after mcs/VERSION. Run by hand: Actions tab > "Release files" > Run workflow, on the commit to
+# be released.
+#
+# It never publishes. Immutable releases are on for this repository, so once a release is published its files
+# can't be added or changed; they go on while it is still a draft. Read the draft, then press Publish yourself
+# (publishing is also what makes the tag).
+# If a draft for this version already exists, it stops rather than change it: delete the old draft first.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # making a draft release and attaching files to it; nothing else
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: nFPM, at the pinned version
+        # go install checks the download against Go's public checksum database, so a changed copy is refused.
+        # The version is the one packaging/build.sh names.
+        run: |
+          v="$(sed -n 's/^NFPM_VERSION=\([0-9.]*\).*/\1/p' packaging/build.sh)"
+          go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@v$v"
+
+      - name: Build
+        run: bash packaging/build.sh
+
+      - name: Quick look inside the .deb
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb | grep -E 'paths.conf|sudoers|curseforge'
+
+      - name: Draft release with the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(head -n 1 mcs/VERSION)"
+          if gh release view "$version" >/dev/null 2>&1; then
+            echo "A release named $version already exists." >&2
+            echo "Delete the old draft first (a published one can't change)." >&2
+            exit 1
+          fi
+          # 0.x versions are pre-releases, like 0.8 and 0.9 were.
+          pre=""; [[ "$version" == 0.* ]] && pre="--prerelease"
+          gh release create "$version" --draft $pre --target "$GITHUB_SHA" --title "$version" \
+            --notes "Draft made by the Release files workflow. Replace this with the release notes." \
+            dist/magrathea-*.zip dist/magrathea_*.deb dist/SHA256SUMS
