@@ -44,7 +44,7 @@ That line held in the first review, except as F-6 and F-7, found later, describe
   (`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`); the one polkit rule lets them
   only start, stop, restart and reset the failed state of Magrathea's own server units (see F-6). A
   low-privilege SSH user in the `minecraft` group has no sudo and no path to root.
-- **The program is root-owned:** Magrathea is installed in `/opt/mcs`, separate from your servers and backups in
+- **The program is root-owned:** Magrathea is installed in `/opt/magrathea`, separate from your servers and backups in
   `/opt/minecraft`. The `minecraft` user, and so any mod, can read and run the program but cannot create,
   edit or rename anything in it, which was tested directly. A mod cannot rewrite the web page's code.
 - **Root tools:** `MCSkey` and `MCSoffbox` run from that root-owned folder and never run anything a
@@ -77,9 +77,11 @@ supposed missing body-size limit, and a supposedly missing polkit rule.
 ## Known limits you should plan around
 
 - **Remote control, once you allow it, is outside the web page's protections.** If you turn on RCON or the
-  management server for a server (`sudo MCSrcon enable`), it uses its own shared password: RCON sends it and
-  every command unencrypted, it is not tied to a login key, it keeps working after a key is revoked, and what
-  is sent through it is not in the audit record. Never open its port to the internet. A mod is a program and
+  management server for a server (`sudo MCSrcon enable`), it uses its own shared password or secret: it is not
+  tied to a login key, it keeps working after a key is revoked, and what is sent through it is not in the audit
+  record. RCON sends its password and every command unencrypted. The management server uses TLS (encrypted)
+  unless `management-server-tls-enabled` is false; its keystore is set up by hand. Never open either port to
+  the internet. A mod is a program and
   can open its own ports; Magrathea cannot stop that.
 
 - **Off-box backups are opt-in.** Until `sudo MCSoffbox set <folder on another drive>` is done, a bad mod or

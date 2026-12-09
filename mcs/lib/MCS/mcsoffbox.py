@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MCSoffbox - keep a SEPARATE copy of the backups where the minecraft user and the web page cannot touch it.
 
-Runs from the root-owned MCS program folder (/opt/mcs/lib/MCS/mcsoffbox.py, through
+Runs from the root-owned MCS program folder (/opt/magrathea/lib/MCS/mcsoffbox.py, through
 /usr/local/bin/MCSoffbox, which asks for sudo itself). Nothing the minecraft user can write is
 ever run as root from here: mods, helpers and web logins all run as minecraft, so a backup copy
 they can delete is not a safety net.
@@ -49,7 +49,7 @@ CONF = CONF_DIR / "offbox.json"
 STATUS = CONF_DIR / "offbox-status.json"
 SHIM = str(mcspaths.BIN_DIR / "MCSoffbox")
 LOCK = Path("/run/MCSoffbox.lock")
-NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*-\d{8}-\d{6}(-prerestore)?\.tar\.gz")
+NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*-\d{8}-\d{6}([+-]\d{4})?(-prerestore)?\.tar\.gz")  # zone: #19
 MARGIN = 100 * 2**20  # keep this much free on the destination
 
 

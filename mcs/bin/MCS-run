@@ -4,6 +4,14 @@
 # Settings (SERVER, JAVA_HOME, RAM, ARGS) come from service.conf via systemd.
 inst="$1"
 
+# Note this run's id (systemd gives each start of the unit its own) in the server's folder, keeping the last two,
+# so the web console can show only this run and, on request, the run before it (#101). systemd itself forgets a
+# stopped server's id, so the file is how "the run before" is known. First, so even a start that fails below is noted.
+if [[ "$INVOCATION_ID" =~ ^[0-9a-f]{32}$ ]]; then
+  { tail -n 1 .mcs-runs 2>/dev/null; printf '%s %s\n' "$INVOCATION_ID" "$(date +%s)"; } > .mcs-runs.new \
+    && mv -f .mcs-runs.new .mcs-runs
+fi
+
 if [[ -z "$SERVER" || "$SERVER" == "NULL" || ! -f "$SERVER" ]]; then
   echo "MCS: SERVER is not set to an existing jar in service.conf (SERVER='$SERVER')." >&2
   exit 1

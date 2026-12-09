@@ -6,8 +6,8 @@
 ## The latest Official Minecraft server jar can be found here;
 ## *** https://www.minecraft.net/en-us/download/server ***
 
- The Magrathea program, with its template files, is in /opt/mcs (owned by
- root). Your servers and backups are in /opt/minecraft. Those are the default
+ The Magrathea program, with its template files, is in /opt/magrathea (owned
+ by root). Your servers and backups are in /opt/minecraft. Those are the default
  folders; this install's are listed in lib/MCS/paths.conf in the program
  folder. The MCS commands are on your PATH and run as the minecraft user by
  themselves. Service and console controls are run as your own user. Things in
@@ -60,6 +60,7 @@
 ##   MCSfetch search <text> --instance <instance>                               ##
 ##   MCSfetch add <instance> <mod> ...     # also fetches required mods         ##
 ##   MCSfetch list|update|remove <instance>                                     ##
+##   MCSfetch newer <instance>   # is a newer Minecraft or server build out?    ##
 ##   MCSfetch adopt <instance>   # track jars put in by hand, if recognised     ##
 ##   MCSfetch needs <instance> <jar>   # install what that mod needs            ##
 ##   MCSfetch keep <instance> <mod> [--off]   # skip your own build in updates  ##
@@ -76,6 +77,7 @@
 ##              # one checked final backup and deletes the rest.                ##
 ##   MCSdelete <server>           # step one: the server and its old backups    ##
 ##   MCSdelete backups [<folder>] # step two: list, or delete a final backup    ##
+##   MCSdelete restore <folder>   # undo step one: put that server back         ##
 ##   Start at boot and remote control must be switched off first (sudo).        ##
 ## MCShelp      # Shows this file.                                              ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##

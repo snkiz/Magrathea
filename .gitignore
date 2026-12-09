@@ -11,3 +11,7 @@ __pycache__/
 
 # A tester's own settings for tests/play (their Minecraft name). Personal, never committed.
 tests/local.conf
+
+# Release files made by packaging/build.sh.
+/build/
+/dist/

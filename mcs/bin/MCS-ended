@@ -1,0 +1,13 @@
+#!/bin/bash
+# Run by MCS@.service after every stop or crash (ExecStopPost), as minecraft, in the server's folder.
+# Writes how this run ended into .mcs-ended, for MCSstop and the web page (#48). systemd hands these values only
+# to this step: once a stopped server's unit is unloaded, which happens right after a normal stop, systemctl show
+# has forgotten them. One line: run id, systemd's result, how the process ended (exited, killed or dumped) and its
+# exit code or signal name.
+# It is only as trustworthy as the game itself: the exit code comes from the game, which mods run inside, and the
+# file is in the server's folder. That's fine for what it's used for, saying whether the world was saved.
+[[ "${INVOCATION_ID:-}" =~ ^[0-9a-f]{32}$ && "${SERVICE_RESULT:-}" =~ ^[a-z-]{1,20}$ &&
+   "${EXIT_CODE:-}" =~ ^(exited|killed|dumped)$ && "${EXIT_STATUS:-}" =~ ^[A-Z0-9]{1,10}$ ]] || exit 0
+printf '%s %s %s %s\n' "$INVOCATION_ID" "$SERVICE_RESULT" "$EXIT_CODE" "$EXIT_STATUS" > .mcs-ended.new &&
+  mv -f .mcs-ended.new .mcs-ended
+exit 0

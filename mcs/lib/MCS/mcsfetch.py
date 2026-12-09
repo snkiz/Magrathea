@@ -5,6 +5,7 @@ Python 3 standard library only (nothing to pip install). Used by the MCSfetch
 command line tool, and importable by the web front end.
 
   versions  list Minecraft versions a server type supports
+  newer     is a newer Minecraft version or server build out? (changes nothing)
   jar       download a server jar into an instance, point service.conf at it
             and pick the Java version that Minecraft version needs
             (vanilla, paper, folia, fabric, or velocity for a proxy)
@@ -624,18 +625,41 @@ def fill_versions(project: str) -> list[str]:
     return out
 
 
-def list_versions(kind: str) -> list[str]:
+def list_versions(kind: str, experimental: bool = False) -> list[str]:
+    """Minecraft versions for a server type, newest first. Releases only, unless experimental: then snapshots and
+    pre-releases too. Those are for test servers: ViaVersion and most mods only catch up after a full release."""
     if kind == "vanilla":
-        return [v["id"] for v in mojang_manifest()["versions"] if v["type"] == "release"]
-    if kind in FILL_TYPES:  # "4.3.1-SNAPSHOT" and "1.21.11-pre1" are test builds: left out
-        return [v for v in fill_versions(kind) if is_release(v)]
+        return [v["id"] for v in mojang_manifest()["versions"]
+                if v["type"] == "release" or (experimental and v["type"] == "snapshot")]
+    if kind in FILL_TYPES:  # "4.3.1-SNAPSHOT" and "1.21.11-pre1" are test builds: left out unless experimental
+        return [v for v in fill_versions(kind) if experimental or is_release(v)]
     if kind == "fabric":
-        return [g["version"] for g in api_get("fabric", "/game") if g["stable"]]
+        return [g["version"] for g in api_get("fabric", "/game") if experimental or g["stable"]]
     raise McsError(f"unknown server type {kind!r}")
 
 
-def resolve_jar(kind: str, mc: str) -> dict:
-    """-> {mc, url, file, hashes, java, note}"""
+def fill_build(project: str, mc: str, experimental: bool = False) -> dict:
+    """The newest stable build of a Paper, Folia or Velocity version. A test build only when there is no stable one,
+    or experimental."""
+    builds = api_get(project, f"/versions/{urllib.parse.quote(mc)}/builds")
+    if not builds:
+        raise McsError(f"{FILL_NAMES[project]} has no builds for {mc!r}")
+    # (Not "builds/latest": that is the newest of any channel.)
+    stable = [x for x in builds if x.get("channel") == "STABLE"]
+    return max(builds if experimental or not stable else stable, key=lambda x: x["id"])
+
+
+def fabric_loader(mc: str, experimental: bool = False) -> str:
+    """Fabric's newest stable loader for a version (any loader, when experimental)."""
+    loaders = api_get("fabric", f"/loader/{urllib.parse.quote(mc)}")
+    if not loaders:
+        raise McsError(f"Fabric does not support Minecraft {mc!r}")
+    return next((x["loader"]["version"] for x in loaders if experimental or x["loader"]["stable"]),
+                loaders[0]["loader"]["version"])
+
+
+def resolve_jar(kind: str, mc: str, experimental: bool = False) -> dict:
+    """-> {mc, url, file, hashes, java, note, build}"""
     if mc == "latest":
         vs = list_versions(kind)
         if not vs:
@@ -656,28 +680,19 @@ def resolve_jar(kind: str, mc: str) -> dict:
         name = FILL_NAMES[kind]
         if mc not in fill_versions(kind):
             raise McsError(f"{name} has no version {mc!r}")
-        builds = api_get(kind, f"/versions/{urllib.parse.quote(mc)}/builds")
-        if not builds:
-            raise McsError(f"{name} has no builds for {mc!r}")
-        # The newest stable build. Only a version with none at all gets a test build, and the note says so.
-        # (Not "builds/latest": that is the newest of any channel.)
-        b = max([x for x in builds if x.get("channel") == "STABLE"] or builds, key=lambda x: x["id"])
+        b = fill_build(kind, mc, experimental)
         dl = b["downloads"]["server:default"]
         note = "" if b.get("channel") == "STABLE" else f"this {name} build is on the {b.get('channel')} channel"
         return {"mc": mc, "url": dl["url"], "file": dl["name"],
-                "hashes": {"sha256": dl["checksums"]["sha256"]}, "java": java, "note": note}
+                "hashes": {"sha256": dl["checksums"]["sha256"]}, "java": java, "note": note, "build": str(b["id"])}
     if kind == "fabric":
-        loaders = api_get("fabric", f"/loader/{urllib.parse.quote(mc)}")
-        if not loaders:
-            raise McsError(f"Fabric does not support Minecraft {mc!r}")
-        loader = next((x["loader"]["version"] for x in loaders if x["loader"]["stable"]),
-                      loaders[0]["loader"]["version"])
+        loader = fabric_loader(mc, experimental)
         installer = next((x["version"] for x in api_get("fabric", "/installer") if x["stable"]), None)
         if not installer:
             raise McsError("could not find a Fabric installer version")
         url = f"{PLATFORMS['fabric']['base']}/loader/{urllib.parse.quote(mc)}/{loader}/{installer}/server/jar"
         return {"mc": mc, "url": url, "file": f"fabric-server-mc.{mc}-loader.{loader}-launcher.{installer}.jar",
-                "hashes": {}, "java": java, "loader_version": loader,
+                "hashes": {}, "java": java, "loader_version": loader, "build": loader,
                 "note": "Fabric publishes no checksum for this jar; its sha256 is recorded in mcs.json"}
     raise McsError(f"unknown server type {kind!r}")
 
@@ -756,8 +771,67 @@ def cmd_settings(a) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------
+# Is there a newer server jar? (#27) Calm: it informs, it never updates by itself.
+# --------------------------------------------------------------------------
+def current_build(meta: dict) -> str:
+    """The Paper build or Fabric loader a server's jar is. Recorded since #27; older downloads: read from the name."""
+    if meta.get("build"):
+        return str(meta["build"])
+    jar = meta.get("jar", "")
+    m = (re.fullmatch(r"paper-.+-(\d+)\.jar", jar) if meta.get("type") == "paper"
+         else re.fullmatch(r"fabric-server-mc\..+-loader\.(.+)-launcher\..+\.jar", jar) if meta.get("type") == "fabric"
+         else None)
+    return m.group(1) if m else ""
+
+
+def jar_news(meta: dict) -> dict:
+    """What is newer than what a server runs. A server on a release hears only about releases; one already on a
+    snapshot or pre-release hears about those too. -> {type, mc, newer_mc, build, newer_build}"""
+    kind, mc = meta.get("type", ""), meta.get("mc", "")
+    out = {"type": kind, "mc": mc, "newer_mc": "", "build": current_build(meta), "newer_build": ""}
+    if kind not in JAR_TYPES or not MC_VERSION_RE.fullmatch(mc):  # mcs.json can be edited: check before asking a site
+        return out
+    testing = not is_release(mc)
+    every = list_versions(kind, experimental=True)  # the order of all of them says which is newer
+    allowed = list_versions(kind, experimental=testing)
+    newer = [v for v in allowed if mc in every and v in every and every.index(v) < every.index(mc)]
+    if kind in FILL_TYPES and not testing:
+        # PaperMC lists a new version as soon as its first test build is out: it counts once it has a stable build.
+        newer = [v for v in newer[:3] if any(b.get("channel") == "STABLE"
+                                             for b in api_get(kind, f"/versions/{urllib.parse.quote(v)}/builds"))]
+    out["newer_mc"] = newer[0] if newer else ""
+    if kind in FILL_TYPES and out["build"].isdigit() and mc in every:
+        best = fill_build(kind, mc, experimental=testing)
+        # a test build is news only to a server that is already testing
+        if best["id"] > int(out["build"]) and (testing or best.get("channel") == "STABLE"):
+            out["newer_build"] = str(best["id"])
+    if kind == "fabric" and out["build"] and mc in every:
+        loaders = [x["loader"]["version"] for x in api_get("fabric", f"/loader/{urllib.parse.quote(mc)}")]
+        best = fabric_loader(mc, experimental=testing)
+        if best in loaders and out["build"] in loaders and loaders.index(best) < loaders.index(out["build"]):
+            out["newer_build"] = best
+    return out
+
+
+def cmd_newer(a) -> int:
+    d = inst_dir(a.instance)
+    n = jar_news(load_meta(d))
+    if not n["mc"]:
+        say(f"{a.instance}: no record of what it runs, so nothing to compare.")
+        return 0
+    say(f"{a.instance}: {n['type']} {n['mc']}" + (f" (build {n['build']})" if n["build"] else ""))
+    if n["newer_mc"]:
+        say(f"  newer Minecraft: {n['newer_mc']}. Back up first: a world opened in a newer version cannot go back.")
+    if n["newer_build"]:
+        say(f"  newer {n['type']} build for {n['mc']}: {n['newer_build']} (download {n['mc']} again to get it)")
+    if not n["newer_mc"] and not n["newer_build"]:
+        say("  nothing newer.")
+    return 0
+
+
 def cmd_versions(a) -> int:
-    vs = list_versions(a.type)
+    vs = list_versions(a.type, a.experimental)
     if a.json:
         say(json.dumps(vs))
     else:
@@ -770,7 +844,7 @@ def cmd_jar(a) -> int:
     d = inst_dir(a.instance)
     same_kind(a.instance, load_meta(d), a.type)
     proxy = a.type == PROXY
-    r = resolve_jar(a.type, a.mc)
+    r = resolve_jar(a.type, a.mc, a.experimental)
     say(f"{a.type} {r['mc']}: {r['file']}" + (f"  (needs Java {r['java']})" if r["java"] else ""))
     if r["note"]:
         warn(r["note"])
@@ -794,6 +868,10 @@ def cmd_jar(a) -> int:
     prev = meta.get("mc")
     # On a proxy "mc" is Velocity's own version (such as 4.3.1): one Velocity serves many Minecraft versions.
     meta.update({"type": a.type, "mc": r["mc"], "jar": r["file"], "jar_sha256": sha})
+    if r.get("build"):
+        meta["build"] = r["build"]  # the Paper build or Fabric loader, so the newer-jar check can compare (#27)
+    else:
+        meta.pop("build", None)
     meta.pop("jar_changed", None)  # a fresh download
     if checked_with(r["hashes"]):
         meta["jar_checked"] = checked_with(r["hashes"])
@@ -1724,12 +1802,19 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("type", choices=JAR_TYPES)
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--json", action="store_true")
+    s.add_argument("--experimental", action="store_true", help="snapshots and pre-releases too (test servers only)")
     s.set_defaults(fn=cmd_versions)
+
+    s = sub.add_parser("newer", help="is there a newer Minecraft version or server build? (changes nothing)")
+    s.add_argument("instance")
+    s.set_defaults(fn=cmd_newer)
 
     s = sub.add_parser("jar", help="download a server jar into an instance")
     s.add_argument("instance")
     s.add_argument("--type", choices=JAR_TYPES, required=True)
     s.add_argument("--mc", default="latest", help="Minecraft version, or Velocity's own (default: latest release)")
+    s.add_argument("--experimental", action="store_true",
+                   help="allow Paper, Folia and Velocity test builds and Fabric test loaders (test servers only)")
     s.add_argument("-n", "--dry-run", action="store_true")
     s.set_defaults(fn=cmd_jar)
 

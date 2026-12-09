@@ -25,12 +25,13 @@ run the test on a throwaway machine instead of answering from memory.
 
 Applies to: `MCSuser` and package scripts, unit files, the polkit rule, the helpers' sudo rule, the command shims,
 `MCSkey`, `MCSoffbox`,
-`MCScred`, `MCSrcon`, anything under `/etc/MCS`.
+`MCScred`, `MCSrcon`, anything under `/etc/opt/magrathea`, `packaging/` (the .deb's scripts run as root) and
+`.github/workflows/release.yml`.
 
-- [ ] Is all program code still root-owned under the program tree (`/opt/mcs`), with nothing in it the `minecraft`
+- [ ] Is all program code still root-owned under the program tree (`/opt/magrathea`), with nothing in it the `minecraft`
       user can create, edit or rename? Does every unit run its program from there, never from `/opt/minecraft`?
       (Finding: the `minecraft` user could once edit the code its own units ran.)
-      Check: `find /opt/mcs ! -user root` prints nothing; `sudo -u minecraft touch /opt/mcs/x` fails.
+      Check: `find /opt/magrathea ! -user root` prints nothing; `sudo -u minecraft touch /opt/magrathea/x` fails.
 - [ ] Does the helpers' sudo rule (`/etc/sudoers.d/magrathea`) still name only the everyday MCS commands, each by
       its full path in the program tree, run as `minecraft` and never as root? Is `MCSdelete` still left out?
       Check: `tests/server/helpers.sh`; `sudo -l -U <helper>` shows only `(minecraft)` lines.
@@ -42,7 +43,12 @@ Applies to: `MCSuser` and package scripts, unit files, the polkit rule, the help
       `dir_fd`-relative opens, `follow_symlinks=False`, `O_EXCL` for new files, and a check of what was written?
       (The `MCSoffbox` pattern.)
 - [ ] Does any new place root writes to refuse a destination the `minecraft` user can write? (`MCSoffbox` rule.)
-- [ ] Is root config still locked down: `/etc/MCS` owned by root, the login keys file readable by `minecraft`
+- [ ] Do the .deb's scripts (`packaging/deb/`) and the shared install scripts (`mcsfiles.sh`, `mcssetup.sh`,
+      `mcsmigrate.sh`) run only code from the root-owned program folder? Does a move only ever move or delete a
+      plain, root-owned folder two levels deep or more, and never anything under the data folder?
+- [ ] Does the release workflow still ask only for `contents: write`, make a draft and never publish? Is nFPM still
+      fetched at the pinned version through `go install` (checked against Go's checksum database)?
+- [ ] Is root config still locked down: `/etc/opt/magrathea` owned by root, the login keys file readable by `minecraft`
       (hashes only) but not writable, credential files root-only?
 - [ ] Does the polkit rule still allow only start, stop, restart and reset-failed of `MCS@*` and `MCSinit@*`
       units, checked by verb (`manage-units` also covers `bind` and `set-property`: F-6), with no
@@ -77,7 +83,7 @@ management-server passwords, any new secret.
 - [ ] Is no secret returned by a GET (masked, like `rcon.password`), printed to a log or put in a URL?
 - [ ] Is the audit still written by root to the journal, so a helper or a mod cannot forge or erase it?
 - [ ] Is the project's CurseForge key still only in the `curseforge-project` file, with its comment block, installed
-      root-only to `/etc/MCS/cred`? Does a file with no key line switch CurseForge off cleanly?
+      root-only to `/etc/opt/magrathea/cred`? Does a file with no key line switch CurseForge off cleanly?
 - [ ] Is the session cookie still `HttpOnly`, `SameSite=Strict` and an opaque random value? If the change adds TLS,
       is `Secure` now set? (F-5)
 
@@ -97,6 +103,8 @@ the management server, TLS or a reverse proxy.
       `NaN`/`Infinity`, bodies over the 1 MB cap (413), long or too many headers (431). (F-2, F-3, I-1)
 - [ ] Does every name (server, player, backup, file, mod) pass its pattern, and does every path stay inside its
       folder? Try `../`, encoded, null-byte and backslash variants against a canary file.
+- [ ] Does code that reads a date or number out of a file name survive a name that fits the pattern but means
+      nothing, such as month 13? Anyone who can write the folder (a mod, in `backups/`) can make one. (#19)
 - [ ] Can no value reach a unit file, a shell, the console or a properties file with a newline or a shell
       character in it?
 - [ ] Do uploads check what a file is (a jar is really a jar), not only its name, and land only in allowed folders?
@@ -116,9 +124,10 @@ the management server, TLS or a reverse proxy.
 
 ### Remote control (RCON and the management server)
 
-- [ ] Can the web page still not set or read `enable-rcon`, `rcon.*` or the management-server settings, with the
-      password masked? (F-1)
-- [ ] Is turning either on still owner-only (`sudo MCSrcon enable`), kept in the root-owned `/etc/MCS/remote.json`,
+- [ ] Can the web page still not set or read `enable-rcon`, `rcon.*` or the management-server settings (its TLS
+      settings included), with the password masked? (F-1)
+- [ ] Does any text still call the management server unencrypted when its TLS is on? RCON stays "unencrypted". (#75)
+- [ ] Is turning either on still owner-only (`sudo MCSrcon enable`), kept in the root-owned `/etc/opt/magrathea/remote.json`,
       applied by `MCS-run` at every start, with a loud log line while it is on?
 
 ### Downloads and platform APIs (`mcsfetch`, `MCScred`)

@@ -26,7 +26,9 @@ test "$(sudo -u minecraft grep -c "$TOKEN" ${CONF_DIR}/keys.json)" = 0 && pass "
 sudo -u minecraft test ! -e ${DATA_DIR}/.config/MCS/web.token && pass "old shared web.token is gone" || bad "web.token still exists"
 sudo -u minecraft sh -c "echo x >> ${CONF_DIR}/keys.json" 2>/dev/null && bad "minecraft user can write the keys file" || pass "minecraft user cannot write the keys file"
 sudo -u minecraft sh -c "rm -f ${CONF_DIR}/keys.json" 2>/dev/null; test -s ${CONF_DIR}/keys.json && pass "minecraft user cannot delete the keys file" || bad "keys file deleted by minecraft"
-sudo -u minecraft python3 -I ${PROG_DIR}/lib/MCS/mcskey.py revoke "$KEYNAME" </dev/null >/dev/null 2>&1; sudo -u minecraft grep -q "$KEYNAME" ${CONF_DIR}/keys.json && pass "minecraft user cannot revoke a key" || bad "minecraft user revoked a key"
+# mcskey.py asks sudo for root, and sudo asks for a password on the terminal, not stdin: setsid takes the terminal
+# away so it fails at once instead of waiting (it hung a run started from a terminal), and timeout is a backstop.
+setsid -w timeout 30 sudo -u minecraft python3 -I ${PROG_DIR}/lib/MCS/mcskey.py revoke "$KEYNAME" </dev/null >/dev/null 2>&1; sudo -u minecraft grep -q "$KEYNAME" ${CONF_DIR}/keys.json && pass "minecraft user cannot revoke a key" || bad "minecraft user revoked a key"
 req GET /api/auth; want "auth reports who is signed in" 200 "\"who\": \"$KEYNAME\""
 $MCW add "$KEYNAME" >/dev/null 2>&1 && bad "duplicate key name accepted" || pass "duplicate key name refused"
 OTHER="$($MCW add "$KEYNAME-2" --quiet)"
@@ -46,6 +48,12 @@ req GET /api/instances; want "list servers" 200 '"name": "smoke"'
 req GET /api/instances/smoke; want "server detail" 200 '"properties"'
 req GET /api/instances/..%2Fetc; want "path traversal in name rejected" 400
 req GET /api/instances/nope; want "unknown server 404" 404
+req GET /api/machine; want "machine stats (#18)" 200 '"mem_total"'
+req GET /api/instances/smoke/icon; want "no server-icon.png: 404, the page keeps its tile (#63)" 404
+req GET /api/instances/..%2Fetc/icon; want "icon: path traversal in name rejected" 400
+req GET /api/deleted; want "deleted servers list (#77)" 200
+req POST /api/deleted/..%2Fetc/restore '{"confirm":true}'; want "deleted restore: a path is refused" 400
+req POST /api/deleted/smoke-20000101-000000/restore '{}'; want "deleted restore: needs confirm" 400
 req GET /api/versions?type=fabric; want "version list" 200 '"1.21'
 req GET /api/eula; want "eula status" 200 '"agreed": true'
 
@@ -147,6 +155,10 @@ req POST /api/instances/smoke/action '{"action":"explode"}'; want "unknown actio
 req POST /api/instances/smoke/action '{"action":"start"}'; want "start accepted (polkit allows it)" 200
 for i in $(seq 1 90); do sleep 2; req GET /api/instances/smoke; grep -q '"state": "active"' <<<"$BODY" && break; done
 grep -q '"state": "active"' <<<"$BODY" && pass "server became active after ~$((i*2))s" || bad "server never became active" "$(journalctl -u MCS@smoke -n 5 --no-pager -o cat 2>&1)"
+sudo -u minecraft tail -n 1 "${DATA_DIR}/instance/smoke/.mcs-runs" 2>/dev/null | grep -Eq '^[0-9a-f]{32} [0-9]+$' &&
+  pass "MCS-run noted this run's id (#101)" || bad "no run id in .mcs-runs"
+grep -q '"run": "[0-9a-f]\{8\}"' <<<"$BODY" && pass "the page gets the run id" || bad "no run id in the server detail"
+req POST /api/instances/smoke/tick '{}'; want "tick rate answered (#64)" 200 'TPS'
 # mods run as minecraft: on a running server it may do only what the rule names
 mc () { sudo -u minecraft systemctl --no-ask-password "$@" 2>&1; }
 refused () { local out; out="$(mc "${@:2}")"; grep -qiE 'denied|authentication' <<<"$out" && pass "$1" || bad "$1" "$out"; }
@@ -169,7 +181,7 @@ JOB=$(grep -o '"id": "[0-9a-f]*"' <<<"$BODY" | head -1 | cut -d'"' -f4)
 for i in $(seq 1 60); do sleep 2; req GET /api/jobs/$JOB; grep -q '"state": "running"' <<<"$BODY" || break; done
 grep -q '"state": "done"' <<<"$BODY" && pass "backup job finished" || bad "backup job" "$BODY"
 req GET /api/instances/smoke/backups; want "backup listed" 200 'smoke-'
-BK=$(grep -o 'smoke-[0-9-]*\(-live\)\?\.tar\.gz' <<<"$BODY" | head -1)  # a backup taken while running ends in -live
+BK=$(grep -o 'smoke-[0-9+-]*\(-live\)\?\.tar\.gz' <<<"$BODY" | head -1)  # ends in -live while running; zone may be +0000 (#19)
 CODE=$(curl -s -o "$J.tgz" -w '%{http_code}' -b "$J" "$B/api/instances/smoke/backups/$BK"); [[ $CODE == 200 ]] && tar -tzf "$J.tgz" | grep -q 'smoke/server.properties' && pass "backup downloads and contains the server" || bad "backup download ($CODE)"
 req DELETE /api/instances/smoke/backups/..%2F..%2Fetc%2Fpasswd; want "backup name traversal refused" 400
 req DELETE "/api/instances/smoke/backups/$BK"; want "delete backup" 200
@@ -178,6 +190,8 @@ echo "-- stop"
 req POST /api/instances/smoke/action '{"action":"stop"}'; want "stop accepted" 200
 for i in $(seq 1 60); do sleep 2; req GET /api/instances/smoke; grep -q '"state": "inactive"' <<<"$BODY" && break; done
 grep -q '"state": "inactive"' <<<"$BODY" && pass "server stopped after ~$((i*2))s" || bad "server did not stop"
+grep -q '"ended": "clean"' <<<"$BODY" && pass "the stop reads as clean (#48)" || bad "stop not read as clean" "$(grep -o '"ended": "[^"]*"' <<<"$BODY")"
+req GET /api/instances/smoke/lastrun; want "last run answers (#101)" 200 '"lines"'
 
 echo "-- mods through the UI backend (Modrinth)"
 req GET "/api/instances/smoke/search?q=lithium"; want "search Modrinth" 200 '"source": "modrinth"'
@@ -189,6 +203,13 @@ for i in $(seq 1 30); do sleep 1; req GET /api/jobs/$JOB; grep -q '"state": "run
 grep -q '"state": "done"' <<<"$BODY" && pass "mod installed via job" || bad "install job" "$BODY"
 req POST /api/instances/smoke/mods '{"specs":["x; rm -rf /"]}'; want "shell metacharacters in mod spec refused" 400
 
+echo "-- newer server jar (#27)"
+req GET /api/instances/smoke/newer; want "the newer-jar check answers" 200 '"newer_mc"'
+req GET "/api/versions?type=vanilla&experimental=1"; want "experimental versions can be listed" 200
+grep -qE '"[0-9]+w[0-9]+[a-z]"|-pre[0-9]|-rc[0-9]' <<<"$BODY" && pass "the experimental list has snapshots or pre-releases" || bad "no snapshot in the experimental list"
+req GET "/api/versions?type=vanilla"; want "plain versions" 200
+grep -qE '"[0-9]+w[0-9]+[a-z]"|-pre[0-9]|-rc[0-9]' <<<"$BODY" && bad "a snapshot in the release list" || pass "the release list has releases only"
+
 echo "-- remote control settings are the owner's (MCSrcon)"
 RP=${DATA_DIR}/instance/smoke/server.properties
 su minecraft -s /bin/bash -c "sed -i '/^rcon.password=/d' $RP; echo 'rcon.password=s3cretvalue' >> $RP"
@@ -197,6 +218,12 @@ grep -q 's3cretvalue' <<<"$BODY" && bad "RCON password reaches the web page" || 
 req PUT /api/instances/smoke/properties '{"values":{"enable-rcon":"true"}}'; want "web cannot switch RCON on" 400 'MCSrcon'
 req PUT /api/instances/smoke/properties '{"values":{"rcon.password":"x"}}'; want "web cannot set the RCON password" 400
 req PUT /api/instances/smoke/properties '{"values":{"management-server-enabled":"true"}}'; want "web cannot switch the management server on" 400
+req PUT /api/instances/smoke/properties '{"values":{"management-server-tls-enabled":"false"}}'; want "web cannot switch the management server's TLS off (#75)" 400 'MCSrcon'
+req PUT /api/instances/smoke/properties '{"values":{"management-server-tls-keystore":"/tmp/x.p12"}}'; want "web cannot set the management server's keystore" 400
+su minecraft -s /bin/bash -c "sed -i '/^management-server-tls-keystore-password=/d' $RP; echo 'management-server-tls-keystore-password=k3ystorepw' >> $RP"
+req GET /api/instances/smoke; want "instance details load" 200
+grep -q 'k3ystorepw' <<<"$BODY" && bad "the keystore password reaches the web page" || pass "the keystore password is hidden"
+su minecraft -s /bin/bash -c "sed -i '/^management-server-tls-keystore-password=/d' $RP"
 req PUT /api/instances/smoke/properties '{"values":{"motd":"a enable-rcon=true"}}'; want "a hidden line break in a value is refused" 400
 su minecraft -s /bin/bash -c "sed -i 's/^rcon.password=.*/rcon.password=/' $RP"
 
@@ -207,6 +234,7 @@ grep -qs abcdefghij1234 ${DATA_DIR}/.config/MCS/web.json && bad "a refused key r
 req PUT /api/settings '{"release_check":false}'; want "the release check can be turned off" 200 '"release_check": false'
 req PUT /api/settings '{"release_check":"no"}'; want "a yes/no setting refuses text" 400
 req PUT /api/settings '{"release_check":true}'; want "and turned back on" 200 '"release_check": true'
+req GET /api/settings; want "the page is told the server's time zone (#19)" 200 '"tz": {'
 req GET /api/help; want "the help box gets the text MCShelp prints (#35)" 200 'MCShelp'
 req GET "/api/help?file=../../../etc/passwd"; want "the help route ignores anything in the request" 200 'MCShelp'
 req POST /api/instances '{"name":"../x","agree":true}'; want "bad new-server name refused" 400

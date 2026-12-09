@@ -1,0 +1,31 @@
+#!/bin/bash
+# The .deb's step before its files are removed. dpkg passes remove, upgrade, deconfigure or failed-upgrade.
+#
+# On remove, every server is stopped cleanly first: the usual warning to players, then the world is saved.
+# Then the web page, timers and key broker stop. What was running is written down in $stopped, and installing
+# the package again starts those again (postinst). What starts at boot is left as it is (purge clears it).
+# On upgrade nothing is stopped: dpkg swaps each file for a new one, and a running server keeps the copy it
+# started with until its next restart.
+
+[[ "$1" == remove ]] || exit 0
+# Python's bytecode caches: the root tools (MCSkey and friends, run with sudo) leave __pycache__ folders in the
+# program folder. They aren't the package's files, so dpkg would leave them, and the folder, behind.
+find /opt/magrathea -xdev -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null
+[[ -d /run/systemd/system ]] || exit 0
+stopped=/var/lib/magrathea/stopped-by-remove
+install -d -m 700 /var/lib/magrathea
+systemctl list-units --plain --no-legend --state=active,activating,reloading 'MCS*' 2>/dev/null |
+  awk '{print $1}' | grep -E '^MCS(@[A-Za-z0-9_][A-Za-z0-9._-]*\.service|web\.service|offbox\.timer)$' > "$stopped"
+mapfile -t servers < <(systemctl list-units --plain --no-legend --state=active,activating,reloading \
+  'MCS@*.service' 2>/dev/null | awk '{print $1}')
+# Timers first, so a scheduled backup can't start while the servers stop.
+systemctl stop MCSbackup.timer MCSoffbox.timer 2>/dev/null
+if [[ ${#servers[@]} -gt 0 ]]; then
+  echo "Stopping ${#servers[@]} server(s) cleanly: ${servers[*]}"
+  echo "(each warns its players and saves its world; this can take a couple of minutes)"
+  systemctl stop "${servers[@]}" ||
+    echo "NOTE: a server did not stop cleanly; its log may say why: journalctl -u <unit>" >&2
+fi
+systemctl stop 'MCSinit@*.service' 'MCS@*.socket' MCSweb.service MCScred.socket MCScred.service \
+  MCSbackup.service MCSoffbox.service 2>/dev/null
+exit 0

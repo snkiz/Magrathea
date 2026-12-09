@@ -36,6 +36,7 @@ h2 { font-size: 1.05rem; }
 h3 { font-size: .95rem; }
 .muted { color: var(--muted); }
 .warn-text { color: var(--warn); }
+.bad-text { color: var(--danger); }
 h3.group { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .08em; margin: 16px 0 8px; }
 h2.inline, h3.inline { display: inline; }
 details > summary { cursor: pointer; }
@@ -52,18 +53,6 @@ details > summary { cursor: pointer; }
 .brand { color: var(--text); text-decoration: none; font-weight: 700; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
 .brand i { width: 20px; height: 20px; border-radius: 5px; background: var(--accent); display: inline-block; }
 .spacer { flex: 1; }
-/* The server list is a panel that slides in from the left when the home button is pressed, at every width. */
-.side { background: var(--panel); border-right: 1px solid var(--line); position: fixed; top: var(--top-h); left: 0; bottom: 0; width: min(300px, 85vw); z-index: 32; overflow-y: auto; box-shadow: var(--shadow);
-  visibility: hidden; transform: translateX(-100%); transition: transform .2s, visibility 0s .2s; }
-.shell.side-open .side { visibility: visible; transform: none; transition: transform .2s; }
-.side-in { padding: 12px; }
-.home-link { color: var(--text); text-decoration: none; font-weight: 600; margin-bottom: 8px; }
-.side h3 { color: var(--muted); text-transform: uppercase; font-size: .72rem; letter-spacing: .08em; margin: 4px 8px 8px; }
-.srv { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 10px; border: 0; background: none; border-radius: 8px; cursor: pointer; }
-.srv:hover { background: var(--panel-2); }
-.srv[aria-current="page"] { background: var(--accent-soft); }
-.srv .nm { font-weight: 600; display: block; }
-.srv .sub { color: var(--muted); font-size: .8rem; display: block; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--idle); flex: none; }
 .dot.active { background: var(--ok); }
 .dot.activating, .dot.deactivating, .dot.reloading { background: var(--warn); }
@@ -85,12 +74,34 @@ details > summary { cursor: pointer; }
   .players-btn.icon-btn, .players-close { display: inline-flex; }
 }
 /* home page: a card per server, and a tile to make a new one */
-.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; margin-top: 12px; }
 .srv-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-height: 120px; padding: 16px; text-align: left; font: inherit; color: var(--text); text-decoration: none;
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); cursor: pointer; }
 .srv-card:hover { border-color: var(--accent); }
 .srv-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .srv-card .nm { font-weight: 700; font-size: 1.1rem; overflow-wrap: anywhere; }
+/* a server's card is its quick panel (#64): the name is the link, stretched over the whole card; the buttons sit above it */
+.srv-card.quick { position: relative; cursor: default; gap: 6px; }
+.srv-card.quick:has(.nm:hover) { border-color: var(--accent); }
+.srv-card.quick:hover { border-color: var(--line); }
+.srv-card.quick .nm { color: var(--text); text-decoration: none; flex: 1; min-width: 0; }
+.srv-card.quick .nm::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.srv-card.quick .nm:focus-visible { outline: none; }
+.srv-card.quick .nm:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.srv-card.quick .btn { position: relative; z-index: 1; }
+.qc-top { display: flex; align-items: center; gap: 10px; width: 100%; }
+.qc-top .srv-icon { width: 40px; height: 40px; }
+.qc-line { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; }
+/* the card's players button shows at every width (the header's only shows where the players card folds away) */
+.srv-card .qc-players { display: inline-flex; }
+.qc-chips { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.qc-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.tick-btn { min-width: 6.5rem; }
+/* deleted servers (#77): under the cards, only when there is something in it */
+.deleted-card { margin-top: 20px; }
+.deleted-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.deleted-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.deleted-list code { overflow-wrap: anywhere; }
 .new-tile { align-items: center; justify-content: center; border-style: dashed; box-shadow: none; background: transparent; color: var(--muted); }
 .new-tile .plus { font-size: 2rem; line-height: 1; }
 
@@ -156,7 +167,7 @@ fieldset.field legend { font-weight: 600; font-size: .85rem; margin-bottom: 4px;
 .dock.folded { opacity: 0; transform: translate(25%, -70vh) scale(.15); pointer-events: none; visibility: hidden; transition: opacity .4s, transform .4s, visibility 0s .4s; }
 .narrow-only { display: none; }
 .home-btn { display: flex; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .dock, .dock.folded, .side, .shell.side-open .side, .players, .shell.players-open .players { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .dock, .dock.folded, .players, .shell.players-open .players { transition: none; } }
 .dock .card { margin: 0; box-shadow: 0 8px 30px rgba(0,0,0,.25); }
 #toasts { position: fixed; top: calc(var(--top-h) + 12px); right: 16px; display: grid; gap: 8px; z-index: 40; max-width: min(92vw, 380px); }
 .toast { padding: 10px 14px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -194,6 +205,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-fill); 
 .notice.warn { border-color: var(--warn); }
 .notice .grow { overflow-wrap: anywhere; }
 @media (max-width: 760px) { .icon-btn .lbl { display: none; } .icon-btn { padding: 6px 8px; } }
+.players-btn .lbl { display: inline; }  /* it carries the player count ("3 / 20"), so it never shrinks to the icon */
+.btn.players-btn { border-radius: 99px; }  /* a button that is also an indicator, so it takes the state badge's pill shape (Corey, 2026-12-07) */
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .foot { grid-column: 1 / -1; padding: 14px 16px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .foot p { margin: 0 0 4px; max-width: 80ch; }
@@ -284,17 +297,15 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
   align-items: center; gap: 4px 12px; margin: -20px 0 0; padding: 14px 0 10px; background: var(--bg); border-bottom: 1px solid var(--line); }
 .srv-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 8px;
   background: var(--panel-2); border: 1px solid var(--line); image-rendering: pixelated; }  /* 64 x 64 icon, shown at 40 */
+/* with an icon: the picture fills the tile and the border shows the state, in the dot's colours (#63) */
+.srv-icon.has-img { border-width: 3px; overflow: hidden; border-color: var(--idle); }
+.srv-icon.has-img img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+.srv-icon.has-img.active { border-color: var(--ok); }
+.srv-icon.has-img.activating, .srv-icon.has-img.deactivating, .srv-icon.has-img.reloading { border-color: var(--warn); }
+.srv-icon.has-img.failed { border-color: var(--danger); }
 .srv-head .srv-stats { grid-column: 2 / -1; margin-top: 0; }  /* under the name, out to the right edge */
-.srv-head .on-wide { display: none; }
 /* above the phone layout there is room for the bigger icon, beside both lines */
 @media (min-width: 801px) { .srv-icon { width: 48px; height: 48px; grid-row: span 2; } }
-@media (min-width: 1101px) {  /* wide: the players card is always open and shows who is online */
-  .srv-head .on-narrow { display: none; }
-  .srv-head .on-wide { display: inline; }
-  /* the players card shows no count (the server does not answer status pings): keep the status text here instead */
-  .srv-layout:has(#players .pcount:empty) .srv-head .on-narrow { display: inline; }
-  .srv-layout:has(#players .pcount:empty) .srv-head .on-wide { display: none; }
-}
 .srv-name { overflow-wrap: anywhere; }
 .srv-stats { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 4px; }
 .srv-stats > .badge { margin-left: auto; }  /* the state sits at the right end of the line */
@@ -303,10 +314,22 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
 .srv-jar { margin-top: 8px; overflow-wrap: anywhere; }
 .srv-main > .tabs { margin-top: 4px; }  /* the tabs sit close under the version line */
 .fill-chip { border-style: dashed; }  /* fills the command box instead of sending */
+/* the console's top line: when this run started, and the Last run button (#101) */
+.con-bar { margin-bottom: 8px; align-items: center; }
+.warn-btn { color: var(--warn); border-color: var(--warn); }
+.lastrun { margin-bottom: 10px; }
+.lastrun .row { margin-bottom: 6px; align-items: center; }
+.console.last { height: 220px; opacity: .9; }
 /* machine-wide stats in the top bar, at the right before the buttons: two rows of two, small */
 .sys-stats { display: grid; grid-template-columns: auto auto; gap: 0 14px; margin-right: 8px; font-size: .72rem; line-height: 1.35; white-space: nowrap; }
+/* the server's clock, left of the machine stats (#18); a phone has no room for it, the backups tab still names the zone */
+.sys-clock { font-size: .8rem; color: var(--muted); white-space: nowrap; margin-right: 6px; }
+@media (max-width: 600px) { .sys-clock { display: none; } }
+/* the smallest phones: the machine's numbers need the room, so the name shrinks to its square (still the home link) */
+@media (max-width: 430px) { .brand-word { display: none; } }
 @media (max-width: 760px) { .sys-stats { gap: 0 8px; font-size: .66rem; margin-right: 0; } .topbar { gap: 6px; padding: 0 10px; } }
 .srv-controls .note { margin: 10px 0 0; }
+.srv-ended { margin-top: 4px; }
 /* AutoStart and Proxy stacked beside the Start/Restart/Stop buttons, same width so they line up */
 .status-stack { display: inline-grid; gap: 2px; margin-left: auto; }  /* right end of the row */
 .status-chip { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; color: var(--muted); white-space: nowrap; }  /* text, not a button */
@@ -327,4 +350,19 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
   .main { padding-bottom: 0; }  /* the console fills the window down to the footer, with no extra scroll */
   /* On a server's page the footer stays under the left column, and the players card keeps the full height beside it. */
   .shell:has(#players) .foot { margin-right: 360px; border-right: 1px solid var(--line); }
+}
+
+/* Scrollbars like the tab indicator (Corey, 2026-12-08): a 3px accent-coloured thumb on a clear track, shown only
+   while the pointer is over what scrolls. Chrome, Edge and Safari use the ::-webkit-scrollbar rules, which allow the 3px.
+   Firefox only has the standard properties (no exact width, so "thin"); they're kept from the others because newer
+   Chrome would let them win over the 3px. The console is dark in both modes, so its thumb uses the console's light blue. */
+::-webkit-scrollbar { width: 3px; height: 3px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: transparent; border-radius: 3px; }
+:hover::-webkit-scrollbar-thumb { background: var(--accent); }
+.console:hover::-webkit-scrollbar-thumb, .joblog:hover::-webkit-scrollbar-thumb { background: var(--con-chat); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  :hover { scrollbar-color: var(--accent) transparent; }
+  .console:hover, .joblog:hover { scrollbar-color: var(--con-chat) transparent; }
 }

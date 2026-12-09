@@ -2,7 +2,7 @@
 /* MCS web UI. No dependencies. All text goes in via textContent, never innerHTML. */
 
 const $app = document.getElementById("app");
-const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {}, jobs: [] };
+const state = { servers: [], current: null, tab: "console", settings: {}, es: null, poll: null, pending: {}, jobs: [], machine: null };
 
 /* ---------- helpers ---------- */
 function h(tag, attrs, ...kids) {
@@ -107,9 +107,10 @@ async function boot() {
   await refreshServers();
   route();
   refreshNotices();
+  refreshMachine();
   clearInterval(state.poll);
   let tick = 0;
-  state.poll = setInterval(() => { if (!document.hidden) { applySeason(); refreshServers(); if (++tick % 8 === 0) refreshNotices(); } }, 4000);
+  state.poll = setInterval(() => { if (!document.hidden) { applySeason(); refreshServers(); refreshMachine(); if (++tick % 8 === 0) refreshNotices(); } }, 4000);
 }
 
 /* Project links: plain links to other sites, opened in a new tab. Nothing is loaded from them, and noreferrer
@@ -129,17 +130,16 @@ const footer = () => h("footer", { class: "foot" },
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
-      h("button", { class: "brand home-btn", id: "homebtn", "aria-label": "Magrathea: server list", "aria-expanded": "false", "aria-controls": "side", onclick: () => toggleSide() }, h("i"), "Magrathea"),
-      /* The whole machine at a glance (#18). Placeholders for now: the server side does not report these yet. */
+      /* The home page is the server list at every width (Corey, 2026-12-07): the name takes you there. */
+      h("a", { class: "brand home-btn", id: "homebtn", href: "#/", "aria-label": "Magrathea: all servers" }, h("i"), h("span", { class: "brand-word" }, "Magrathea")),
+      /* The whole machine at a glance (#18): the server's clock, then memory, swap, disk and load. Filled by renderMachine. */
       h("span", { class: "spacer" }),
+      h("div", { class: "sys-clock", id: "sysclock", title: "The time on the server computer" }),
       h("div", { class: "sys-stats", id: "sysstats", "aria-label": "This machine" },
-        [["RAM", "Free memory on this machine"], ["Swap", "Swap in use"], ["Disk", "Free space on the disk that holds the servers"],
-         ["Load", "Load average over 1, 5 and 15 minutes, as in top or htop"]].map(([label, title]) =>
-          h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " –"))),
+        ["RAM", "Swap", "Disk", "Load"].map((label) => h("span", { class: "stat", "data-stat": label }, h("span", { class: "muted" }, label), " –"))),
       h("button", { class: "btn small notice-btn", id: "noticebtn", hidden: true, "aria-haspopup": "true", onclick: () => { noticeUi.open = !noticeUi.open; renderNotices(); } }),
       iconBtn("settings", "Settings", { onclick: openSettings }),
       iconBtn("signout", "Sign out", { onclick: async () => { await api("POST", "/api/logout", {}); location.hash = ""; showLogin(); } })),
-    h("nav", { class: "side", id: "side", "aria-label": "Servers" }),
     h("main", { class: "main", id: "main" }),
     h("div", { class: "notices", id: "notices", role: "status", hidden: true }),
     footer()));
@@ -148,9 +148,6 @@ function buildShell() {
     /* Ask where the click started, not where its target is now: the button redraws its own label, which detaches what was clicked. */
     document.addEventListener("click", (e) => { if (noticeUi.open && !e.composedPath().some((el) => el.id === "notices" || el.id === "noticebtn")) { noticeUi.open = false; renderNotices(); } });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && noticeUi.open) { noticeUi.open = false; renderNotices(); } });
-    /* the server list closes the same ways */
-    document.addEventListener("click", (e) => { if (sideOpen() && !e.composedPath().some((el) => el.id === "side" || el.id === "homebtn")) toggleSide(false); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideOpen()) toggleSide(false, true); });
     /* and so does the players panel, where it is a panel (narrow screens) */
     document.addEventListener("click", (e) => { if (playersOpen() && !e.composedPath().some((el) => el.id === "players" || el.id === "playersbtn")) togglePlayers(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && playersOpen()) togglePlayers(false, true); });
@@ -204,17 +201,55 @@ function fillRunNote(el = document.getElementById("runnote")) {
     h("button", { class: "btn small", onclick: pendingNotices().find((n) => n.server === name).action.fn }, "Restart now")));
 }
 
-/* ---------- the server list: a panel that opens from the home button, at every width ----------
-   The home page shows the servers as cards; the panel is the quick way to jump between them from anywhere. */
-const sideOpen = () => !!document.querySelector(".shell.side-open");
-function toggleSide(open = !sideOpen(), refocus = false) {
-  const shell = document.querySelector(".shell"), btn = document.getElementById("homebtn");
-  if (!shell || !btn) return;
-  shell.classList.toggle("side-open", open);
-  btn.setAttribute("aria-expanded", String(open));
-  if (open) { const first = document.querySelector('#side .srv[aria-current="page"], #side .srv, #side button'); if (first) first.focus(); }
-  else if (refocus) btn.focus();
+/* ---------- the server's icon (#63) ----------
+   server-icon.png when the server has a real 64 x 64 one, with its border in the state's colour (Corey, 2026-12-07); the state's
+   word is always beside it, so colour is never the only clue. Without one, the plain tile with the state dot, as before. */
+function srvIcon(s) {
+  if (!s.icon) return h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state }));
+  return h("span", { class: "srv-icon has-img " + s.state, "aria-hidden": "true" },
+    h("img", { src: `/api/instances/${encodeURIComponent(s.name)}/icon?v=${s.icon}`, alt: "", width: "64", height: "64" }));
 }
+
+/* ---------- the machine at a glance (#18) ---------- */
+async function refreshMachine() {
+  try { state.machine = await api("GET", "/api/machine"); } catch { return; }
+  renderMachine();
+  const cur = state.servers.find((s) => s.name === state.current);
+  if (cur) updateHeader(cur);
+  else if (!state.current) renderHome();
+}
+/* The server's clock, hours and minutes, with its zone (#18, #19). */
+function clockText() {
+  const tz = state.settings.tz || {}, now = new Date(), parts = { hour: "2-digit", minute: "2-digit" };
+  if (tz.name) {
+    try { return now.toLocaleTimeString(undefined, { ...parts, timeZone: tz.name, timeZoneName: "short" }); } catch { /* fall through */ }
+  }
+  if (typeof tz.offset !== "number") return now.toLocaleTimeString(undefined, parts);
+  return `${new Date(now.getTime() + tz.offset * 60000).toLocaleTimeString(undefined, { ...parts, timeZone: "UTC" })} ${tz.abbr || ""}`.trim();
+}
+function renderMachine() {
+  const clock = document.getElementById("sysclock"), box = document.getElementById("sysstats"), m = state.machine;
+  if (clock) clock.textContent = clockText();
+  if (!box || !m) return;
+  const set = (label, value, title, cls = "") => {
+    const el = box.querySelector(`[data-stat="${label}"]`);
+    if (!el) return;
+    el.className = "stat " + cls; el.title = title;
+    el.replaceChildren(h("span", { class: "muted" }, label), " ", value);
+  };
+  set("RAM", fmtBytes(m.mem_available), `${fmtBytes(m.mem_available)} of ${fmtBytes(m.mem_total)} memory free on this machine`);
+  set("Swap", m.swap_total ? fmtBytes(m.swap_used) : "none", m.swap_total ? `${fmtBytes(m.swap_used)} of ${fmtBytes(m.swap_total)} swap in use` : "This machine has no swap");
+  set("Disk", fmtBytes(m.disk_free), `${fmtBytes(m.disk_free)} of ${fmtBytes(m.disk_total)} free on the disk that holds the servers and backups` +
+    (m.disk_low ? ". Getting full: see the notice." : ""), m.disk_low ? "warn-text" : "");
+  if (m.load) {
+    /* The 5-minute average, coloured by the last minute (Corey, PR #97): busy from 70% of the cores, overloaded from all of them. */
+    const per = m.load[0] / (m.cpus || 1);
+    set("Load", m.load[1].toFixed(2), `Load average ${m.load.map((x) => x.toFixed(2)).join(", ")} over 1, 5 and 15 minutes, as in top or htop, on ${m.cpus} cores.` +
+      (per >= 1 ? " Overloaded in the last minute." : per >= 0.7 ? " Busy in the last minute." : ""), per >= 1 ? "bad-text" : per >= 0.7 ? "warn-text" : "");
+  }
+}
+/* How much room a server's folder takes, as last counted (null until the first count is in). */
+const folderSize = (name) => state.machine && state.machine.sizes ? state.machine.sizes[name] ?? null : null;
 
 /* ---------- notices: a button in the header that opens a list of things the owner should hear about ---------- */
 const noticeUi = { open: false, list: [], seen: new Set(), wired: false };
@@ -225,7 +260,8 @@ const WEEK = 7 * 24 * 3600 * 1000;
    - Warnings are acknowledged with "I understand". A nearly full backup drive only gets worse, so it comes back after a week.
    - Info is just information: "Got it" hides it. The off-box nudge is the exception: it comes back after a week, because it is there for a reason.
    Hidden notices are remembered in this browser only; Settings can bring them back. */
-const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK };
+/* Memory and disk on this machine change with time, so "I understand" lasts a week there too. */
+const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK, "machine:memory": WEEK, "machine:disk": WEEK };
 function noticeRule(n) {
   if (n.job) return null;
   if (n.id.startsWith("pending:")) return { why: "Goes away after the restart." };
@@ -278,78 +314,139 @@ function renderNotices() {
       n.link ? h("a", { class: "btn small", href: n.link, target: "_blank", rel: "noopener noreferrer" }, "Release notes") : null,
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
-      n.server && n.tab ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
+      n.server && n.tab === "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showLastRun(n.server); } }, "Show the last run") : null,
+      n.server && n.tab && n.tab !== "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
 }
 
 async function refreshServers() {
   try { state.servers = await api("GET", "/api/instances"); } catch { return; }
   prunePending();
-  renderSide();
   const cur = state.servers.find((s) => s.name === state.current);
-  if (cur) updateHeader(cur);
+  if (cur) { updateHeader(cur); if (state.tab === "console" && state.consoleRun != null && cur.run !== state.consoleRun) reopenConsole(cur); }
   else if (!state.current) renderHome();
 }
 
 /* A Velocity proxy (#88) has no world, whitelist or server.properties: players pass through it to game servers. */
 const portText = (s) => s.port ? `port ${s.port}` : "port not set (see velocity.toml)";
-const kindText = (s) => s.type ? `${s.type} ${s.mc}` : s.proxy ? "Velocity proxy, no jar yet" : s.configured ? "version not recorded" : "no server jar yet";
+const kindText = (s) => s.type && s.mc ? `${s.type} ${s.mc}` : s.proxy ? "Velocity proxy, no jar yet" : s.configured ? "version not recorded" : "no server jar yet";
 const PAPERMC = ["paper", "folia", "velocity"];
 
-/* ---------- home: one card per server, and a tile to make a new one ---------- */
+/* ---------- home: one card per server, and a tile to make a new one ----------
+   Each card is a quick panel for its server (#64): icon, state, players, memory, disk, version and port, the same
+   indicators as the server's header, and Start / Restart / Stop, with the tick rate on request. The card's name is
+   the link to the server's page, stretched over the card, so a click anywhere but a button opens the server. */
+const tickShown = {};  // server name -> { text, until }: the last tick-rate answer, shown on its button for a while
+const TICK_SHOW_MS = 15000;
 function renderHome() {
   const main = document.getElementById("main");
   if (!main) return;
-  const sig = JSON.stringify(state.servers.map((s) => [s.name, s.state, s.status_text, s.type, s.mc, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]));
+  const now = Date.now();
+  const sig = JSON.stringify([state.servers.map((s) => [s.name, s.state, s.online, s.max_players, s.type, s.mc, s.port, s.enabled, s.icon, s.ended, s.restarts,
+    s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0, Math.round((folderSize(s.name) || 0) / 5e7)]),
+    Object.entries(tickShown).filter(([, t]) => t.until > now), state.deleted]);
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
   main.dataset.home = sig;
-  const card = (s) => {
-    const up = s.state === "active";
-    const bits = [kindText(s), portText(s)];
-    if (up && s.memory) bits.push(fmtBytes(s.memory) + " RAM");
-    return h("a", { class: "srv-card", href: `#/s/${encodeURIComponent(s.name)}/console` },
-      h("span", { class: "nm" }, s.name),
-      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), up && s.status_text ? s.status_text : s.state),
-      h("span", { class: "muted small" }, bits.join(" · ")));
-  };
   main.replaceChildren(...[h("h1", {}, "Servers"),
     state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
-    h("div", { class: "home-grid" }, ...state.servers.map(card),
-      h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server")))].filter(Boolean));
+    h("div", { class: "home-grid" }, ...state.servers.map(homeCard),
+      h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server"))),
+    proxyCard(), deletedCard()].filter(Boolean));
 }
 
-function renderSide() {
-  const side = document.getElementById("side");
-  if (!side) return;
-  const sig = JSON.stringify([state.current, state.servers.map((x) => [x.name, x.state, x.type, x.mc])]);
-  if (side.dataset.sig === sig) return;
-  side.dataset.sig = sig;
-  side.replaceChildren(h("div", { class: "side-in" }, h("a", { class: "srv home-link", href: "#/", "aria-current": state.current ? false : "page" }, "All servers"), h("h3", {}, "Servers"),
-    ...state.servers.map((s) => h("button", { class: "srv", "aria-current": s.name === state.current ? "page" : false, onclick: () => { location.hash = `#/s/${s.name}/${state.tab}`; } },
-      h("span", { class: "dot " + s.state }),
-      h("span", {}, h("span", { class: "nm" }, s.name), h("span", { class: "sub" }, kindText(s))))),
-    h("button", { class: "btn small", onclick: openCreate }, "+ New server")));
+/* ---------- the proxy (Velocity milestone) ----------
+   A place kept for a card like Deleted servers: what the proxy fronts, and its state. What goes in it is to be
+   decided with the Velocity work (Corey, 2026-12-07). Hidden until then, like the Proxy indicator. */
+function proxyCard() {
+  return null;
+}
+
+/* ---------- deleted servers (#77) ----------
+   Only shown when MCSdelete has left at least one final backup. Restore puts the server back under its old name;
+   deleting the final backup for good stays on the server computer, where it asks for the folder's name typed. */
+async function refreshDeleted() {
+  try { state.deleted = await api("GET", "/api/deleted"); } catch { return; }
+  if (!state.current) renderHome();
+}
+function deletedCard() {
+  const list = state.deleted || [];
+  if (!list.length) return null;
+  return h("section", { class: "card deleted-card", "aria-label": "Deleted servers" },
+    h("h2", {}, "Deleted servers"),
+    h("p", { class: "muted small" }, "MCSdelete keeps one final backup of each server it deletes. Restoring puts the server back, stopped, under its old name. The final backup stays here until you remove it."),
+    h("ul", { class: "deleted-list" }, ...list.map((d) => {
+      const why = d.exists ? `A server called ${d.name} exists now, so this can't be restored over it.` : !d.restorable ? "This folder does not hold exactly one final backup, so it is left alone." : null;
+      return h("li", {},
+        h("div", { class: "grow" }, h("strong", {}, d.name), h("span", { class: "muted small" }, ` deleted ${d.deleted ? fmtTime(d.deleted) : "(date unknown)"} · ${fmtBytes(d.size)}`),
+          why ? h("div", { class: "small warn-text" }, why) : null,
+          h("div", { class: "muted small" }, "Remove for good, on the server computer: ", h("code", { class: "mono" }, `MCSdelete backups ${d.folder}`))),
+        h("button", { class: "btn small", disabled: !!why, onclick: () => restoreDeleted(d) }, "Restore"));
+    })));
+}
+function restoreDeleted(d) {
+  if (!confirm(`Put ${d.name} back as it was when it was deleted?\n\nIt comes back stopped, with start at boot off. Its final backup stays in the Deleted servers list until you remove it.`)) return;
+  startJob(api("POST", `/api/deleted/${encodeURIComponent(d.folder)}/restore`, { confirm: true }), () => { refreshDeleted(); refreshServers(); });
+}
+function homeCard(s) {
+  const up = s.state === "active", busy = ["activating", "deactivating"].includes(s.state);
+  const size = folderSize(s.name);
+  const stats = [up && s.memory ? `RAM ${fmtBytes(s.memory)}` : null, size != null ? `Disk ${fmtBytes(size)}` : null].filter(Boolean);
+  const version = [kindText(s), portText(s)];
+  /* Same plain indicator as the header (#48); the proxy one is hidden until Velocity support is in. */
+  const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
+  /* Short, so they fit beside AutoStart (and Proxy, later) on a full card; the title and the notice say the rest. */
+  const note = s.restarts > 0 && isUp(s) ? h("span", { class: "tag warn", title: "It stopped unexpectedly and systemd restarted it. The console's Last run shows what happened." }, "crashed")
+    : s.state === "inactive" && s.ended && s.ended !== "clean" ? h("span", { class: "tag warn", title: "The last run was forced to stop, so the world may not be fully saved." }, "forced stop") : null;
+  const tick = tickCommand(s);
+  const shown = tickShown[s.name] && tickShown[s.name].until > Date.now() ? tickShown[s.name].text : null;
+  return h("div", { class: "srv-card quick" },
+    h("div", { class: "qc-top" }, srvIcon(s),
+      h("a", { class: "nm", href: `#/s/${encodeURIComponent(s.name)}/console` }, s.name),
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" ? "running" : s.state)),
+    /* second line: memory and disk, with the same players button as the server header at the right end. It opens the
+       server with its players panel out (Corey, 2026-12-07). */
+    h("div", { class: "qc-line" }, h("span", { class: "small grow" }, stats.join(" · ")),
+      (() => { const b = playersBtn(s, () => { state.openPlayers = s.name; location.hash = `#/s/${encodeURIComponent(s.name)}/console`; });
+        b.removeAttribute("id"); b.removeAttribute("aria-controls"); b.removeAttribute("aria-expanded"); b.classList.add("qc-players"); return b; })()),
+    h("span", { class: "muted small" }, version.join(" · ")),
+    h("div", { class: "qc-chips" }, boot, note),
+    h("div", { class: "qc-btns" },
+      h("button", { class: "btn small primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
+      h("button", { class: "btn small", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
+      h("button", { class: "btn small danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
+      tick ? h("button", { class: "btn small tick-btn", disabled: !up, "aria-live": "polite", title: `Asks the server how fast it is ticking (sends "${tick}" to its console)`,
+        onclick: (e) => askTick(s, e.currentTarget) }, shown || "Tick rate") : null));
+}
+/* Ask once, on request (Corey, 2026-12-07): a timer would put a command in the console and the log every few seconds.
+   The answer stays on the button for 15 seconds, then it goes back to its label. */
+async function askTick(s, btn) {
+  btn.disabled = true; btn.textContent = "Asking…";
+  let text;
+  try { text = (await api("POST", `/api/instances/${encodeURIComponent(s.name)}/tick`, {})).text; } catch (e) { text = "No answer"; toast(e.message, true); }
+  tickShown[s.name] = { text, until: Date.now() + TICK_SHOW_MS };
+  const again = () => { const main = document.getElementById("main"); if (main && !state.current) { delete main.dataset.home; renderHome(); } };
+  again();
+  setTimeout(again, TICK_SHOW_MS + 100);
 }
 
 /* ---------- routing ---------- */
-function stopStreams() { if (state.es) { state.es.close(); state.es = null; } }
+function stopStreams() { if (state.es) { state.es.close(); state.es = null; } state.consoleRun = null; }
 
 function route() {
   const main = document.getElementById("main");
   if (!main) return;
   stopStreams();
-  if (sideOpen()) toggleSide(false);  // a server was picked from the list
   if (playersOpen()) togglePlayers(false);
   const m = location.hash.match(/^#\/s\/([^/]+)(?:\/([a-z]+))?/);
   if (!m) {
-    state.current = null; renderSide();
+    state.current = null;
     delete main.dataset.home;
     renderHome();
+    refreshDeleted();
     return;
   }
   state.current = decodeURIComponent(m[1]);
   state.tab = m[2] || "console";
   delete main.dataset.home;
-  renderSide();
   renderServer();
 }
 
@@ -373,18 +470,22 @@ function renderServer() {
   if (!keep) fillPlayers(s);
   updateHeader(s);
   ({ console: tabConsole, settings: tabSettings, mods: tabMods, files: tabFiles, backups: tabBackups, logs: tabLogs }[state.tab] || tabConsole)(body, s);
+  /* From a home card's players button: open the players panel too, where it is a fold (narrower windows). */
+  if (state.openPlayers === s.name) { state.openPlayers = null; if (!playersOpen() && matchMedia("(max-width: 1100px)").matches) togglePlayers(true); }
 }
 
 /* The server page header. Two parts:
    - the title bar (#head): the server's icon, its name and state, and a line with memory and disk use under the name.
      It stays at the top while the page scrolls, so the server's name and state are always in sight.
-   - the controls (#controls): Start, Restart, Stop on one row with start-at-boot and proxy status, and a line under them
+   - the controls (#controls): Start, Restart, Stop on one row with start-at-boot status, and a line under them
      with the version, jar and port. These scroll away with the page.
-   Drawn first, hooked up after: the icon (#63), disk use (#18) and proxy status (Velocity) are placeholders for now. */
+   Disk is the server folder's size, counted in the background once a minute (#18). */
 function updateHeader(s) {
   const head = document.getElementById("head"), controls = document.getElementById("controls");
   if (!head || !controls) return;
-  const sig = JSON.stringify([s.name, s.state, s.status_text, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0]);
+  const size = folderSize(s.name), m = state.machine;
+  const sig = JSON.stringify([s.name, s.state, s.online, s.max_players, s.result, s.enabled, s.type, s.mc, s.jar, s.port, s.icon, s.ended, stuckFor(s), s.state === "active" ? Math.round((s.memory || 0) / 5e7) : 0,
+    size == null ? null : Math.round(size / 5e7), m ? Math.round(m.disk_free / 1e9) : null]);
   if (head.dataset.sig === sig) return;  // unchanged: leave the DOM alone so clicks are not lost
   head.dataset.sig = sig;
   const busy = ["activating", "deactivating"].includes(s.state);
@@ -392,24 +493,22 @@ function updateHeader(s) {
   /* one figure in the stats line: a quiet label, then the value */
   const stat = (label, value, title) => h("span", { class: "stat", title }, h("span", { class: "muted" }, label), " ", value);
   head.replaceChildren(
-    /* Placeholder for server-icon.png (#63): a blank tile with the state dot, which stays as the fallback. */
     /* top row: icon, name, Players button (narrow screens only) */
-    h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state })),
+    srvIcon(s),
     h("h1", { class: "srv-name" }, s.name),
-    iconBtn("players", "Players", { id: "playersbtn", class: "btn small icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick: () => togglePlayers() }),
-    /* second row, under the name: memory and disk, with the state (or "3 players online") at the right end */
+    /* The Players button (narrow screens) shows how many are on, "3 / 20", once the server has said (Corey, 2026-12-07). */
+    playersBtn(s),
+    /* second row, under the name: memory and disk, with the state at the right end */
     h("div", { class: "srv-stats small" },
       stat("RAM", up && s.memory ? fmtBytes(s.memory) : "–", up ? "Memory the server is using now" : "Shown while the server runs"),
-      stat("Disk", "–", "Coming soon: how much room the server's folder takes, and what is left on the disk"),
-      /* On wide screens the players card shows who is online (#54), so the badge there says only the state. */
-      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }),
-        up && s.status_text ? [h("span", { class: "on-narrow" }, s.status_text), h("span", { class: "on-wide" }, "running")] : s.state)));
+      stat("Disk", fmtBytes(size), size == null ? "Counting how much room the server's folder takes…" :
+        `The server's folder takes ${fmtBytes(size)}` + (m ? `. ${fmtBytes(m.disk_free)} left on the disk.` : ".") + " Backups are not counted here."),
+      /* The state only, the same at every width: the player count is on the Players button and the players card. */
+      h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), up ? "running" : s.state)));
   /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
      is in the Help box. These two are plain indicators, not buttons. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
-  /* Placeholder until Velocity support: no server is behind a proxy yet. */
-  /* A proxy itself is never behind one, so it gets no chip. */
-  const proxy = s.proxy ? null : h("span", { class: "status-chip" }, h("span", { class: "dot inactive" }), "Proxy Off");
+  /* The Proxy indicator comes back with "behind local proxy" (#89) (Corey, 2026-12-07: hidden until then, not a dead "Off"). */
   const bits = [kindText(s)];
   /* Later: when Geyser/Floodgate is on, its version goes here too (comes with the Geyser work). */
   bits.push(portText(s));
@@ -418,11 +517,37 @@ function updateHeader(s) {
       h("button", { class: "btn primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
       h("button", { class: "btn", disabled: !up && !busy, onclick: () => serverAction(s.name, "restart") }, "Restart"),
       h("button", { class: "btn danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"),
-      h("span", { class: "status-stack" }, boot, proxy)),
+      h("span", { class: "status-stack" }, boot)),
     h("div", { class: "muted small srv-jar" }, bits.join(" · ")));
+  const end = endNote(s);
+  if (end) controls.append(end);
+  if (stuckFor(s)) controls.append(h("div", { class: "note warn" }, `Still starting after ${stuckFor(s)} minutes, which is longer than usual. `,
+    h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". systemd gives up at 5 minutes and stops it."));
   if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
   fitConsole();  // the header can change height (the failed note), which moves the console
 }
+
+/* "3 / 20", or null while it isn't known (stopped, just started, or the server doesn't answer status pings). */
+const playerCount = (s) => s.online == null ? null : `${s.online}${s.max_players ? " / " + s.max_players : ""}`;
+function playersBtn(s, onclick = () => togglePlayers()) {
+  const n = playerCount(s);
+  /* Primary-styled (and pinstriped in the Christmas theme): it shows something and takes you somewhere (Corey, 2026-12-07). */
+  const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small primary icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick });
+  if (n) { b.setAttribute("aria-label", `Players: ${s.online} on now${s.max_players ? " of " + s.max_players : ""}`); b.title = b.getAttribute("aria-label"); }
+  return b;
+}
+
+/* How the last run ended (#48), shown while the server is stopped. Only a clean exit says the world was saved:
+   a forced stop or an error code says it may not be. A failed run has its own note below, so it gets none here. */
+function endNote(s) {
+  if (s.state !== "inactive" || !s.ended) return null;
+  if (s.ended === "clean") return h("div", { class: "muted small srv-ended" }, "Last run stopped cleanly. The world was saved.");
+  const how = s.ended.startsWith("signal:") ? `was forced to stop (signal ${s.ended.slice(7)})` : `exited with error code ${s.ended.slice(5)}`;
+  return h("div", { class: "note warn" }, `The last run ${how}, so the world may not be fully saved. `,
+    h("a", { href: `#/s/${s.name}/console` }, "Its last lines are in the console"), ".");
+}
+/* Whole minutes a server has been starting, from 2 minutes on (Corey, 2026-12-07); 0 before that or when it isn't starting. */
+const stuckFor = (s) => s.starting_for != null && s.starting_for >= 120 ? Math.floor(s.starting_for / 60) : 0;
 
 async function serverAction(name, action) {
   if (action === "start" || action === "restart") {  // caution tape: say what is wrong before a start that will probably fail
@@ -450,14 +575,60 @@ function lineClass(t) {
    players panel, so the console chips leave them out. From memory, not checked against each version: Paper has its own
    "tps"; vanilla and Fabric have "tick query" from Minecraft 1.20.3 on, and nothing before. */
 function tickCommand(s) {
-  if (s.type === "paper") return "tps";
+  if (s.type === "paper" || s.type === "folia") return "tps";
+  if (s.proxy) return null;  /* Velocity has no tick rate: it passes players along, it runs no world */
   const [major, minor = 0, patch = 0] = String(s.mc || "").split(".").map((n) => parseInt(n, 10) || 0);
   const newEnough = major > 1 || (major === 1 && (minor > 20 || (minor === 20 && patch >= 3)));  // year versions (26.1) count
   return s.type && newEnough ? "tick query" : null;
 }
 
+/* ---------- the console shows one run at a time (#101) ----------
+   Each start of the server is a new run, and the console starts clean with it. When the server starts again (by hand,
+   or by itself after a crash) the page sees the new run and opens the console afresh. "Last run" shows the end of the
+   run before, so the crash that caused an automatic restart is one click away. */
+function reopenConsole(s) {
+  const body = document.getElementById("tabbody");
+  if (!body || state.tab !== "console") return;
+  stopStreams(); body.replaceChildren(); tabConsole(body, s);
+}
+/* From the crash notice: go to the server's console with the last run open. */
+function showLastRun(name) {
+  state.openLast = name;
+  const hash = `#/s/${encodeURIComponent(name)}/console`;
+  if (location.hash === hash) reopenConsole(liveServer(name)); else location.hash = hash;
+}
+/* The crash notice for this run, if there is one, is done with once the last run has been looked at. */
+function lastRunSeen(s) {
+  const n = noticeUi.list.find((x) => x.server === s.name && x.id.startsWith("crash:"));
+  if (n) { dismiss(n.id); refreshNotices(); }
+}
+
 function tabConsole(body, s) {
+  state.consoleRun = s.run || "";
   const log = h("div", { class: "console", tabindex: "0", role: "log", "aria-label": "Server console" });
+  /* Above the console: when this run started, and the Last run button. Tinted, with a word, after a crash restart. */
+  const crashed = s.restarts > 0 && isUp(s);
+  const lastBox = h("div", { class: "lastrun", hidden: true });
+  const lastBtn = h("button", { class: "btn small" + (crashed ? " warn-btn" : ""), disabled: !s.has_last_run, "aria-expanded": "false",
+    title: s.has_last_run ? "The end of the run before this one" : "There is no earlier run to show yet" }, crashed ? "Last run (crashed)" : "Last run");
+  async function toggleLast(open = lastBox.hidden) {
+    lastBtn.setAttribute("aria-expanded", String(open));
+    lastBox.hidden = !open;
+    if (!open) { fitConsole(); return; }
+    lastBox.replaceChildren(h("p", { class: "muted small" }, "Loading…"));
+    try {
+      const r = await api("GET", `/api/instances/${encodeURIComponent(s.name)}/lastrun`);
+      const pre = h("div", { class: "console last", tabindex: "0", role: "log", "aria-label": "The last run's console" },
+        ...(r.lines.length ? r.lines.map((t) => h("span", { class: "cl " + lineClass(t) }, t + "\n")) : [h("span", { class: "cl dim" }, "Nothing was kept from that run. The journal may have been cleared, or this machine keeps it only until a restart.\n")]));
+      lastBox.replaceChildren(h("div", { class: "row" }, h("span", { class: "muted small grow" }, (r.started ? `The run before, started ${fmtTime(r.started)}` : "The run before") + (r.lines.length ? `: its last ${r.lines.length} lines` : "")),
+        h("button", { class: "btn small", onclick: () => toggleLast(false) }, "Close")), pre);
+      pre.scrollTop = pre.scrollHeight;
+      lastRunSeen(s);
+    } catch (e) { lastBox.replaceChildren(h("p", { class: "note warn" }, e.message)); }
+    fitConsole();
+  }
+  lastBtn.addEventListener("click", () => toggleLast());
+  const bar = h("div", { class: "row con-bar" }, h("span", { class: "muted small grow" }, s.run_started ? `This run started ${fmtTime(s.run_started)}` : ""), lastBtn);
   const input = h("input", { type: "text", placeholder: "Type a command, e.g. list, say hi, op <name>", "aria-label": "Console command", autocomplete: "off", maxlength: "1000" });
   const hist = []; let hi = 0;
   async function send(text) {
@@ -469,7 +640,7 @@ function tabConsole(body, s) {
     if (e.key === "ArrowUp" && hi > 0) { input.value = hist[--hi]; e.preventDefault(); }
     if (e.key === "ArrowDown") { input.value = hi < hist.length - 1 ? hist[++hi] : ""; hi = Math.min(hi, hist.length); e.preventDefault(); }
   });
-  body.append(h("div", { class: "card" }, log,
+  body.append(h("div", { class: "card" }, bar, lastBox, log,
     h("form", { class: "cmd", onsubmit: (e) => { e.preventDefault(); send(input.value); input.value = ""; } }, input, h("button", { class: "btn primary", type: "submit" }, "Send")),
     h("div", { class: "chips" },
       /* these two are always safe, so a click sends them */
@@ -489,6 +660,7 @@ function tabConsole(body, s) {
   };
   es.onerror = () => { if (es.readyState === EventSource.CLOSED) log.append(document.createTextNode("[console disconnected]\n")); };
   fitConsole();
+  if (state.openLast === s.name) { state.openLast = null; if (s.has_last_run) toggleLast(true); }
 }
 
 /* On wide, tall windows (where the footer is pinned, see style.css) the console grows to fill the window down to the
@@ -496,7 +668,7 @@ function tabConsole(body, s) {
    of the page and the console keeps its usual size. */
 const PINNED = window.matchMedia("(min-width: 1101px) and (min-height: 700px)");
 function fitConsole() {
-  const log = document.querySelector("#tabbody .console");
+  const log = document.querySelector("#tabbody .console:not(.last)");
   if (!log) return;
   log.style.height = "";
   if (!PINNED.matches) return;
@@ -508,28 +680,64 @@ function fitConsole() {
 }
 window.addEventListener("resize", fitConsole);
 
+/* ---------- times ---------- */
+/* Every time is shown on the server computer's clock, with its zone named (#19): backups run on the server's
+   clock, and someone using the page through a tunnel from elsewhere would otherwise see their own. t is seconds
+   since 1970, or a date text that carries its offset. */
+function fmtTime(t) {
+  const d = typeof t === "number" ? new Date(t * 1000) : new Date(t);
+  if (isNaN(d)) return String(t);
+  const tz = state.settings.tz || {};
+  const parts = { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" };
+  if (tz.name) {
+    try { return d.toLocaleString(undefined, { ...parts, timeZone: tz.name, timeZoneName: "short" }); } catch { /* a name this browser doesn't know */ }
+  }
+  if (typeof tz.offset !== "number") return d.toLocaleString(undefined, { ...parts, timeZoneName: "short" });
+  /* No zone name: move the time by the server's offset and show it as plain clock time, then the zone's letters.
+     The offset is today's, so a date on the other side of a summer time change can be an hour off. */
+  const shifted = new Date(d.getTime() + tz.offset * 60000);
+  return `${shifted.toLocaleString(undefined, { ...parts, timeZone: "UTC" })} ${tz.abbr || "server time"}`;
+}
+/* The zone's short name for labels, such as "MST". */
+function zoneWord() {
+  const tz = state.settings.tz || {};
+  if (tz.name) {
+    try {
+      const p = new Intl.DateTimeFormat(undefined, { timeZone: tz.name, timeZoneName: "short" }).formatToParts(new Date());
+      return (p.find((x) => x.type === "timeZoneName") || {}).value || tz.abbr || "";
+    } catch { /* fall through */ }
+  }
+  return tz.abbr || "";
+}
+
 /* ---------- settings ---------- */
 /* server.properties, laid out in cards by what a setting is for (#15). Each group shows only the keys this server's
    file has (they change between Minecraft versions); everything else is under "Advanced". */
 const PROP_GROUPS = {
   identity: ["motd", "level-name", "server-port"],
   /* What strangers can see, even if they cannot join: folded, with a caution line. */
-  visibility: ["enable-status", "hide-online-players", "enable-query"],
+  visibility: ["enable-status", "hide-online-players", "enable-query", "enable-legacy-status",
+    "status-contact-details"],
   pack: ["resource-pack", "resource-pack-sha1", "resource-pack-id", "require-resource-pack", "resource-pack-prompt"],
   world: ["difficulty", "gamemode", "force-gamemode", "hardcore", "allow-flight", "spawn-protection", "max-world-size",
-    "op-permission-level"],
+    "op-permission-level",
+    /* Older versions only: Minecraft 1.21.9 made these game rules, so newer files do not have them. */
+    "allow-nether", "spawn-monsters", "spawn-animals", "spawn-npcs", "enable-command-block"],
   /* Read only when a world is made: data packs and experiments have to be chosen before the first start (#33, #53). */
   newworld: ["level-seed", "level-type", "generator-settings", "generate-structures", "initial-enabled-packs", "initial-disabled-packs"],
   performance: ["view-distance", "simulation-distance", "pause-when-empty-seconds", "network-compression-threshold",
     "region-file-compression", "entity-broadcast-range-percentage"],
   /* Proxies and addresses (#50). online-mode stays here: a fold opens by itself when a value in it is not the safe one. */
-  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit"],
+  network: ["online-mode", "accepts-transfers", "prevent-proxy-connections", "server-ip", "query.port", "rate-limit",
+    "key-rotation-period-seconds"],
   /* Shown in the players panel, not on the Settings tab: the whitelist on its Whitelist tab, the rest on its Settings tab. */
   whitelist: ["white-list", "enforce-whitelist"],
-  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile"],  // enforce-secure-profile: who may join
+  players: ["max-players", "pvp", "player-idle-timeout", "enforce-secure-profile",  // enforce-secure-profile: who may join
+    "allowed-connection-ids"],  // 26.4: one plain list for now; ids per player, with the whitelist, can come later
 };
-/* The JE 26.4 keys (allowed-connection-ids, enable-legacy-status, key-rotation-period-seconds, status-contact-details)
-   are left out until 26.4 is released: until then they land in Advanced, without a description. */
+/* Minecraft 26.4 (in pre-release as this is written) adds allowed-connection-ids, enable-legacy-status,
+   key-rotation-period-seconds and status-contact-details. Like every key here, each shows only once the server's
+   own file has it, so older versions look the same as before. */
 
 /* The safe choice for a private server. When a setting differs, a quiet label says so; nothing is forced. */
 const PROP_SUGGEST = { "online-mode": "true", "white-list": "true", "enforce-whitelist": "true", "enforce-secure-profile": "true",
@@ -559,6 +767,15 @@ const PROP_INFO = {
   "hide-online-players": { desc: "Keeps the names of who is online out of the server list." },
   "enable-query": { desc: "Tells query tools who is online, and more, on its own port. Off unless you use one." },
   "query.port": { desc: "The port query answers on (UDP), when it is on.", min: 1, max: 65534 },
+  "enable-legacy-status": {
+    desc: "Answers the server list of very old game versions (before 1.7). Off looks offline to them.",
+    more: "Only matters while enable-status is on. Players on newer versions are not affected either way.",
+  },
+  "status-contact-details": {
+    desc: "A way to reach you, sent with the server's status. Anyone who can see the server can read it.",
+    more: "The game itself does not show it: it is for people and tools that come across the server and want to tell "
+      + "you something, such as a problem. Leave it blank, or use an address you are happy to make public.",
+  },
   /* resource pack */
   "resource-pack": {
     desc: "A web address the game downloads the pack from.",
@@ -586,6 +803,14 @@ const PROP_INFO = {
     more: "1 protects a 3 × 3 square, 2 a 5 × 5, and so on. With no operators, nothing is protected.",
   },
   "max-world-size": { desc: "How far from the centre the world border can go, in blocks.", min: 1, max: 29999984 },
+  "allow-nether": { desc: "Nether portals work. Off keeps everyone in the Overworld and the End." },
+  "spawn-monsters": { desc: "Hostile mobs spawn. Peaceful difficulty has none either way." },
+  "spawn-animals": { desc: "Animals spawn." },
+  "spawn-npcs": { desc: "Villagers spawn." },
+  "enable-command-block": {
+    desc: "Command blocks run. Only operators can place or change them.",
+    more: "A command block runs commands with an operator's power, so a mistake in one affects the whole server.",
+  },
   "enforce-secure-profile": {
     desc: "Only players whose chat Mojang has signed can join, so their messages can be reported.",
     more: "Off lets players without signed chat join. Their messages cannot be reported, and the game warns players about it.",
@@ -654,6 +879,11 @@ const PROP_INFO = {
   },
   "server-ip": { desc: "Which of this computer's addresses to listen on. Blank means all of them, the usual choice." },
   "rate-limit": { desc: "Kicks a player who floods the server with messages. 0 turns it off.", min: 0 },
+  "key-rotation-period-seconds": {
+    desc: "How often (seconds) the server makes a new key for encrypting new connections. 0: one per connection.",
+    min: 0,
+    more: "The game's default is 60. 0 costs a little more work for each player who joins.",
+  },
   /* players panel */
   "white-list": {
     desc: "Only players on the list can join.",
@@ -663,9 +893,23 @@ const PROP_INFO = {
   "max-players": { desc: "How many players can be on at once.", min: 0 },
   "pvp": { desc: "Players can hurt each other." },
   "player-idle-timeout": { desc: "Kicks players who do nothing for this many minutes. 0 never kicks.", min: 0 },
+  "allowed-connection-ids": {
+    desc: "Only players who put one of these ids and an @ in front of the address can see or join. Blank: anyone.",
+    more: "Separate ids with commas. With friends here, players add the server as friends@ and then the usual address. "
+      + "Without it the server looks offline to everyone, operators too. An id is not a password: it can be passed on, "
+      + "and it says nothing about who the player is. Use the whitelist for that.",
+  },
   /* advanced */
   "broadcast-console-to-ops": { desc: "Operators in the game see what console commands print." },
   "broadcast-rcon-to-ops": { desc: "Operators in the game see what RCON commands print." },
+  "chat-spam-threshold-seconds": {
+    desc: "Kicks players who send chat messages too fast. Higher allows more; 0 never kicks.",
+    min: 0,
+  },
+  "command-spam-threshold-seconds": {
+    desc: "Kicks players who send commands too fast. Higher allows more; 0 never kicks.",
+    min: 0,
+  },
   "bug-report-link": { desc: "A web address for the pause menu's bug report link. Blank leaves the link out." },
   "enable-code-of-conduct": {
     desc: "Shows players a code of conduct from the codeofconduct folder.",
@@ -829,7 +1073,7 @@ async function tabSettings(body, s) {
   });
   const advanced = restKeys.length || remoteCount ? h("details", { class: "fold" },
     h("summary", {}, h("h3", { class: "group inline" }, "Advanced"), h("span", { class: "muted small" }, ` ${restKeys.length} more in server.properties`)),
-    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are set on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ". They are not shown here.") : null,
+    remoteCount ? h("p", { class: "muted small" }, "RCON and the management server are allowed on the server computer with ", h("code", { class: "mono" }, "MCSrcon"), ", and their settings are changed there. They are not shown here.") : null,
     restKeys.length ? h("div", { class: "field" }, filter) : null, restGrid) : null;
   const netIn = {};
   /* Bedrock players (Geyser + Floodgate) and a Velocity proxy: only places in the layout for now, not hooked up.
@@ -1158,9 +1402,14 @@ async function tabMods(body, s) {
       ...(startMc && !list.includes(startMc) ? [startMc] : []).concat(list).map((v) => h("option", { value: v, selected: v === startMc }, v)),
     ].filter(Boolean));
     fill([]);
-    try { fill(await api("GET", `/api/versions?type=${typeSel.value || "vanilla"}`)); } catch (e) { toast(e.message, true); }
+    try { fill(await api("GET", `/api/versions?type=${typeSel.value || "vanilla"}${testing.checked ? "&experimental=1" : ""}`)); } catch (e) { toast(e.message, true); }
   }
-  typeSel.addEventListener("change", loadVersions); loadVersions();
+  /* Experimental builds (#27): off every time the tab is drawn, like test builds of mods. For test servers only. */
+  const testing = h("input", { type: "checkbox" });
+  const testingRow = h("div", {}, h("label", { class: "chip" }, testing, " Experimental builds (test servers only)"),
+    h("p", { class: "muted small" }, "Lists snapshots and pre-releases, and lets Paper and Fabric use their test builds. "
+      + "Not for a server people play on: they can damage worlds, and ViaVersion and most mods only catch up after a full release."));
+  typeSel.addEventListener("change", loadVersions); testing.addEventListener("change", loadVersions); loadVersions();
   /* Plain numbered releases only: for snapshots and the like, say nothing rather than guess. */
   const older = (a, b) => {
     if (![a, b].every((v) => /^\d+(\.\d+)+$/.test(v || ""))) return false;
@@ -1172,6 +1421,15 @@ async function tabMods(body, s) {
     if (!typeSel.value || !verSel.value) { toast("Choose a type and a version first.", true); return false; }
     return !older(verSel.value, found.world_mc) || confirm(`The world was last saved by Minecraft ${found.world_mc}. ${verSel.value} is older, and going backwards can damage it. Continue?`);
   };
+  /* Is a newer jar out (#27)? One calm line, filled in when the answer comes. It informs; nothing updates by itself. */
+  const newerLine = h("p", { class: "muted small" });
+  if (recorded) api("GET", `/api/instances/${s.name}/newer`).then((n) => {
+    const bits = [];
+    if (n.newer_mc && info.proxy) bits.push(`Velocity ${n.newer_mc} is out (this proxy runs ${n.mc}). Check that your plugins support it before you switch.`);
+    else if (n.newer_mc) bits.push(`Minecraft ${n.newer_mc} is out (this server runs ${n.mc}). A world opened in a newer version cannot go back: back up first, and check that your ${isPlugin ? "plugins" : "mods"} and ViaVersion support it.`);
+    if (n.newer_build) bits.push(`A newer ${n.type === "fabric" ? "Fabric loader" : `${n.type.charAt(0).toUpperCase() + n.type.slice(1)} build`} for ${n.mc} is out: ${n.newer_build} (this server has ${n.build}). Download ${n.mc} again to get it.`);
+    newerLine.textContent = bits.join(" ") || `Up to date: nothing newer than ${n.mc}${n.build ? ` (${n.build})` : ""}.`;
+  }).catch(() => { newerLine.textContent = "Could not check for a newer version right now."; });
   const guess = [found.type ? `${found.type} (from the server jar)` : "", found.mc ? `Minecraft ${found.mc} (from ${found.mc_from})` : ""].filter(Boolean).join(", ");
   const jarCard = h("div", { class: "card" }, h("h2", {}, "Server software"),
     recorded ? h("p", { class: "muted" }, `Current: ${info.type} ${info.mc}` + (info.configured ? ` (${info.jar})` : ""), " ",
@@ -1188,8 +1446,10 @@ async function tabMods(body, s) {
       h("button", { class: carried ? "btn" : "btn primary", disabled: serverBusy, title: serverBusy ? "Stop the server first" : false, onclick: () => {
         if (!picked()) return;
         if (info.mods && Object.keys(info.mods).length && !confirm("Changing the Minecraft version can break installed mods. Continue?")) return;
-        startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value }), refresh);
+        if (testing.checked && !confirm("Download an experimental build? Back up first: a world opened in a snapshot or pre-release may not open in a release again.")) return;
+        startJob(api("POST", `/api/instances/${s.name}/jar`, { type: typeSel.value, mc: verSel.value, experimental: testing.checked }), refresh);
       } }, "Download")),
+    testingRow, newerLine,
     h("p", { class: "muted small" }, (info.proxy ? "" : "Forge and NeoForge are not supported yet: their downloads are installers, not server jars. ") + "Stop the server before changing its jar."),
     runtimeForm(s, info));
   body.append(jarCard);
@@ -1359,7 +1619,7 @@ async function tabBackups(body, s) {
   const downNote = st.last_downtime ? `Last time the server was down for about ${Math.max(1, Math.round(st.last_downtime / 60))} minute(s).` : "The server is usually down for a few minutes.";
   const lastLine = st.last_status
     ? h("p", { class: "small " + (st.last_status === "failed" ? "err" : "muted") },
-      `Last scheduled backup: ${st.last_status}${st.last_time ? " (" + new Date(st.last_time * 1000).toLocaleString() + ")" : ""}. ${st.last_message || ""}`)
+      `Last scheduled backup: ${st.last_status}${st.last_time ? " (" + fmtTime(st.last_time) + ")" : ""}. ${st.last_message || ""}`)
     : h("p", { class: "muted small" }, "No scheduled backup has run yet.");
   const skippedNote = (st.last_skipped || []).length
     ? h("p", { class: "note warn" }, "Not backed up (links or special files): " + st.last_skipped.join(", ") + ". Replace each with a real file or folder, and the next backup will include it.") : null;
@@ -1373,7 +1633,7 @@ async function tabBackups(body, s) {
   } },
     h("h2", {}, "Automatic backups"),
     h("p", { class: "muted small" }, "A running server can only be copied safely while it is stopped. So at backup time: the server tells players it is restarting, saves the world, stops, is copied and checked, and starts again. " + downNote),
-    h("div", { class: "row" }, h("label", { for: "bk-on", style: "margin:0" }, on, " Back up automatically"), h("div", {}, time)),
+    h("div", { class: "row" }, h("label", { for: "bk-on", style: "margin:0" }, on, " Back up automatically"), h("div", {}, time, h("span", { class: "muted small" }, " server time" + (zoneWord() ? ` (${zoneWord()})` : "")))),
     h("div", { class: "row wrap" }, days),
     h("div", { class: "row" },
       h("div", { class: "field grow" }, h("label", {}, "Keep the newest backups"), keep),
@@ -1381,7 +1641,7 @@ async function tabBackups(body, s) {
       h("div", { class: "field grow" }, h("label", {}, "Warn players (minutes)"), warn)),
     est,
     h("p", { class: "muted small" }, "A griefed world is sometimes noticed days later. The weekly copies let you go back further without keeping every day. Set the weekly number to 0 if disk space is tight."),
-    sched.next ? h("p", { class: "small" }, `Next backup: ${new Date(sched.next).toLocaleString()}`) : h("p", { class: "small muted" }, "Automatic backups are off."),
+    sched.next ? h("p", { class: "small" }, `Next backup: ${fmtTime(sched.next)}`) : h("p", { class: "small muted" }, "Automatic backups are off."),
     lastLine, skippedNote,
     h("p", { class: "muted small" }, `If the computer is off or busy for more than ${sched.grace_hours} hours at backup time, that backup is skipped instead of stopping the server in the middle of the day.`),
     h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, "Save schedule")));
@@ -1389,7 +1649,7 @@ async function tabBackups(body, s) {
   /* manual + list */
   const lt = st.last_test;
   const testLine = lt
-    ? h("p", { class: "small " + (lt.ok === false ? "err" : "muted") }, `Last backup test (${new Date(lt.time * 1000).toLocaleString()}, ${lt.file}): ${lt.message}`)
+    ? h("p", { class: "small " + (lt.ok === false ? "err" : "muted") }, `Last backup test (${fmtTime(lt.time)}, ${lt.file}): ${lt.message}`)
     : h("p", { class: "muted small" }, "A backup you have never tested is a guess. The newest backup is tested automatically once a week, and you can press Test on any of them. Testing unpacks it into a scratch folder and checks it, without touching your server.");
   const running = ["active", "activating", "deactivating"].includes(s.state);
   const restore = async (b) => {
@@ -1412,7 +1672,7 @@ async function tabBackups(body, s) {
     h("p", { class: "muted small" }, "Each backup is read back and checked when it is made. Worlds, mods, configs and settings are included. Libraries and logs are not (they download again)."),
     testLine,
     list.length ? h("div", { class: "list" }, list.map((b) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("div", {}, b.name), h("div", { class: "muted small" }, `${new Date(b.time * 1000).toLocaleString()} · ${fmtBytes(b.size)} · ${KIND_LABEL[b.kind] || b.kind}`)),
+      h("div", { class: "grow" }, h("div", {}, b.name), h("div", { class: "muted small" }, `${fmtTime(b.time)} · ${fmtBytes(b.size)} · ${KIND_LABEL[b.kind] || b.kind}`)),
       h("a", { class: "btn small", href: `/api/instances/${encodeURIComponent(s.name)}/backups/${encodeURIComponent(b.name)}`, download: b.name }, "Download"),
       b.kind === "prerestore" ? null : h("button", { class: "btn small", title: "Unpacks it into a scratch folder and checks it. Your server is not touched.", onclick: () => startJob(api("POST", `/api/instances/${s.name}/backups/${encodeURIComponent(b.name)}/test`, {}), refresh) }, "Test"),
       h("button", { class: "btn small", onclick: () => restore(b) }, "Restore"),
@@ -1454,8 +1714,9 @@ async function openCreate() {
   const game = h("input", { type: "radio", name: "kind", id: "k-game", value: "game", checked: true });
   const proxy = h("input", { type: "radio", name: "kind", id: "k-proxy", value: "proxy" });
   const gameOnly = h("div", {},
-    h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later on the Settings tab.")),
-    h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It cannot be changed later for this world.")),
+    h("p", { class: "muted small" }, "Create makes the server's folder and settings, not the world. The world is made the first time the server starts, so you can choose its software, mods and world settings before that."),
+    h("div", { class: "field" }, h("label", { for: "op" }, "Your Minecraft name"), op, h("div", { class: "muted small" }, "You become the operator and are the first name on the whitelist. Only whitelisted players can join; add friends later in the Players panel.")),
+    h("div", { class: "field" }, h("label", { for: "sd" }, "World seed (optional)"), seed, h("div", { class: "muted small" }, "Makes the same world every time. Leave blank for a random one. It can be changed until the server's first start, not after.")),
     eula.agreed ? h("p", { class: "muted small" }, "You have already accepted the Minecraft EULA on this machine.")
       : h("div", { class: "field" }, h("label", {}, agree, " I accept the ", h("a", { href: eula.url, target: "_blank", rel: "noopener noreferrer" }, "Minecraft EULA ↗")), h("div", { class: "muted small" }, "Required by Mojang to run a server. Nothing is set without your yes.")));
   const proxyNote = h("div", { class: "note warn hidden" }, "Velocity sits in front of your game servers: players connect to it, and it passes them on. ",
@@ -1540,7 +1801,7 @@ const HELP_MACHINE = [
   "Remote control (RCON or the management server): `sudo MCSrcon`.",
   "A separate copy of the backups that this page and mods can't delete: `sudo MCSoffbox`.",
   "The CurseForge key: `sudo MCScred`.",
-  "Delete a server: `MCSdelete <server>`.",
+  "Delete a server: `MCSdelete <server>`. Put it back: the Deleted servers card on the home page, or `MCSdelete restore <folder>`.",
 ];
 const HELP_CONSOLE = [
   "`help`: the commands this server has. Mods add their own.",

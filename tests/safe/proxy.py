@@ -59,7 +59,7 @@ def fake_download(toml: str | None):
     return download
 
 
-mf.resolve_jar = lambda kind, mc: {"mc": "4.3.1", "url": "u", "file": "velocity-4.3.1-45.jar",
+mf.resolve_jar = lambda kind, mc, experimental=False: {"mc": "4.3.1", "url": "u", "file": "velocity-4.3.1-45.jar",
                                    "hashes": {"sha256": "s"}, "java": 25, "note": ""}
 
 ### Making one
