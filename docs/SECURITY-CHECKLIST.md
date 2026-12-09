@@ -149,7 +149,10 @@ the management server, TLS or a reverse proxy.
       shows a tick for a file that had nothing to check against (Fabric's jar, some CurseForge files)?
 - [ ] Are each platform's rules kept: CurseForge, no caching and only IDs stored; Hangar, cache and at most 20
       requests per 5 seconds, documented routes only; Modrinth, fetch only when someone acts; PaperMC, stable
-      builds by default and the download link read from the response?
+      builds by default and the download link read from the response? GeyserMC and the ViaVersion team's GitHub
+      releases ("direct" sources): only the names Magrathea knows, a published sha256 or no download, Geyser's link
+      built from its parts, Via's links checked to be in the team's own repository or Hangar project, and answers
+      reused for 5 minutes (GitHub allows 60 questions an hour without a key)?
 
 ### TLS and reverse proxy (when it is built)
 

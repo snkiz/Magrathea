@@ -71,6 +71,12 @@ ALLOWED_HOSTS = {
     "api.mojang.com",
     # player faces (#54): the profile names the skin, the skin picture is on Mojang's texture host
     "sessionserver.mojang.com", "textures.minecraft.net",
+    # Geyser and Floodgate from GeyserMC's own download service (the jar comes from the same host)
+    "download.geysermc.org",
+    # ViaVersion and ViaBackwards: GitHub releases (the API, the release link, and the file host it sends you on to)
+    "api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com",
+    # ...and their test builds on Hangar, PaperMC's plugin site
+    "hangar.papermc.io", "hangarcdn.papermc.io",
 }
 MAX_DOWNLOAD = 2 << 30  # 2 GiB
 
@@ -88,6 +94,12 @@ PLATFORMS = {
     "modrinth": {"base": "https://api.modrinth.com/v2", "cache": 0},
     # CurseForge's API terms (3.1e) forbid saving or caching anything from it. Leave this at 0.
     "curseforge": {"base": "https://api.curseforge.com/v1", "cache": 0},
+    # The "direct" sources: each maker's own download service, for the few add-ons Magrathea sets up itself.
+    "geysermc": {"base": "https://download.geysermc.org/v2/projects", "cache": 300},
+    # Only the ViaVersion team's repositories: the base ends at their account. GitHub allows 60 questions an hour
+    # without a key, so answers are reused for 5 minutes.
+    "via-github": {"base": "https://api.github.com/repos/ViaVersion", "cache": 300},
+    "via-hangar": {"base": "https://hangar.papermc.io/api/v1/projects", "cache": 300},
 }
 MOJANG_MANIFEST = "/mc/game/version_manifest_v2.json"
 MAX_WAIT = 60  # longest pause, in seconds, when a service says to slow down
@@ -942,6 +954,113 @@ def need_ctx(d: Path, a) -> dict:
     return meta
 
 
+# --------------------------------------------------------------------------
+# Direct sources: Geyser, Floodgate, ViaVersion and ViaBackwards from their makers' own downloads.
+# Modrinth and Hangar are not always up to date for these, and they matter most on the day a new Minecraft is out.
+# --------------------------------------------------------------------------
+# "geyser": which of GeyserMC's downloads fits each server type. "via": the ViaVersion team's repository name.
+# "modrinth": where a server type is not covered here, the Modrinth project that is (Fabric builds).
+DIRECT = {
+    "geyser": {"title": "Geyser", "geyser": {"velocity": "velocity", "paper": "spigot", "folia": "spigot",
+                                             "fabric": "fabric"}},
+    "floodgate": {"title": "Floodgate", "geyser": {"velocity": "velocity", "paper": "spigot", "folia": "spigot"},
+                  "modrinth": {"fabric": "floodgate"}},
+    # On Fabric, ViaFabric carries ViaVersion inside it: a second ViaVersion jar beside it hangs the server (#96).
+    "viaversion": {"title": "ViaVersion", "via": "ViaVersion", "modrinth": {"fabric": "viafabric"}},
+    "viabackwards": {"title": "ViaBackwards", "via": "ViaBackwards", "modrinth": {"fabric": "viabackwards"}},
+}
+HANGAR_PLATFORM = {"velocity": "VELOCITY", "paper": "PAPER", "folia": "PAPER"}
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+
+
+def _sha256(value, what: str) -> str:
+    """A published sha256, or a refusal: these downloads are never taken without one."""
+    if not isinstance(value, str) or not SHA256_RE.fullmatch(value.lower()):
+        raise McsError(f"{what}: the download service gave no usable sha256, so it is not downloaded")
+    return value.lower()
+
+
+def geyser_file(project: str, platform: str) -> dict:
+    """The newest build of Geyser or Floodgate for one platform, from GeyserMC's download service."""
+    b = api_get("geysermc", f"/{project}/versions/latest/builds/latest")
+    dl = (b.get("downloads") or {}).get(platform)
+    if not dl:
+        raise McsError(f"GeyserMC has no {platform} download of {project}")
+    version, build = str(b["version"]), int(b["build"])
+    # The address is made here from the parts, not taken from the answer: it can only point at GeyserMC's service.
+    url = (f"{PLATFORMS['geysermc']['base']}/{project}/versions/{urllib.parse.quote(version)}"
+           f"/builds/{build}/downloads/{platform}")
+    return {"version_id": f"{version}+b{build}", "version": f"{version} (build {build})", "file": dl["name"],
+            "url": url, "hashes": {"sha256": _sha256(dl.get("sha256"), dl["name"])}, "site": "GeyserMC"}
+
+
+def via_release(repo: str) -> dict:
+    """The newest full release of ViaVersion or ViaBackwards, from the team's GitHub releases."""
+    r = api_get("via-github", f"/{repo}/releases/latest")
+    if r.get("draft") or r.get("prerelease"):  # "latest" leaves these out already; this is belt and braces
+        raise McsError(f"{repo}: GitHub's newest release is marked as a test build")
+    jars = [x for x in r.get("assets", []) if x.get("name", "").startswith(f"{repo}-") and x["name"].endswith(".jar")]
+    if len(jars) != 1:
+        raise McsError(f"{repo} {r.get('tag_name')}: expected one {repo} jar in the release, found {len(jars)}")
+    a = jars[0]
+    url = a.get("browser_download_url", "")
+    # the link must be the team's own release, not anywhere else on GitHub
+    if not url.startswith(f"https://github.com/ViaVersion/{repo}/releases/download/"):
+        raise McsError(f"{repo}: the release's download link is not in the {repo} repository, refusing it")
+    algo, _, digest = (a.get("digest") or "").partition(":")
+    if algo != "sha256":
+        raise McsError(f"{a['name']}: GitHub gave no sha256 for this file, so it is not downloaded")
+    tag = str(r["tag_name"])
+    return {"version_id": tag, "version": tag, "file": a["name"], "url": url,
+            "hashes": {"sha256": _sha256(digest, a["name"])}, "site": "GitHub"}
+
+
+def via_snapshot(repo: str, loader: str) -> dict:
+    """The newest test build ("Snapshot" channel) of ViaVersion or ViaBackwards, from Hangar. On the day a new
+    Minecraft comes out, this is often the only build that knows it."""
+    plat = HANGAR_PLATFORM[loader]
+    found = api_get("via-hangar", f"/{repo}/versions", {"limit": 5, "offset": 0, "channel": "Snapshot"})
+    for v in found.get("result", []):
+        dl = (v.get("downloads") or {}).get(plat)
+        if not dl:
+            continue
+        url, info = dl.get("downloadUrl") or "", dl.get("fileInfo") or {}
+        if not url.startswith(f"https://hangarcdn.papermc.io/plugins/ViaVersion/{repo}/"):
+            raise McsError(f"{repo}: Hangar's download is not in the ViaVersion team's {repo} project, refusing it")
+        return {"version_id": str(v["name"]), "version": f"{v['name']} (test build)", "file": info["name"],
+                "url": url, "hashes": {"sha256": _sha256(info.get("sha256Hash"), info["name"])}, "site": "Hangar"}
+    raise McsError(f"{repo}: Hangar lists no {plat.title()} test build")
+
+
+def _ver(v: str) -> tuple:
+    """"5.12.4-SNAPSHOT+1147" -> (5, 12, 4): the release a test build leads up to. Just the leading numbers."""
+    m = re.match(r"\d+(?:\.\d+)*", v)
+    return tuple(int(x) for x in m.group().split(".")) if m else ()
+
+
+def direct_file(ref: str, loader: str, test_builds: bool) -> dict:
+    """What to download for one of the DIRECT add-ons on this server type."""
+    spec = DIRECT[ref]
+    if "geyser" in spec:
+        if loader not in spec["geyser"]:
+            raise McsError(f"{spec['title']} has no {loader} build")
+        if loader == "folia":
+            warn(f"{spec['title']} on Folia: GeyserMC's Paper build is used. Whether it runs on Folia is not "
+                 f"checked by Magrathea; watch the console the first time.")
+        return geyser_file(ref, spec["geyser"][loader])
+    if loader not in HANGAR_PLATFORM:
+        raise McsError(f"{spec['title']} has no {loader} build")
+    release = via_release(spec["via"])
+    if not test_builds:
+        return release
+    snap = via_snapshot(spec["via"], loader)
+    if _ver(release["version_id"]) >= _ver(snap["version_id"]):  # a release has caught up: take it
+        return release
+    warn(f"{spec['title']}: test build {snap['version_id']}. Use it on a test server, or until a full release "
+         f"knows your Minecraft version.")
+    return snap
+
+
 BETA_HINT = 'only beta/alpha builds exist; tick "Allow test builds" on the web page, or use --allow-beta'
 
 
@@ -1049,6 +1168,31 @@ class Resolver:
                 if dep.get("relationType") == 3:
                     self.add_curseforge(str(dep["modId"]), key)
 
+    # -- the makers' own downloads (DIRECT) --
+    def add_direct(self, ref: str, by: str | None, force: bool = False) -> None:
+        spec = DIRECT.get(ref.lower())
+        if not spec:
+            raise McsError(f"no direct download for {ref!r} (there is one for: {', '.join(DIRECT)})")
+        ref = ref.lower()
+        if self.loader in spec.get("modrinth", {}):  # not published there for this server type: Modrinth has it
+            alt = spec["modrinth"][self.loader]
+            say(f"{spec['title']}: for {self.loader} this comes from Modrinth ({alt})")
+            self.add_modrinth(alt, by, force=force)
+            return
+        key = f"direct:{ref}"
+        if key in self.plan or (key in self.installed and not force):
+            return
+        pick = direct_file(ref, self.loader, self.allow_beta)
+        had = self.installed.get(key, {})
+        if had.get("site") == "Hangar" and pick["site"] == "GitHub" and _ver(pick["version_id"]) < _ver(had["version_id"]):
+            # Test builds are off now, but the full release is older than the test build in use: going back could
+            # drop support for the Minecraft version the server runs. Stay until a release catches up.
+            say(f"{spec['title']}: staying on test build {had['version_id']} until a full release is newer "
+                f"(newest release: {pick['version_id']})")
+            return
+        self.plan[key] = {"source": "direct", "project": ref, "slug": ref, "title": spec["title"], **pick,
+                          "explicit": by is None, "required_by": [by] if by else []}
+
     def add(self, spec: str, default_source: str, force: bool = False) -> None:
         src, _, ref = spec.partition(":")
         if not ref:
@@ -1057,8 +1201,10 @@ class Resolver:
             self.add_modrinth(ref, None, force=force)
         elif src == "curseforge":
             self.add_curseforge(ref, None, force=force)
+        elif src == "direct":
+            self.add_direct(ref, None, force=force)
         else:
-            raise McsError(f"unknown source {src!r} (use modrinth or curseforge)")
+            raise McsError(f"unknown source {src!r} (use modrinth, curseforge or direct)")
 
 
 def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool = False) -> int:
@@ -1084,6 +1230,8 @@ def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool 
             except (FileNotFoundError, McsError):
                 pass
         mods[k] = {x: e[x] for x in ("source", "project", "slug", "title", "version_id", "version", "file")}
+        if e.get("site"):  # a direct download: which maker's site it came from
+            mods[k]["site"] = e["site"]
         mods[k]["sha256"] = sha
         if checked_with(e["hashes"]):  # some CurseForge files come with no hash: those get no "checked"
             mods[k]["checked"] = checked_with(e["hashes"])
@@ -1841,10 +1989,12 @@ def main(argv: list[str] | None = None) -> int:
 
     s = sub.add_parser("add", help="install mods/plugins and their required dependencies")
     ctx_args(s)
-    s.add_argument("mods", nargs="+", help="[modrinth:|curseforge:]slug-or-id")
-    s.add_argument("--source", choices=("modrinth", "curseforge"), default="modrinth")
+    s.add_argument("mods", nargs="+", help="[modrinth:|curseforge:]slug-or-id, or direct:geyser, direct:floodgate, "
+                   "direct:viaversion, direct:viabackwards (from their makers' own downloads)")
+    s.add_argument("--source", choices=("modrinth", "curseforge", "direct"), default="modrinth")
     s.add_argument("--no-deps", action="store_true")
-    s.add_argument("--allow-beta", action="store_true")
+    s.add_argument("--allow-beta", action="store_true", help="allow test builds (for ViaVersion/ViaBackwards: "
+                   "Hangar's Snapshot builds, when they are newer than the latest release)")
     s.add_argument("-n", "--dry-run", action="store_true")
     s.set_defaults(fn=cmd_add)
 

@@ -1511,12 +1511,12 @@ async function tabMods(body, s) {
 
   /* installed */
   const mods = Object.entries(info.mods || {}).sort((a, b) => a[1].title.localeCompare(b[1].title));
-  const pageUrl = (m) => m.source === "modrinth" ? `https://modrinth.com/project/${m.slug}` : (m.slug ? `https://www.curseforge.com/minecraft/mc-mods/${m.slug}` : null);
+  const pageUrl = (m) => m.source === "modrinth" ? `https://modrinth.com/project/${m.slug}` : m.source === "direct" ? DIRECT_PAGE[m.project] || null : (m.slug ? `https://www.curseforge.com/minecraft/mc-mods/${m.slug}` : null);
   body.append(h("div", { class: "card" }, h("div", { class: "row" }, h("h2", { class: "grow" }, `Installed ${noun}s`),
     h("button", { class: "btn small", onclick: () => startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: false, allow_beta: beta.checked }), refresh) }, "Check for updates"),
     h("button", { class: "btn small", onclick: () => confirm(beta.checked ? "Install all available updates, including test builds where there is no release?" : "Install all available updates?") && okToChange(s.name, "Updating mods") && startJob(api("POST", `/api/instances/${s.name}/mods/update`, { apply: true, allow_beta: beta.checked }), changed("mods updated")) }, "Update all")),
     mods.length ? h("div", { class: "list" }, mods.map(([key, m]) => h("div", { class: "item" },
-      h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.changed ? null : hashMark(m.checked, SITE[m.source] || m.source), " ",
+      h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.changed ? null : hashMark(m.checked, m.site || SITE[m.source] || m.source), " ",
         m.explicit ? null : h("span", { class: "tag" }, "dependency"), m.uploaded ? h("span", { class: "tag", title: "Put in by hand; recognised by its contents, so it is checked for updates" }, "uploaded") : null,
         m.changed ? h("span", { class: "tag warn", title: "This jar is not the file that passed the check. If you changed or rebuilt it yourself, that is fine." }, "changed since checked") : null,
         h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
@@ -1530,6 +1530,11 @@ async function tabMods(body, s) {
 /* A green tick for a file that matched the hash its site publishes (#37). Nothing at all where there was no hash to
    check (Fabric's server jar, some CurseForge files): unmarked means "not known", not "bad". */
 const SITE = { modrinth: "Modrinth", curseforge: "CurseForge" };
+/* Add-ons Magrathea downloads from their makers' own sites ("direct" in mcs.json): where to read about them. */
+const DIRECT_PAGE = {
+  geyser: "https://geysermc.org/download", floodgate: "https://geysermc.org/download",
+  viaversion: "https://github.com/ViaVersion/ViaVersion/releases", viabackwards: "https://github.com/ViaVersion/ViaBackwards/releases",
+};
 function hashMark(algo, site) {
   if (!algo) return null;
   return h("span", { class: "hash-ok", title: `Matched the ${algo} checksum ${site} publishes for this file` }, "✓", h("span", { class: "sr-only" }, " checksum matched"));
