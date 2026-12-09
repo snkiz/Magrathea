@@ -31,8 +31,8 @@ command you would type yourself, and everything it writes is Minecraft's own fil
 server works the same with or without Magrathea. If hosting from a launcher is where most people start, Magrathea
 is the next step: a little more to learn, and a server the operating system looks after properly.
 
-You manage your servers from a web page, or with commands that start with `MCS`. It is built for one owner or a small
-group, and open enough to learn from. It installs and manages. You decide what runs.
+You manage your servers from a web page, or with commands that start with `MCS`. It is built for one operator or a
+small group, and open enough to learn from. It installs and manages. You decide what runs.
 
 > [!NOTE]
 > **Status: early.** In use on a real Ubuntu 24.04 server, and tested on Ubuntu under WSL2 and on GitHub's test machines.
@@ -43,10 +43,10 @@ group, and open enough to learn from. It installs and manages. You decide what r
   hasn't been run in real use yet.
 - ⬇️ Downloads server jars, and mods from **Modrinth**.
 - 🛡️ Turns the **whitelist on** by default.
-- 🔑 Gives each person their **own login key** for the web page. Only the owner (root) can make or revoke keys.
+- 🔑 Gives each person their **own login key** for the web page. Only the operator (with root) can make or revoke keys.
 - 💾 **Backs up every day**, and lets you test and restore a backup.
 - 📀 Copies backups to a **second drive**, once you set that up.
-- 📡 Keeps Minecraft's own **remote control off** unless the owner allows it.
+- 📡 Keeps Minecraft's own **remote control off** unless the operator allows it.
 
 <!-- SCREENSHOT: a server's page (console, Mods & jar, Backups). Uncomment when there is one.
 <p align="center"><img alt="A server's page in Magrathea, with its console and tabs" src="docs/images/server-page.png" width="800"></p>
@@ -121,7 +121,7 @@ cannot delete that one.
 <details><summary><b>What about RCON?</b></summary>
 <br>
 
-Off by default, and switched off again at every start. The owner can allow it, or Minecraft's newer management
+Off by default, and switched off again at every start. The operator can allow it, or Minecraft's newer management
 server, per server with `sudo MCSrcon enable <server>`. Read the warning it shows first: RCON is unencrypted and is
 not tied to a login key.
 </details>

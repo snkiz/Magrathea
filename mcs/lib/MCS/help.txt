@@ -83,13 +83,13 @@
 ## Anyone in the minecraft group may run MCScreate, MCSimport, MCSconf,         ##
 ## MCSfetch, MCSbackup, MCSstart and MCSstop. sudo asks for their own           ##
 ## password, and the commands run as minecraft, never as root. MCSdelete        ##
-## and the Owner Tools below stay with you. To add a helper:                    ##
+## and the Operator Tools below stay with you. To add a helper:                 ##
 ##   sudo usermod -aG minecraft <their login>                                   ##
 ## They read the console in the web page: journalctl needs more than that.      ##
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
 
 ##~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~##
-##                        ~~~~Owner Tools (need sudo)~~~~                       ##
+##                      ~~~~Operator Tools (need sudo)~~~~                      ##
 ## Only root can change anything with these; the web page, mods and helpers     ##
 ## cannot.                                                                      ##
 ## ---------------------------------------------------------------------------- ##
