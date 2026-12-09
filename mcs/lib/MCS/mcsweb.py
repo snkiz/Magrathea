@@ -971,9 +971,9 @@ def api_instance(h, m, q, body):
             u["links"] = modcheck.web_links(u.get("links") if isinstance(u.get("links"), dict) else {})
     if info["proxy"]:  # its settings page reads velocity.toml instead (none until the jar is downloaded)
         try:
-            info.update(velocity=velo.read(d), velocity_servers=velo.servers(d))
+            info.update(velocity=velo.read(d), velocity_chain=velo.chain(d, name))
         except (mf.McsError, OSError, UnicodeDecodeError):
-            info.update(velocity=[], velocity_servers={"servers": {}, "try": []})
+            info.update(velocity=[], velocity_chain={"via": None, "geyser": None, "servers": [], "try": [], "notes": []})
     recorded = bool(info["type"] and info["mc"])  # if not, offer what the files suggest; the world's version is always useful
     info["detected"] = {"world_mc": mf.world_version(d)} if recorded else mf.detect(d, info["jar"])
     return info

@@ -7,6 +7,7 @@ newer or older Velocity may have other ones: those are left alone). Everything e
 Not a full TOML reader on purpose: velocity.toml is one known file with "key = value" lines and [sections]. A line
 this can't read with certainty is shown as "change it in the file", never guessed at.
 """
+import hashlib
 import re
 from pathlib import Path
 
@@ -174,3 +175,118 @@ def write(d: Path, updates: dict, skip: str | None = None) -> None:
     if missing:
         raise mf.McsError(f"not in this velocity.toml: {', '.join(sorted(missing))}")
     mf.write_atomic(_path(d), end.join(lines) + end)
+
+
+# --------------------------------------------------------------------------
+# The chain: what sits behind the proxy, and where ViaVersion is (one copy in the chain)
+# --------------------------------------------------------------------------
+LOCAL = {"127.0.0.1", "localhost", "0.0.0.0", "::1"}
+# How ViaVersion shows up on a server: Magrathea's own record, or Modrinth's (ViaVersion; ViaFabric carries it inside)
+VIA_KEYS = {"direct:viaversion": "ViaVersion", "modrinth:P1OZGk5p": "ViaVersion", "modrinth:YlKdE5VK": "ViaFabric"}
+GEYSER_KEYS = {"direct:geyser": "Geyser", "modrinth:wKkoqHrH": "Geyser"}
+
+
+def _has(d: Path, keys: dict, prefixes: tuple[str, ...]) -> str | None:
+    """Which of these add-ons a server has, by its record or, for a jar put in by hand, by the file's name."""
+    try:
+        meta = mf.load_meta(d)
+    except mf.McsError:
+        meta = {}
+    for k, name in keys.items():
+        if k in meta.get("mods", {}):
+            return name
+    for sub in ("plugins", "mods"):
+        if (d / sub).is_dir():
+            for f in (d / sub).iterdir():
+                low = f.name.lower()
+                if low.endswith(".jar") and low.startswith(prefixes):
+                    return next(n for n in ("ViaFabric", "ViaVersion", "Geyser") if low.startswith(n.lower()))
+    return None
+
+
+def has_via(d: Path) -> str | None:
+    return _has(d, VIA_KEYS, ("viaversion", "viafabric"))
+
+
+def has_geyser(d: Path) -> str | None:
+    return _has(d, GEYSER_KEYS, ("geyser",))
+
+
+def _has_file(d: Path, slugs: tuple[str, ...]) -> bool:
+    """Is one of these add-ons there: by Magrathea's record (its slug) or by a jar's file name?"""
+    try:
+        mods = mf.load_meta(d).get("mods", {})
+    except mf.McsError:
+        mods = {}
+    if any(m.get("slug", "").lower() in slugs for m in mods.values()):
+        return True
+    return any(f.name.lower().endswith(".jar") and f.name.lower().startswith(slugs)
+               for sub in ("plugins", "mods") if (d / sub).is_dir() for f in (d / sub).iterdir())
+
+
+def floodgate_key(d: Path) -> bytes | None:
+    """The sha256 of Floodgate's key.pem: plugins/floodgate/ (Velocity, Paper) or config/floodgate/ (Fabric). Only
+    compared, never shown: proxy and servers must hold the same key, or Bedrock players can't get in."""
+    for where in ("plugins", "config"):
+        p = d / where / "floodgate" / "key.pem"
+        if p.is_file() and not p.is_symlink():
+            return hashlib.sha256(p.read_bytes()).digest()
+    return None
+
+
+def _status_on(d: Path) -> bool | None:
+    """enable-status in a game server's server.properties: True, False, or None when the file doesn't say."""
+    p = d / "server.properties"
+    if not p.is_file():
+        return None
+    m = re.search(r"^enable-status=(\S*)", p.read_text(encoding="utf-8", errors="replace"), re.M)
+    return None if not m else m.group(1).strip().lower() != "false"
+
+
+def _local_port(address: str) -> int | None:
+    """The port of an address on this computer ("127.0.0.1:30066"), or None for one elsewhere."""
+    m = re.fullmatch(r"\[?([^\]]+?)\]?:(\d{1,5})", address.strip())
+    return int(m.group(2)) if m and m.group(1).lower() in LOCAL else None
+
+
+def chain(d: Path, name: str) -> dict:
+    """The proxy's servers, each matched to a server on this computer by its port, with where ViaVersion is and what
+    to look at. Only reads files; changes nothing. Warns, never blocks: the operator decides."""
+    listed = servers(d)
+    ports = mf.used_ports(skip=name)
+    proxy_via, geyser = has_via(d), has_geyser(d)
+    proxy_floodgate = _has_file(d, ("floodgate",))
+    proxy_key = floodgate_key(d) if proxy_floodgate else None
+    rows, notes = [], []
+    for sname, address in listed["servers"].items():
+        port = _local_port(address)
+        inst = ports.get(port) if port else None
+        row = {"name": sname, "address": address, "instance": inst, "via": None, "status": None, "mc": ""}
+        if inst:
+            bd = mf.INSTANCES / inst
+            meta = mf.load_meta(bd)
+            row.update(via=has_via(bd), status=_status_on(bd), mc=f"{meta.get('type', '')} {meta.get('mc', '')}".strip())
+            if meta.get("type") == "fabric" and not _has_file(bd, ("fabricproxy-lite",)):
+                notes.append(f"{sname} is a Fabric server without FabricProxy-Lite. Fabric needs it to take the "
+                             f"players' real accounts from the proxy.")
+            if proxy_floodgate:
+                if not _has_file(bd, ("floodgate",)):
+                    notes.append(f"Floodgate is on the proxy but not on {sname}: Bedrock players need it on every "
+                                 f"server behind the proxy.")
+                elif proxy_key and floodgate_key(bd) != proxy_key:
+                    notes.append(f"{sname}'s Floodgate key is not the proxy's. Copy key.pem from the proxy's "
+                                 f"plugins/floodgate folder to {sname}'s Floodgate folder, or Bedrock players can't get in.")
+        rows.append(row)
+    with_via = [r for r in rows if r["via"]]
+    if proxy_via and with_via:
+        where = ", ".join(r["name"] for r in with_via)
+        notes.append(f"ViaVersion is on the proxy and on {where}. Two copies in one chain change the version twice "
+                     f"and players get odd errors. Keep the proxy's copy and take it off the servers.")
+    if proxy_via:
+        for r in rows:
+            if r["status"] is False:
+                notes.append(f"{r['name']} has enable-status=false. ViaVersion on the proxy asks each server its "
+                             f"version that way; without an answer it takes it for Minecraft 1.13, and newer players "
+                             f"get \"Outdated client\". Behind the proxy, turn enable-status on. A server that listens "
+                             f"only on 127.0.0.1 (server-ip) stays out of strangers' sight either way.")
+    return {"via": proxy_via, "geyser": geyser, "servers": rows, "try": listed["try"], "notes": notes}

@@ -1143,17 +1143,43 @@ function proxySettings(body, s, info) {
       fold("ping", "Ping passthrough", inputs, false,
         h("p", { class: "muted small" }, "What the players' server list shows: the proxy's own answer, or parts of the answer from the first server behind it."))),
     fileNote);
-  /* The servers behind it, as the file lists them. Changing them comes with "behind local proxy" (#89). */
-  const vs = info.velocity_servers || { servers: {}, try: [] };
-  const names = Object.keys(vs.servers);
+  /* The servers behind it, as the file lists them, matched to servers on this computer by port. Changing the list
+     comes with "behind local proxy" (#89). */
+  const ch = info.velocity_chain || { servers: [], try: [], notes: [] };
+  const row = (r) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, r.name), " ",
+    ch.try.includes(r.name) ? h("span", { class: "tag" }, `try ${ch.try.indexOf(r.name) + 1}`) : null, " ",
+    r.via ? h("span", { class: "tag" }, r.via) : null, " ",
+    r.status === false ? h("span", { class: "tag warn" }, "enable-status off") : null,
+    h("div", { class: "muted small" }, h("span", { class: "mono" }, r.address), " · ",
+      r.instance ? `${r.instance} on this computer${r.mc ? ", " + r.mc : ""}`
+        : (r.address.startsWith("127.") || r.address.startsWith("localhost") ? "nothing on this computer uses that port" : "on another computer: Magrathea can't see what it runs"))),
+    r.instance ? h("a", { class: "small", href: `#/s/${encodeURIComponent(r.instance)}/settings` }, "Open") : null);
   const behind = h("div", { class: "card" }, h("h2", {}, "Servers behind this proxy"),
-    names.length ? h("div", { class: "list" }, names.map((n) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, n), " ",
-      vs.try.includes(n) ? h("span", { class: "tag" }, `try ${vs.try.indexOf(n) + 1}`) : null, h("div", { class: "muted small mono" }, vs.servers[n])))))
-      : h("p", { class: "muted" }, "velocity.toml lists none."),
+    ...ch.notes.map((n) => h("div", { class: "note warn small" }, "⚠ " + n)),
+    ch.servers.length ? h("div", { class: "list" }, ch.servers.map(row)) : h("p", { class: "muted" }, "velocity.toml lists none."),
     h("p", { class: "muted small" }, "Read from velocity.toml. Setting servers up behind the proxy from this page comes later."));
+
+  /* ViaVersion (+ ViaBackwards) on the proxy: players on newer and older versions get in. One copy in the chain. */
+  const mods = info.mods || {};
+  const viaKeys = ["direct:viaversion", "direct:viabackwards"].filter((k) => mods[k]);
+  const done = (why) => (j) => { if (j && j.state === "done") markPending(s.name, why); redraw(); };
+  const removeAll = (keys) => keys.length ? startJob(api("POST", `/api/instances/${s.name}/mods/remove`, { key: keys[0], prune: true }),
+    (j) => (j && j.state === "done" && keys.length > 1) ? removeAll(keys.slice(1)) : done("ViaVersion removed")(j)) : null;
+  const othersHave = ch.servers.filter((r) => r.via).map((r) => r.name);
+  const via = h("div", { class: "card" }, h("h2", {}, "Players on other versions"),
+    h("p", {}, "ViaVersion lets players on newer Minecraft versions join, and ViaBackwards older ones. On the proxy, one copy covers every server behind it."),
+    ch.via && !mods["direct:viaversion"] ? h("p", { class: "muted small" }, `This proxy has ${ch.via}, put in another way (Mods & jar tab).`) : null,
+    viaKeys.length ? h("div", { class: "list" }, viaKeys.map((k) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, mods[k].title), " ",
+      h("span", { class: "muted small" }, `${mods[k].version} · from ${mods[k].site || "its maker"}`)))))
+      : null,
+    othersHave.length && !viaKeys.length ? h("div", { class: "note warn small" }, `⚠ ${othersHave.join(", ")} already ${othersHave.length > 1 ? "have" : "has"} ViaVersion. Keep one copy in the chain, on the proxy.`) : null,
+    h("div", { class: "row end" }, viaKeys.length
+      ? h("button", { class: "btn danger", onclick: () => confirm("Remove ViaVersion and ViaBackwards from this proxy?") && okToChange(s.name, "Removing ViaVersion") && removeAll(viaKeys) }, "Remove ViaVersion")
+      : h("button", { class: "btn primary", onclick: () => okToChange(s.name, "Adding ViaVersion") && startJob(api("POST", `/api/instances/${s.name}/mods`, { specs: ["direct:viaversion", "direct:viabackwards"], source: "direct", allow_beta: false }), done("ViaVersion added")) }, "Add ViaVersion + ViaBackwards")),
+    h("p", { class: "muted small" }, "From the ViaVersion team's own GitHub releases, checked against their sha256. Updates come with \"Check for updates\" on the Mods & jar tab, where \"Allow test builds\" lets their test builds in when a new Minecraft is out."));
   const onlineOff = byKey["online-mode"] && byKey["online-mode"].value === "false";
   const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is off: the proxy does not check players against Mojang, so anyone can join as any name, and the servers behind it believe the proxy. Use this only on purpose.") : null;
-  body.append(...[runNote(s.name), onlineNote, card, behind, deleteNote].filter(Boolean));
+  body.append(...[runNote(s.name), onlineNote, card, via, behind, deleteNote].filter(Boolean));
 }
 
 async function tabSettings(body, s) {

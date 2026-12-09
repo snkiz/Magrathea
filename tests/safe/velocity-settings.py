@@ -121,6 +121,71 @@ m = {r["key"]: r for r in velo.read(d)}["motd"]
 check("shown as it is in the file, locked", m.get("locked") is True and m["value"] == '"line one\\nline two"')
 check("and refused if changed anyway", refused(lambda: velo.write(d, {"motd": "new"}), "change it in the file itself"))
 
+print("-- the chain: which servers are behind the proxy, and where ViaVersion is")
+toml.write_text(TOML.replace('\tfactions = "127.0.0.1:30067"', '\tfactions = "127.0.0.1:30067"\n\tfriends = "10.8.0.2:25565"'), encoding="utf-8")
+mf.used_ports = lambda skip=None: {30066: "lobby", 25565: "door"}
+mf.INSTANCES = d.parent
+lobby = d.parent / "lobby"
+lobby.mkdir()
+mf.save_meta(lobby, {"type": "paper", "mc": "26.3", "loader": "paper"})
+(lobby / "server.properties").write_text("server-port=30066\nenable-status=true\n")
+c = velo.chain(d, "door")
+rows = {r["name"]: r for r in c["servers"]}
+check("a server here is matched by its port", rows["lobby"]["instance"] == "lobby" and rows["lobby"]["mc"] == "paper 26.3")
+check("a port nothing here uses, and an address elsewhere, match nothing",
+      rows["factions"]["instance"] is None and rows["friends"]["instance"] is None)
+check("no ViaVersion anywhere: nothing to say", c["via"] is None and not c["notes"])
+
+(d / "plugins").mkdir()
+(d / "plugins" / "ViaVersion-5.12.3.jar").write_bytes(b"x")
+(lobby / "plugins").mkdir()
+(lobby / "plugins" / "ViaVersion-5.12.3.jar").write_bytes(b"x")
+c = velo.chain(d, "door")
+check("ViaVersion found by file name, on the proxy and on the server", c["via"] == "ViaVersion" and c["servers"][0]["via"] == "ViaVersion")
+check("two copies in one chain: a warning that says which to keep",
+      len(c["notes"]) == 1 and "on the proxy and on lobby" in c["notes"][0] and "Keep the proxy's copy" in c["notes"][0])
+
+(lobby / "plugins" / "ViaVersion-5.12.3.jar").unlink()
+(lobby / "server.properties").write_text("server-port=30066\nenable-status=false\n")
+c = velo.chain(d, "door")
+check("ViaVersion on the proxy and enable-status off behind it: a warning about \"Outdated client\"",
+      len(c["notes"]) == 1 and "lobby has enable-status=false" in c["notes"][0])
+
+meta = mf.load_meta(d)
+meta["mods"] = {"direct:geyser": {"title": "Geyser", "file": "Geyser-Velocity.jar"}}
+mf.save_meta(d, meta)
+(lobby / "server.properties").write_text("server-port=30066\n")
+c = velo.chain(d, "door")
+check("Geyser and ViaVersion both on the proxy is fine (Corey's test, 2026-12-09): no note",
+      c["geyser"] == "Geyser" and not c["notes"])
+check("reading the chain changes no file", (lobby / "server.properties").read_text() == "server-port=30066\n")
+
+print("-- Floodgate's key and FabricProxy-Lite")
+(d / "plugins" / "floodgate").mkdir(parents=True)
+(d / "plugins" / "floodgate-velocity.jar").write_bytes(b"x")
+(d / "plugins" / "floodgate" / "key.pem").write_bytes(b"proxy key")
+c = velo.chain(d, "door")
+check("Floodgate on the proxy, not on the server: said", any("not on lobby" in n for n in c["notes"]))
+(lobby / "plugins" / "floodgate-spigot.jar").write_bytes(b"x")
+(lobby / "plugins" / "floodgate").mkdir()
+(lobby / "plugins" / "floodgate" / "key.pem").write_bytes(b"its own key")
+c = velo.chain(d, "door")
+check("a different key on the server: copy the proxy's", any("Floodgate key is not the proxy's" in n for n in c["notes"]))
+(lobby / "plugins" / "floodgate" / "key.pem").write_bytes(b"proxy key")
+c = velo.chain(d, "door")
+check("the same key: nothing to say", not any("Floodgate" in n for n in c["notes"]))
+check("the key itself is never in the answer", b"proxy key".decode() not in str(c))
+mf.save_meta(lobby, {"type": "fabric", "mc": "26.3", "loader": "fabric"})
+(lobby / "mods").mkdir()
+(lobby / "mods" / "Floodgate-Fabric-2.2.5.jar").write_bytes(b"x")
+(lobby / "config" / "floodgate").mkdir(parents=True)
+(lobby / "config" / "floodgate" / "key.pem").write_bytes(b"proxy key")
+c = velo.chain(d, "door")
+check("a Fabric server without FabricProxy-Lite: said", any("without FabricProxy-Lite" in n for n in c["notes"]))
+check("Fabric's Floodgate key is found in config/floodgate", not any("Floodgate key" in n for n in c["notes"]))
+(lobby / "mods" / "FabricProxy-Lite-2.10.1.jar").write_bytes(b"x")
+check("with FabricProxy-Lite: nothing to say", not velo.chain(d, "door")["notes"])
+
 print()
 print("velocity-settings:", "all passed" if not failures else f"{failures} failed")
 sys.exit(1 if failures else 0)
