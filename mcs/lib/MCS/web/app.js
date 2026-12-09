@@ -262,6 +262,8 @@ const WEEK = 7 * 24 * 3600 * 1000;
    Hidden notices are remembered in this browser only; Settings can bring them back. */
 /* Memory and disk on this machine change with time, so "I understand" lasts a week there too. */
 const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK, "machine:memory": WEEK, "machine:disk": WEEK };
+/* The button each notice's tab gets. Before #96 every tab but mods said "Open backups". */
+const NOTICE_TABS = { mods: "Open mods", backups: "Open backups", console: "Open console", settings: "Open settings" };
 function noticeRule(n) {
   if (n.job) return null;
   if (n.id.startsWith("pending:")) return { why: "Goes away after the restart." };
@@ -315,7 +317,7 @@ function renderNotices() {
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
       n.server && n.tab === "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showLastRun(n.server); } }, "Show the last run") : null,
-      n.server && n.tab && n.tab !== "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
+      n.server && n.tab && n.tab !== "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, NOTICE_TABS[n.tab] || "Open") : null)); }));
 }
 
 async function refreshServers() {
@@ -517,8 +519,11 @@ function updateHeader(s) {
   const end = endNote(s);
   if (end) controls.append(end);
   if (stuckFor(s)) controls.append(h("div", { class: "note warn" }, `Still starting after ${stuckFor(s)} minutes, which is longer than usual. `,
-    h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". systemd gives up at 5 minutes and stops it."));
-  if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
+    h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". At 5 minutes it is stopped and not tried again."));
+  /* A start that timed out is not retried (#96): say so in words, not as systemd's "timeout". */
+  if (s.state === "failed" && s.result === "timeout") controls.append(h("div", { class: "note warn" }, "It did not finish starting within 5 minutes, so it was stopped and not tried again. ",
+    h("a", { href: `#/s/${s.name}/console` }, "The last run shows where it stopped"), ". Two mods that clash can hang a server like this: see the Mods tab."));
+  else if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
   fitConsole();  // the header can change height (the failed note), which moves the console
 }
 
@@ -547,8 +552,10 @@ const stuckFor = (s) => s.starting_for != null && s.starting_for >= 120 ? Math.f
 async function serverAction(name, action) {
   if (action === "start" || action === "restart") {  // caution tape: say what is wrong before a start that will probably fail
     try {
-      const bad = (await api("GET", `/api/instances/${name}/modcheck`)).filter((p) => p.level === "bad");
-      if (bad.length && !confirm(`${name} will probably not start:\n\n${bad.slice(0, 4).map((p) => "• " + p.text).join("\n")}\n\nStart it anyway?`)) return;
+      /* "bad" ones, plus a mod carried twice: only a warning on the Mods tab, but it can hang the start (#96) */
+      const bad = (await api("GET", `/api/instances/${name}/modcheck`)).filter((p) => p.level === "bad" || p.kind === "bundled");
+      const head = bad.some((p) => p.level === "bad") ? "will probably not start" : "may hang while starting";
+      if (bad.length && !confirm(`${name} ${head}:\n\n${bad.slice(0, 4).map((p) => "• " + p.text).join("\n")}\n\nStart it anyway?`)) return;
     } catch { /* the check is a courtesy: never stand in the way */ }
   }
   try { await api("POST", `/api/instances/${name}/action`, { action }); toast(`${action} requested`); setTimeout(refreshServers, 700); } catch (e) { toast(e.message, true); }
