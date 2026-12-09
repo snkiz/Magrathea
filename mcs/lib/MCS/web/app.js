@@ -347,17 +347,31 @@ function renderHome() {
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
   main.dataset.home = sig;
   main.replaceChildren(...[h("h1", {}, "Servers"),
-    state.servers.length ? null : h("p", { class: "muted" }, "No servers yet. Create your first one to get started."),
-    h("div", { class: "home-grid" }, ...state.servers.map(homeCard),
+    state.servers.some((s) => !s.proxy) ? null : h("p", { class: "muted" }, "No game servers yet. Create your first one to get started."),
+    h("div", { class: "home-grid" }, ...state.servers.filter((s) => !s.proxy).map(homeCard),
       h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server"))),
     proxyCard(), deletedCard()].filter(Boolean));
 }
 
 /* ---------- the proxy (Velocity milestone) ----------
-   A place kept for a card like Deleted servers: what the proxy fronts, and its state. What goes in it is to be
-   decided with the Velocity work (Corey, 2026-12-07). Hidden until then, like the Proxy indicator. */
+   Laid out like Deleted servers: one row per Velocity proxy, out of the game-server grid (Corey, 2026-12-09: use it,
+   it doesn't need to be perfect yet). Shown only when there is a proxy. What it fronts comes with #89 and #90. */
 function proxyCard() {
-  return null;
+  const list = state.servers.filter((s) => s.proxy);
+  if (!list.length) return null;
+  return h("section", { class: "card deleted-card proxy-card", "aria-label": "Proxy" },
+    h("h2", {}, list.length > 1 ? "Proxies" : "Proxy"),
+    h("p", { class: "muted small" }, "Velocity is the door: players connect to it and it passes them on to the game servers behind it. Its settings are in velocity.toml for now."),
+    h("ul", { class: "deleted-list" }, ...list.map((s) => {
+      const up = s.state === "active", busy = ["activating", "deactivating"].includes(s.state);
+      return h("li", {},
+        h("span", { class: "dot " + s.state }),
+        h("div", { class: "grow" }, h("a", { href: `#/s/${encodeURIComponent(s.name)}/console` }, h("strong", {}, s.name)),
+          h("span", { class: "muted small" }, ` ${kindText(s)} · ${portText(s)}` + (up && s.memory ? ` · RAM ${fmtBytes(s.memory)}` : "")),
+          h("div", { class: "muted small" }, up ? "running" : s.state)),
+        h("button", { class: "btn small primary", disabled: up || busy, onclick: () => serverAction(s.name, "start") }, "Start"),
+        h("button", { class: "btn small danger", disabled: !up && !busy, onclick: () => serverAction(s.name, "stop") }, "Stop"));
+    })));
 }
 
 /* ---------- deleted servers (#77) ----------
