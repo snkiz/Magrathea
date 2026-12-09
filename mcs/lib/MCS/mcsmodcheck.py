@@ -10,6 +10,7 @@ the same problems the loader would complain about at startup, minutes earlier an
   * a mod needs a newer Java, or a different Minecraft version, than this server has,
   * a mod needs a newer (or older) Fabric Loader than the server jar carries,
   * two mods say they cannot be used together,
+  * a mod that is also carried inside another jar (ViaVersion beside ViaFabric), which can hang the server (#96),
   * a Forge or NeoForge mod sitting on a Fabric server.
 
 It does not run any of the code in the jars; it only reads their metadata files. It works the same for
@@ -175,24 +176,28 @@ def _nested(z: zipfile.ZipFile, d: dict, depth: int, budget: list[int]) -> list[
     return out
 
 
-def read_jar(path: Path) -> dict | None:
-    """What a jar says about itself, or None when it declares nothing we understand. Cached by file time and size."""
+def read_jar(path: Path, loader: str = "fabric") -> dict | None:
+    """What a jar says about itself, or None when it declares nothing we understand. Cached by file time and size.
+    Some jars carry a label for more than one loader: ViaVersion has a Paper plugin.yml AND a fabric.mod.json that
+    says it needs ViaFabric. So the label for the server's own loader is read first (`loader`: "fabric" or "paper"),
+    and a Paper server never hears about a Fabric-only need (#96)."""
     try:
         st = path.stat()
     except OSError:
         return None
-    key = (str(path), st.st_mtime_ns, st.st_size)
+    key = (str(path), st.st_mtime_ns, st.st_size, loader == "paper")
     if key in _cache:
         return _cache[key]
     info: dict | None = None
     try:
         with zipfile.ZipFile(path) as z:
             names = set(z.namelist())
-            meta = _json(z, "fabric.mod.json") if "fabric.mod.json" in names else None
+            plugin = "paper-plugin.yml" if "paper-plugin.yml" in names else "plugin.yml" if "plugin.yml" in names else ""
+            meta = _json(z, "fabric.mod.json") if "fabric.mod.json" in names and not (loader == "paper" and plugin) else None
             if meta:
                 info = {"kind": "fabric", **_mod_info(meta), "nested": _nested(z, meta, 0, [MAX_NESTED])}
-            elif "plugin.yml" in names or "paper-plugin.yml" in names:
-                info = {"kind": "paper", **_plugin_info(z.read("paper-plugin.yml" if "paper-plugin.yml" in names else "plugin.yml").decode("utf-8", "replace"))}
+            elif plugin:
+                info = {"kind": "paper", **_plugin_info(z.read(plugin).decode("utf-8", "replace"))}
             elif "META-INF/mods.toml" in names or "META-INF/neoforge.mods.toml" in names:
                 info = {"kind": "forge", "id": path.stem, "name": path.stem, "version": "", "depends": {}, "breaks": {}, "provides": [], "nested": []}
     except (OSError, zipfile.BadZipFile):
@@ -289,7 +294,7 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
     sub = "mods" if loader == "fabric" else "plugins"
     folder = server_dir / sub
     jars = sorted(folder.glob("*.jar")) if folder.is_dir() else []
-    mods = [(j, read_jar(j)) for j in jars]
+    mods = [(j, read_jar(j, loader)) for j in jars]
     java_ver = java_major(java_home)
     loader_ver = fabric_loader_version(server_dir) if loader == "fabric" else ""
 
@@ -311,6 +316,28 @@ def check(server_dir: Path, mc: str, java_home: str, loader: str) -> list[dict]:
                 add("bad", "duplicate", jar, info, f"{info['name']} is in the folder twice ({seen_ids[info['id']].name} and {jar.name}). The loader will refuse to start.",
                     f"Remove one of the two files.")
             seen_ids[info["id"]] = jar
+
+    # A mod that sits in the folder AND is carried inside another jar (#96). Fabric Loader usually keeps one copy and
+    # all is well (many mods carry a library such as Cloth Config), so this is a warning, not "will not start". But a
+    # second copy can clash: ViaVersion beside ViaFabric, which carries its own ViaVersion, hung a server at startup.
+    carried_by: dict[str, tuple[Path, dict]] = {}
+    for jar, info in mods:
+        if info and info["kind"] == "fabric":
+            for m in info.get("nested", []):
+                if m["id"]:
+                    carried_by.setdefault(m["id"], (jar, info))
+    for jar, info in mods:
+        if not info or info["kind"] != "fabric" or not info["id"] or info["id"] not in carried_by:
+            continue
+        other_jar, other = carried_by[info["id"]]
+        if other_jar == jar:
+            continue
+        add("warn", "bundled", jar, info,
+            f"{info['name']} is also carried inside {other['name']} ({other_jar.name}), so the server has two copies. "
+            "The loader usually keeps one and all is well, but some pairs clash and hang the server at startup "
+            "(ViaVersion beside ViaFabric does).",
+            f"If the server hangs while starting, remove {jar.name} first: {other['name']} brings its own copy.",
+            carrier=other_jar.name)
 
     for jar, info in mods:
         if info is None:
