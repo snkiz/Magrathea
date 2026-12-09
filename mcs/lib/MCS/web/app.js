@@ -130,7 +130,7 @@ const footer = () => h("footer", { class: "foot" },
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
-      /* The home page is the server list at every width (Corey, 2026-12-07): the name takes you there. */
+      /* The home page is the server list at every width (maintainer, 2026-12-07): the name takes you there. */
       h("a", { class: "brand home-btn", id: "homebtn", href: "#/", "aria-label": "Magrathea: all servers" }, h("i"), h("span", { class: "brand-word" }, "Magrathea")),
       /* The whole machine at a glance (#18): the server's clock, then memory, swap, disk and load. Filled by renderMachine. */
       h("span", { class: "spacer" }),
@@ -202,7 +202,7 @@ function fillRunNote(el = document.getElementById("runnote")) {
 }
 
 /* ---------- the server's icon (#63) ----------
-   server-icon.png when the server has a real 64 x 64 one, with its border in the state's colour (Corey, 2026-12-07); the state's
+   server-icon.png when the server has a real 64 x 64 one, with its border in the state's colour (maintainer, 2026-12-07); the state's
    word is always beside it, so colour is never the only clue. Without one, the plain tile with the state dot, as before. */
 function srvIcon(s) {
   if (!s.icon) return h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state }));
@@ -242,7 +242,7 @@ function renderMachine() {
   set("Disk", fmtBytes(m.disk_free), `${fmtBytes(m.disk_free)} of ${fmtBytes(m.disk_total)} free on the disk that holds the servers and backups` +
     (m.disk_low ? ". Getting full: see the notice." : ""), m.disk_low ? "warn-text" : "");
   if (m.load) {
-    /* The 5-minute average, coloured by the last minute (Corey, PR #97): busy from 70% of the cores, overloaded from all of them. */
+    /* The 5-minute average, coloured by the last minute (maintainer, PR #97): busy from 70% of the cores, overloaded from all of them. */
     const per = m.load[0] / (m.cpus || 1);
     set("Load", m.load[1].toFixed(2), `Load average ${m.load.map((x) => x.toFixed(2)).join(", ")} over 1, 5 and 15 minutes, as in top or htop, on ${m.cpus} cores.` +
       (per >= 1 ? " Overloaded in the last minute." : per >= 0.7 ? " Busy in the last minute." : ""), per >= 1 ? "bad-text" : per >= 0.7 ? "warn-text" : "");
@@ -352,7 +352,7 @@ function renderHome() {
 
 /* ---------- the proxy (Velocity milestone) ----------
    A place kept for a card like Deleted servers: what the proxy fronts, and its state. What goes in it is to be
-   decided with the Velocity work (Corey, 2026-12-07). Hidden until then, like the Proxy indicator. */
+   decided with the Velocity work (maintainer, 2026-12-07). Hidden until then, like the Proxy indicator. */
 function proxyCard() {
   return null;
 }
@@ -400,7 +400,7 @@ function homeCard(s) {
       h("a", { class: "nm", href: `#/s/${encodeURIComponent(s.name)}/console` }, s.name),
       h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" ? "running" : s.state)),
     /* second line: memory and disk, with the same players button as the server header at the right end. It opens the
-       server with its players panel out (Corey, 2026-12-07). */
+       server with its players panel out (maintainer, 2026-12-07). */
     h("div", { class: "qc-line" }, h("span", { class: "small grow" }, stats.join(" · ")),
       (() => { const b = playersBtn(s, () => { state.openPlayers = s.name; location.hash = `#/s/${encodeURIComponent(s.name)}/console`; });
         b.removeAttribute("id"); b.removeAttribute("aria-controls"); b.removeAttribute("aria-expanded"); b.classList.add("qc-players"); return b; })()),
@@ -413,7 +413,7 @@ function homeCard(s) {
       tick ? h("button", { class: "btn small tick-btn", disabled: !up, "aria-live": "polite", title: `Asks the server how fast it is ticking (sends "${tick}" to its console)`,
         onclick: (e) => askTick(s, e.currentTarget) }, shown || "Tick rate") : null));
 }
-/* Ask once, on request (Corey, 2026-12-07): a timer would put a command in the console and the log every few seconds.
+/* Ask once, on request (maintainer, 2026-12-07): a timer would put a command in the console and the log every few seconds.
    The answer stays on the button for 15 seconds, then it goes back to its label. */
 async function askTick(s, btn) {
   btn.disabled = true; btn.textContent = "Asking…";
@@ -493,7 +493,7 @@ function updateHeader(s) {
     /* top row: icon, name, Players button (narrow screens only) */
     srvIcon(s),
     h("h1", { class: "srv-name" }, s.name),
-    /* The Players button (narrow screens) shows how many are on, "3 / 20", once the server has said (Corey, 2026-12-07). */
+    /* The Players button (narrow screens) shows how many are on, "3 / 20", once the server has said (maintainer, 2026-12-07). */
     playersBtn(s),
     /* second row, under the name: memory and disk, with the state at the right end */
     h("div", { class: "srv-stats small" },
@@ -505,7 +505,7 @@ function updateHeader(s) {
   /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
      is in the Help box. These two are plain indicators, not buttons. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
-  /* The Proxy indicator comes back with Velocity support (Corey, 2026-12-07: hidden until then, not a dead "Off"). */
+  /* The Proxy indicator comes back with Velocity support (maintainer, 2026-12-07: hidden until then, not a dead "Off"). */
   const bits = [s.type ? `${s.type} ${s.mc}` : s.configured ? "version not recorded" : "no server jar yet"];
   /* Later: when Geyser/Floodgate is on, its version goes here too (comes with the Geyser work). */
   bits.push(`port ${s.port}`);
@@ -531,7 +531,7 @@ function updateHeader(s) {
 const playerCount = (s) => s.online == null ? null : `${s.online}${s.max_players ? " / " + s.max_players : ""}`;
 function playersBtn(s, onclick = () => togglePlayers()) {
   const n = playerCount(s);
-  /* Primary-styled (and pinstriped in the Christmas theme): it shows something and takes you somewhere (Corey, 2026-12-07). */
+  /* Primary-styled (and pinstriped in the Christmas theme): it shows something and takes you somewhere (maintainer, 2026-12-07). */
   const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small primary icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick });
   if (n) { b.setAttribute("aria-label", `Players: ${s.online} on now${s.max_players ? " of " + s.max_players : ""}`); b.title = b.getAttribute("aria-label"); }
   return b;
@@ -546,7 +546,7 @@ function endNote(s) {
   return h("div", { class: "note warn" }, `The last run ${how}, so the world may not be fully saved. `,
     h("a", { href: `#/s/${s.name}/console` }, "Its last lines are in the console"), ".");
 }
-/* Whole minutes a server has been starting, from 2 minutes on (Corey, 2026-12-07); 0 before that or when it isn't starting. */
+/* Whole minutes a server has been starting, from 2 minutes on (maintainer, 2026-12-07); 0 before that or when it isn't starting. */
 const stuckFor = (s) => s.starting_for != null && s.starting_for >= 120 ? Math.floor(s.starting_for / 60) : 0;
 
 async function serverAction(name, action) {

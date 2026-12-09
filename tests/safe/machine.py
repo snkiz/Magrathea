@@ -48,7 +48,7 @@ snap = {"mem_available": G, "disk_free": 5 * G, "disk_low": False}
 check("notice when short", [n["id"] for n in m.notices(snap, [srv(False, True, 2 * G)])] == ["machine:memory"])
 check("no notice when it fits", m.notices(snap, [srv(False, True, G // 2)]) == [])
 
-### low disk: 10% of the disk, capped at twice the memory (Corey, 2026-12-07)
+### low disk: 10% of the disk, capped at twice the memory (maintainer, 2026-12-07)
 check("small disk: 10%", m.disk_low_at(100 * G, 16 * G) == 10 * G)
 check("big disk: capped at 2x memory", m.disk_low_at(4000 * G, 16 * G) == 32 * G)
 check("memory unknown: 10%", m.disk_low_at(100 * G, 0) == 10 * G)

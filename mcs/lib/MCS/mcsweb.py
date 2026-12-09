@@ -1428,7 +1428,7 @@ def crash_notices(states: dict[str, dict]) -> list[dict]:
     return out
 
 
-STUCK_AFTER = 120  # seconds; the page's own "still starting" note starts at 2 minutes too (Corey, 2026-12-07)
+STUCK_AFTER = 120  # seconds; the page's own "still starting" note starts at 2 minutes too (maintainer, 2026-12-07)
 
 
 def start_notices(states: dict[str, dict]) -> list[dict]:

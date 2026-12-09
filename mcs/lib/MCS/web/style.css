@@ -203,7 +203,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-fill); 
 .notice .grow { overflow-wrap: anywhere; }
 @media (max-width: 760px) { .icon-btn .lbl { display: none; } .icon-btn { padding: 6px 8px; } }
 .players-btn .lbl { display: inline; }  /* it carries the player count ("3 / 20"), so it never shrinks to the icon */
-.btn.players-btn { border-radius: 99px; }  /* a button that is also an indicator, so it takes the state badge's pill shape (Corey, 2026-12-07) */
+.btn.players-btn { border-radius: 99px; }  /* a button that is also an indicator, so it takes the state badge's pill shape (maintainer, 2026-12-07) */
 code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .foot { grid-column: 1 / -1; padding: 14px 16px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .78rem; line-height: 1.5; }
 .foot p { margin: 0 0 4px; max-width: 80ch; }
@@ -238,7 +238,7 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; font-fa
 .pinfo { min-width: 0; }
 .pinfo .uuid { display: block; font-size: .7rem; }
 .badge.small { padding: 0 6px; font-size: .7rem; }
-/* Wide screens: the panel stays put while the page scrolls, and scrolls on its own (Corey 2026-12-05). Sticky was not
+/* Wide screens: the panel stays put while the page scrolls, and scrolls on its own (maintainer, 2026-12-05). Sticky was not
    enough: it lets go when the server's own page is short. Its grid column stays, empty, so nothing slides under it.
    It runs the full height: where the footer is pinned, the footer stays under the left column (footer block, at the end). */
 @media (min-width: 1101px) {
@@ -349,7 +349,7 @@ input.switch:disabled { opacity: .5; cursor: not-allowed; }
   .shell:has(#players) .foot { margin-right: 360px; border-right: 1px solid var(--line); }
 }
 
-/* Scrollbars like the tab indicator (Corey, 2026-12-08): a 3px accent-coloured thumb on a clear track, shown only
+/* Scrollbars like the tab indicator (maintainer, 2026-12-08): a 3px accent-coloured thumb on a clear track, shown only
    while the pointer is over what scrolls. Chrome, Edge and Safari use the ::-webkit-scrollbar rules, which allow the 3px.
    Firefox only has the standard properties (no exact width, so "thin"); they're kept from the others because newer
    Chrome would let them win over the 3px. The console is dark in both modes, so its thumb uses the console's light blue. */
