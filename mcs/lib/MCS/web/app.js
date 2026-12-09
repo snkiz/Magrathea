@@ -953,6 +953,90 @@ const PROP_INFO = {
   "use-native-transport": { desc: "Uses Linux's faster networking. Leave on." },
 };
 
+/* Which file a settings form reads and saves. server.properties for a game server; velocity.toml for a proxy. */
+const PROPS_FILE = { list: "properties", route: "properties", groups: PROP_GROUPS, info: PROP_INFO, suggest: PROP_SUGGEST,
+  locked: "Set on the server with MCSrcon.", label: (k) => k, pending: "game settings changed" };
+
+/* ---------- a Velocity proxy's settings (velocity.toml) ----------
+   Laid out in velocity.toml's own sections, under the file's own names. Only these can be changed here, each on its own
+   line, so Velocity's comments stay; everything else is changed in the file itself. The servers behind the proxy and
+   forwarding come with "behind local proxy" (#89). */
+const VELO_GROUPS = {
+  general: ["bind", "motd", "online-mode", "force-key-authentication", "prevent-client-proxy-connections",
+    "enable-player-address-logging", "announce-forge"],
+  /* In the players panel, not on the Settings tab */
+  players: ["show-max-players", "kick-existing-players", "sample-players-in-ping"],
+  advanced: ["advanced.login-ratelimit", "advanced.connection-timeout", "advanced.read-timeout",
+    "advanced.compression-threshold", "advanced.failover-on-unexpected-server-disconnect", "advanced.log-player-connections",
+    "advanced.log-command-executions", "advanced.show-ping-requests", "advanced.accepts-transfers",
+    "advanced.haproxy-protocol", "advanced.tcp-fast-open"],
+  query: ["query.enabled", "query.port", "query.show-plugins"],
+  ping: ["ping-passthrough.version", "ping-passthrough.players", "ping-passthrough.description",
+    "ping-passthrough.favicon", "ping-passthrough.modinfo"],
+};
+const VELO_SUGGEST = { "online-mode": "true", "force-key-authentication": "true", "query.enabled": "false",
+  "advanced.haproxy-protocol": "false" };
+/* Written for this page, from what each setting does (not copied from Velocity's comments). */
+const VELO_INFO = {
+  "bind": {
+    desc: "The address and port players connect to. 0.0.0.0 means every network this computer is on.",
+    more: "The proxy is the door: it usually keeps 25565, Minecraft's own port, and the game servers move to other ports behind it. Players outside your home reach it only if the router forwards this port to this computer.",
+  },
+  "motd": {
+    desc: "The line under the server's name in the players' server list.",
+    more: "Velocity reads it as MiniMessage, for example <green>Welcome</green> or <#09add3>a colour by its code. § colour codes don't work here.",
+  },
+  "online-mode": {
+    desc: "Checks every player's account with Mojang. Leave on.",
+    more: "Off, anyone can join as any name, including an operator's, and the servers behind the proxy believe whatever it tells them.",
+  },
+  "force-key-authentication": { desc: "Requires the chat signing keys newer clients send. Leave on." },
+  "prevent-client-proxy-connections": {
+    desc: "Turns away players whose connection comes from somewhere other than where they signed in to Mojang.",
+    more: "Stops some VPNs and account sharing. It is a weak check, and it can turn away honest players on some mobile networks.",
+  },
+  "enable-player-address-logging": { desc: "Writes players' IP addresses in the log. Off writes a placeholder instead." },
+  "announce-forge": { desc: "Tells the server list this network runs Forge mods. For modded networks only." },
+  "show-max-players": {
+    desc: "The player limit the server list shows. Velocity itself has no limit: each server behind it keeps its own.",
+    min: 0,
+  },
+  "kick-existing-players": { desc: "When someone joins with a name that is already on, the one already on is disconnected." },
+  "sample-players-in-ping": { desc: "Shows a few names of players who are on, when someone points at the player count in the server list." },
+  "advanced.login-ratelimit": { desc: "Milliseconds a player must wait between joins. 0 is no wait.", min: 0 },
+  "advanced.connection-timeout": { desc: "Milliseconds to wait when connecting to a server behind the proxy.", min: 0 },
+  "advanced.read-timeout": { desc: "Milliseconds of silence before a connection counts as lost.", min: 0 },
+  "advanced.compression-threshold": {
+    desc: "Packets larger than this many bytes are compressed. -1 turns compression off.",
+    min: -1,
+    more: "The servers behind a proxy on this computer can turn compression off (their network-compression-threshold = -1): the proxy does it once, for the trip to the player.",
+  },
+  "advanced.failover-on-unexpected-server-disconnect": { desc: "When a server drops a player without a reason, sends them to another server instead of disconnecting them." },
+  "advanced.log-player-connections": { desc: "Writes joins, server switches and leaves in the log." },
+  "advanced.log-command-executions": { desc: "Writes every command players use in the log." },
+  "advanced.show-ping-requests": { desc: "Writes every server list ping in the log. Noisy." },
+  "advanced.accepts-transfers": { desc: "Lets other servers send players here with the transfer command." },
+  "advanced.haproxy-protocol": {
+    desc: "Only behind HAProxy or a similar load balancer. Players can't join when it is on without one.",
+    more: "On, the proxy trusts the address the load balancer reports for each player. Turn it on only if you set one up.",
+  },
+  "advanced.tcp-fast-open": { desc: "Makes new connections a little faster on Linux. Leave on." },
+  "query.enabled": {
+    desc: "Answers query tools: player names, plugins and version, to anyone who asks.",
+    more: "Off by default. Server-listing sites use it; nothing else needs it.",
+  },
+  "query.port": { desc: "The port query answers on (UDP).", min: 1024, max: 65535 },
+  "query.show-plugins": { desc: "Includes the proxy's plugins in query answers." },
+  "ping-passthrough.version": { desc: "The server list shows the version of the first server players are sent to (the try list), not Velocity's." },
+  "ping-passthrough.players": { desc: "The server list shows that server's player count." },
+  "ping-passthrough.description": { desc: "The server list shows that server's motd instead of the proxy's." },
+  "ping-passthrough.favicon": { desc: "The server list shows that server's icon." },
+  "ping-passthrough.modinfo": { desc: "The server list shows that server's mod list. For modpack networks." },
+};
+const VELO_FILE = { list: "velocity", route: "velocity", groups: VELO_GROUPS, info: VELO_INFO, suggest: VELO_SUGGEST,
+  locked: "Velocity's file has something here this page won't change safely: change it in velocity.toml itself.",
+  label: (k) => k.split(".").pop(), pending: "proxy settings changed" };
+
 /* The service settings (the instance's conf file), shared by the Settings and Mods & jar tabs.
    Each form saves only its own keys: the server accepts a partial update. */
 function serviceFields(info) {
@@ -980,17 +1064,17 @@ function serviceForm(s, f, keys, label, ...kids) {
 
 /* server.properties fields: one small form per card, each saving only its own settings.
    Shared by the Settings tab and the players panel. redraw is called when a change affects a warning or suggestion. */
-function propKit(s, info, redraw) {
-  const byKey = Object.fromEntries(info.properties.map((p) => [p.key, p]));
+function propKit(s, info, redraw, cfg = PROPS_FILE) {
+  const byKey = Object.fromEntries(info[cfg.list].map((p) => [p.key, p]));
   /* A switch's value is its tick; every other box's is its text. Both come out as the text the file holds. */
   const valueOf = (el) => el.type === "checkbox" ? String(el.checked) : el.value;
-  const offSafe = (k) => byKey[k] && PROP_SUGGEST[k] && PROP_SUGGEST[k] !== byKey[k].value;
+  const offSafe = (k) => byKey[k] && cfg.suggest[k] && cfg.suggest[k] !== byKey[k].value;
   const words = (v) => v === "true" ? "on" : v === "false" ? "off" : v;
   /* One setting: the name, its box, one line on what it does, and a "More" fold when there is more to say. The four
      always come in that order, so boxes side by side line up (the grid lines them up across a row). */
   function propField(key, inputs) {
     const { value, locked } = byKey[key];
-    const meta = PROP_INFO[key] || {};
+    const meta = cfg.info[key] || {};
     const id = "p-" + key;
     let el, ctl, side = false;  // side: a switch or number box sits to the right of the name, not under it
     if (locked) el = ctl = h("input", { type: "text", id, value, disabled: true });
@@ -1008,10 +1092,10 @@ function propKit(s, info, redraw) {
       el = ctl = h("input", { type: "number", class: "num", id, value, min: meta.min, max: meta.max }); side = true;
     } else el = ctl = h("input", { type: "text", id, value });
     el.dataset.orig = value; inputs[key] = el;
-    const desc = locked ? "Set on the server with MCSrcon." : meta.desc;
-    const flag = offSafe(key) ? h("span", { class: "flag" }, `⚠ Safe choice: ${words(PROP_SUGGEST[key])}`) : null;
+    const desc = locked ? cfg.locked : meta.desc;
+    const flag = offSafe(key) ? h("span", { class: "flag" }, `⚠ Safe choice: ${words(cfg.suggest[key])}`) : null;
     return h("div", { class: "field prop" + (side ? " beside" : ""), "data-key": key },
-      h("label", { for: id }, h("span", { class: "prop-name" }, key), flag ? " " : null, flag),  // the space lets the flag drop below the name, instead of the name breaking at a hyphen
+      h("label", { for: id }, h("span", { class: "prop-name" }, cfg.label(key)), flag ? " " : null, flag),  // the space lets the flag drop below the name, instead of the name breaking at a hyphen
       h("div", { class: "ctl-cell" }, ctl),
       h("div", { class: "desc muted small" }, desc || ""),
       meta.more ? h("details", { class: "more small" }, h("summary", {}, "More"), h("p", {}, meta.more)) : h("div"));
@@ -1023,30 +1107,59 @@ function propKit(s, info, redraw) {
       const values = {};
       for (const [k, el] of Object.entries(inputs)) if (valueOf(el) !== el.dataset.orig) values[k] = valueOf(el);
       if (!Object.keys(values).length) return toast("Nothing changed");
-      try { await api("PUT", `/api/instances/${s.name}/properties`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, "game settings changed"); toast("Saved. Restart the server to apply.");
+      try { await api("PUT", `/api/instances/${s.name}/${cfg.route}`, { values }); for (const k of Object.keys(values)) inputs[k].dataset.orig = values[k]; markPending(s.name, cfg.pending); toast("Saved. Restart the server to apply.");
         /* redraw only when a warning or suggestion depends on what changed, so edits in the other cards are kept */
-        if (redraw && Object.keys(values).some((k) => k === "online-mode" || PROP_SUGGEST[k])) setTimeout(redraw, 300); } catch (x) { toast(x.message, true); }
+        if (redraw && Object.keys(values).some((k) => k === "online-mode" || cfg.suggest[k])) setTimeout(redraw, 300); } catch (x) { toast(x.message, true); }
     } }, ...kids, h("div", { class: "row end" }, h("button", { class: "btn primary", type: "submit" }, label)));
   }
-  const has = (g) => PROP_GROUPS[g].some((k) => byKey[k]);
-  const section = (g, title, inputs) => has(g) ? [h("h3", { class: "group" }, title), grid(PROP_GROUPS[g], inputs)] : [];
+  const has = (g) => cfg.groups[g].some((k) => byKey[k]);
+  const section = (g, title, inputs) => has(g) ? [h("h3", { class: "group" }, title), grid(cfg.groups[g], inputs)] : [];
   /* A folded group. It opens by itself when a setting in it is not the safe choice, so a changed value cannot hide. */
-  const fold = (g, title, inputs, open, ...extra) => has(g) ? h("details", { class: "fold", open: open || PROP_GROUPS[g].some(offSafe) },
-    h("summary", {}, h("h3", { class: "group inline" }, title)), ...extra, grid(PROP_GROUPS[g], inputs)) : null;
+  const fold = (g, title, inputs, open, ...extra) => has(g) ? h("details", { class: "fold", open: open || cfg.groups[g].some(offSafe) },
+    h("summary", {}, h("h3", { class: "group inline" }, title)), ...extra, grid(cfg.groups[g], inputs)) : null;
   return { byKey, propField, grid, propForm, has, section, fold };
+}
+
+/* A Velocity proxy's Settings tab: velocity.toml's sections, as the file has them. */
+function proxySettings(body, s, info) {
+  const deleteNote = h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`),
+    " on the server computer. It keeps one final backup.");
+  const fileNote = h("p", { class: "muted small" }, "Everything else is in velocity.toml, in this server's folder: change it on the server computer (",
+    h("code", { class: "mono" }, `MCSbrowse ${s.name}`), ") or upload a new velocity.toml on the Files tab.");
+  if (!info.velocity.length) {
+    body.append(runNote(s.name), h("div", { class: "card" }, h("h2", {}, "Velocity proxy"),
+      h("p", { class: "muted" }, "No velocity.toml yet. It is written when you download the Velocity jar (Mods & jar tab)."), fileNote), deleteNote);
+    return;
+  }
+  const redraw = () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } };
+  const { byKey, grid, propForm, has, fold } = propKit(s, info, redraw, VELO_FILE);
+  const inputs = {};
+  const card = h("div", { class: "card" }, h("h2", {}, "Velocity proxy"),
+    propForm("Save proxy settings", inputs,
+      has("general") ? grid(VELO_GROUPS.general, inputs) : null,
+      fold("advanced", "Advanced", inputs, false),
+      fold("query", "Query", inputs, false,
+        h("div", { class: "note warn small" }, "⚠ Caution: query tells anyone who asks who is on and what the proxy runs.")),
+      fold("ping", "Ping passthrough", inputs, false,
+        h("p", { class: "muted small" }, "What the players' server list shows: the proxy's own answer, or parts of the answer from the first server behind it."))),
+    fileNote);
+  /* The servers behind it, as the file lists them. Changing them comes with "behind local proxy" (#89). */
+  const vs = info.velocity_servers || { servers: {}, try: [] };
+  const names = Object.keys(vs.servers);
+  const behind = h("div", { class: "card" }, h("h2", {}, "Servers behind this proxy"),
+    names.length ? h("div", { class: "list" }, names.map((n) => h("div", { class: "item" }, h("div", { class: "grow" }, h("strong", {}, n), " ",
+      vs.try.includes(n) ? h("span", { class: "tag" }, `try ${vs.try.indexOf(n) + 1}`) : null, h("div", { class: "muted small mono" }, vs.servers[n])))))
+      : h("p", { class: "muted" }, "velocity.toml lists none."),
+    h("p", { class: "muted small" }, "Read from velocity.toml. Setting servers up behind the proxy from this page comes later."));
+  const onlineOff = byKey["online-mode"] && byKey["online-mode"].value === "false";
+  const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is off: the proxy does not check players against Mojang, so anyone can join as any name, and the servers behind it believe the proxy. Use this only on purpose.") : null;
+  body.append(...[runNote(s.name), onlineNote, card, behind, deleteNote].filter(Boolean));
 }
 
 async function tabSettings(body, s) {
   let info;
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { body.append(h("p", { class: "err" }, e.message)); return; }
-  if (info.proxy) {
-    body.append(runNote(s.name), h("div", { class: "card" }, h("h2", {}, "Velocity proxy"),
-      h("p", {}, "Velocity's settings are in velocity.toml, in this server's folder. A settings page for it is coming. Until then, change the file on the server computer (",
-        h("code", { class: "mono" }, `MCSbrowse ${s.name}`), ") or upload a new velocity.toml on the Files tab."),
-      h("p", { class: "muted small" }, "Velocity has no world, whitelist or server.properties. Players and operators are set on the game servers behind it.")),
-      h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`), " on the server computer. It keeps one final backup."));
-    return;
-  }
+  if (info.proxy) return proxySettings(body, s, info);
   const { byKey, grid, propForm, has, section, fold } = propKit(s, info, () => { const b = document.getElementById("tabbody"); if (b && state.tab === "settings") { b.replaceChildren(); tabSettings(b, s); } });
   if (!info.properties.length) {
     body.append(runNote(s.name), h("div", { class: "card" }, h("h2", {}, "Game server"), h("p", { class: "muted" }, "No server.properties yet. It is created on first run.")));
@@ -1130,7 +1243,10 @@ async function fillPlayers(s) {
   try { info = await api("GET", `/api/instances/${s.name}`); } catch (e) { panel.replaceChildren(top, h("p", { class: "err" }, e.message)); return; }
   if (panel.dataset.server !== s.name) return;  // another server was picked while this one loaded
   if (info.proxy) {
-    panel.replaceChildren(top, h("p", { class: "muted small" }, "A Velocity proxy passes players on to the game servers behind it. Whitelists, operators and player limits are set on those servers."));
+    /* The few player settings Velocity has. Whitelists and operators are on the game servers behind it. */
+    const pk = propKit(s, info, null, VELO_FILE), pIn = {};
+    panel.replaceChildren(top, h("p", { class: "muted small" }, "A Velocity proxy passes players on to the game servers behind it. Whitelists and operators are set on those servers."),
+      pk.has("players") ? pk.propForm("Save player settings", pIn, h("h3", { class: "group" }, "Players"), pk.grid(VELO_GROUPS.players, pIn)) : null);
     return;
   }
   const { grid, propForm, has } = propKit(s, info);

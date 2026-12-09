@@ -58,6 +58,7 @@ import mcsrelease as release  # noqa: E402
 import mcseula as eula  # noqa: E402
 import mcsmachine as machine  # noqa: E402
 import mcsdelete as md  # noqa: E402
+import mcsvelocity as velo  # noqa: E402
 
 HOME, INSTANCES = mf.HOME, mf.INSTANCES
 WEB = LIB / "web"
@@ -968,6 +969,11 @@ def api_instance(h, m, q, body):
     for u in info["untracked"].values():  # the links come from inside a jar: checked again before the page gets them
         if isinstance(u, dict):
             u["links"] = modcheck.web_links(u.get("links") if isinstance(u.get("links"), dict) else {})
+    if info["proxy"]:  # its settings page reads velocity.toml instead (none until the jar is downloaded)
+        try:
+            info.update(velocity=velo.read(d), velocity_servers=velo.servers(d))
+        except (mf.McsError, OSError, UnicodeDecodeError):
+            info.update(velocity=[], velocity_servers={"servers": {}, "try": []})
     recorded = bool(info["type"] and info["mc"])  # if not, offer what the files suggest; the world's version is always useful
     info["detected"] = {"world_mc": mf.world_version(d)} if recorded else mf.detect(d, info["jar"])
     return info
@@ -1079,6 +1085,21 @@ def api_properties(h, m, q, body):
         mf.check_port(int(v), skip=m.group(1))
     save_properties(d, values)
     return {"ok": True, "warnings": [mf.online_mode_warning()] if str(values.get("online-mode", "")).lower() == "false" else []}
+
+
+@route("PUT", r"/api/instances/([^/]+)/velocity")
+def api_velocity(h, m, q, body):
+    """A Velocity proxy's settings: only the ones mcsvelocity lists, each changed on its own line of velocity.toml."""
+    values = values_object(body)
+    d = inst(m.group(1))
+    if not mf.is_proxy(mf.load_meta(d)):
+        raise ApiError(400, "only a Velocity proxy has velocity.toml settings")
+    velo.write(d, values, skip=m.group(1))
+    return {"ok": True, "warnings": [VELOCITY_OFFLINE] if values.get("online-mode") == "false" else []}
+
+
+VELOCITY_OFFLINE = ("online-mode is off on the proxy: it no longer checks players against Mojang, so anyone can join "
+                    "as any name, and the servers behind it believe the proxy. Use it only on purpose.")
 
 
 @route("GET", r"/api/instances/([^/]+)/files")
