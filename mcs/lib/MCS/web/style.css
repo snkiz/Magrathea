@@ -99,6 +99,7 @@ details > summary { cursor: pointer; }
 .tick-btn { min-width: 6.5rem; }
 /* deleted servers (#77): under the cards, only when there is something in it */
 .deleted-card { margin-top: 20px; }
+.proxy-card { margin: 0 0 20px; }  /* above the server grid, not below it */
 .deleted-list { list-style: none; margin: 8px 0 0; padding: 0; }
 .deleted-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
 .deleted-list code { overflow-wrap: anywhere; }

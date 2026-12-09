@@ -347,10 +347,11 @@ function renderHome() {
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
   main.dataset.home = sig;
   main.replaceChildren(...[h("h1", {}, "Servers"),
+    proxyCard(),  /* the door first: above the game servers it fronts (Corey, 2026-12-09) */
     state.servers.some((s) => !s.proxy) ? null : h("p", { class: "muted" }, "No game servers yet. Create your first one to get started."),
     h("div", { class: "home-grid" }, ...state.servers.filter((s) => !s.proxy).map(homeCard),
       h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server"))),
-    proxyCard(), deletedCard()].filter(Boolean));
+    deletedCard()].filter(Boolean));
 }
 
 /* ---------- the proxy (Velocity milestone) ----------
