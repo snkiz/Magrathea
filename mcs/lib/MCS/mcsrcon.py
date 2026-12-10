@@ -36,11 +36,18 @@ NAME_RE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]*$")
 
 # channel name -> the server.properties key that switches it on
 CHANNELS = {"rcon": "enable-rcon", "management": "management-server-enabled"}
+# Not remote control, but the same kind of switch (#50): online-mode=false on a server anyone can reach, with nothing
+# checking logins. Allowed per server with "sudo MCSrcon enable <server> offline", kept in the same root-owned file.
+OFFLINE = "offline"
+KINDS = (*CHANNELS, OFFLINE)
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 
 HELP = """\
 MCSrcon: remote control of a server over the network. Off unless you allow it here.
   sudo MCSrcon enable <server> [rcon|management]    allow it (default: rcon)
   sudo MCSrcon disable <server> [rcon|management]   switch it off again (default: rcon)
+  sudo MCSrcon enable <server> offline              allow online-mode=false on a server that is not
+                                                    behind a proxy (see the warning first)
   sudo MCSrcon show <server>                        the port and password to connect with
   MCSrcon list                                      what is allowed
 Restart the server after enable or disable.
@@ -55,6 +62,10 @@ WARNING = {
                   "Minecraft encrypts it with TLS unless management-server-tls-enabled is false, and with TLS\n"
                   "on the server will not start until management-server-tls-keystore names a PKCS12 keystore.\n"
                   "MCS does not set it up: configure the management-server-* lines in server.properties yourself.",
+    OFFLINE: "With online-mode=false nothing checks who players are: anyone who can reach the server can join\n"
+             "under any name, an operator's included, and bots try this on public servers all the time.\n"
+             "A server behind a Velocity proxy is safe without this (MCSproxy link): it listens only on\n"
+             "127.0.0.1 and takes logins only from the proxy.",
 }
 
 
@@ -117,7 +128,7 @@ def load() -> dict[str, list[str]]:
     try:
         with open(STATE_FILE, encoding="utf-8") as f:
             data = json.load(f)["servers"]
-        return {k: [c for c in v if c in CHANNELS] for k, v in data.items()}
+        return {k: [c for c in v if c in KINDS] for k, v in data.items()}
     except FileNotFoundError:
         return {}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
@@ -150,6 +161,56 @@ def management_tls(now: dict[str, str]) -> str:
         return ("the management server uses TLS (encrypted), but management-server-tls-keystore is blank: "
                 "Minecraft will not start until it names a keystore.")
     return "the management server uses TLS (encrypted) with the keystore set in server.properties."
+
+
+# --- online-mode=false: is anything else checking logins? ---------------------------------
+def _yaml_block(text: str, path: tuple[str, ...]) -> dict[str, str]:
+    """The plain "key: value" lines directly inside a nested YAML block, such as proxies: -> velocity:. Only what
+    Paper writes in its own file: no lists, anchors or flow style (those read as "not found", the safe answer)."""
+    found: dict[str, str] = {}
+    stack: list[tuple[int, str]] = []  # the blocks the current line is inside: (indent, key)
+    for line in text.splitlines():
+        m = re.match(r"( *)([A-Za-z0-9_.-]+):(?:\s+(.*?))?\s*$", line)
+        if not m or line.lstrip().startswith("#"):
+            continue
+        lead, key, value = len(m.group(1)), m.group(2), (m.group(3) or "")
+        while stack and stack[-1][0] >= lead:
+            stack.pop()
+        if not value or value.startswith("#"):
+            stack.append((lead, key))
+        elif tuple(k for _, k in stack) == path:
+            found[key] = value.split(" #")[0].strip().strip("'\"")
+    return found
+
+
+def forwarding_on(folder: Path) -> bool:
+    """Does this server take logins only from a Velocity proxy (modern forwarding, with a secret)? Paper and Folia:
+    config/paper-global.yml proxies.velocity. Fabric: FabricProxy-Lite with a secret in its config."""
+    paper = folder / "config" / "paper-global.yml"
+    if paper.is_file():
+        v = _yaml_block(paper.read_text(encoding="utf-8", errors="replace"), ("proxies", "velocity"))
+        if v.get("enabled", "").lower() == "true" and v.get("secret"):
+            return True
+    fpl = folder / "config" / "FabricProxy-Lite.toml"
+    jars = folder / "mods"
+    if fpl.is_file() and jars.is_dir() and any(j.name.lower().startswith("fabricproxy-lite") for j in jars.iterdir()):
+        m = re.search(r'^\s*secret\s*=\s*"([^"]+)"', fpl.read_text(encoding="utf-8", errors="replace"), re.M)
+        if m:
+            return True
+    return False
+
+
+def open_offline(now: dict[str, str], folder: Path) -> str:
+    """Why online-mode=false is not safe here, or "" when it is: the server listens only on this computer AND takes
+    logins only from a proxy."""
+    if now.get("online-mode", "true").strip().lower() != "false":
+        return ""
+    ip = now.get("server-ip", "").strip()
+    if ip not in LOOPBACK:
+        return f"it listens on {ip or 'every address this computer has'}, not only on 127.0.0.1"
+    if not forwarding_on(folder):
+        return "no proxy forwarding is set up to check logins"
+    return ""
 
 
 # --- at server start (runs as the minecraft user, in the server's folder) ------------------
@@ -186,6 +247,17 @@ def apply(name: str, path: Path = Path("server.properties")) -> int:
         new["management-server-enabled"] = "false"
         print("MCS: switched the management server off; it was set on without the owner allowing it "
               f"(sudo MCSrcon enable {name} management).")
+
+    # online-mode=false is kept only where it is safe (behind a proxy, #50) or the owner allowed it.
+    why = open_offline(now, path.resolve().parent)
+    if why and OFFLINE in allowed:
+        print(f"MCS WARNING: online-mode=false and {why}: anyone who can reach this server can join as any name, "
+              f"an operator's included (allowed with MCSrcon). Turn that off: sudo MCSrcon disable {name} offline")
+    elif why:
+        new["online-mode"] = "true"
+        print(f"MCS: switched online-mode back on: it was off, and {why}, so anyone could have joined as any name, "
+              f"an operator's included. Put the server behind a proxy (MCSproxy link {name} <proxy>), or allow it "
+              f"anyway: sudo MCSrcon enable {name} offline")
 
     if new:
         mode = path.stat().st_mode & 0o7777
@@ -273,7 +345,7 @@ def main(argv: list[str]) -> int:
     cmd, rest = (argv[0], argv[1:]) if argv else ("", [])
     if cmd in ("enable", "disable") and len(rest) in (1, 2):
         channel = rest[1] if len(rest) == 2 else "rcon"
-        if channel in CHANNELS:
+        if channel in KINDS:
             return (cmd_enable if cmd == "enable" else cmd_disable)(rest[0], channel)
     if cmd == "show" and len(rest) == 1:
         return cmd_show(rest[0])

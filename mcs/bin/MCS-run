@@ -25,11 +25,8 @@ if [[ -z "$real" || ! -x "$real" ]]; then
   exit 1
 fi
 
-if [[ "$(grep -s '^online-mode=' server.properties | cut -d= -f2 | tr -d '[:space:]')" == "false" ]]; then
-  echo "MCS WARNING: online-mode=false. Players are not checked against Mojang; anyone can join as any name, including an operator's." >&2
-fi
-
-# RCON and the management server stay off unless the owner allowed them with MCSrcon.
+# RCON and the management server stay off unless the owner allowed them with MCSrcon. So does online-mode=false on a
+# server that isn't safely behind a proxy (#50): the same check switches it back on and says why.
 if ! /usr/bin/python3 -I -B "$(dirname "$(readlink -f "$0")")/../lib/MCS/mcsrcon.py" apply "$inst"; then
   echo "MCS: could not check the remote control settings, so the server was not started." >&2
   exit 1

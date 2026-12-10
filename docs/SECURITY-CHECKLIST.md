@@ -129,6 +129,9 @@ the management server, TLS or a reverse proxy.
 - [ ] Does any text still call the management server unencrypted when its TLS is on? RCON stays "unencrypted". (#75)
 - [ ] Is turning either on still owner-only (`sudo MCSrcon enable`), kept in the root-owned `/etc/opt/magrathea/remote.json`,
       applied by `MCS-run` at every start, with a loud log line while it is on?
+- [ ] Does every start still turn `online-mode` back on where it is off and nothing else checks logins (not only on
+      127.0.0.1, or no proxy forwarding with a secret), unless the owner allowed it with `sudo MCSrcon enable <server>
+      offline`? (#50)
 
 ### Downloads and platform APIs (`mcsfetch`, `MCScred`)
 

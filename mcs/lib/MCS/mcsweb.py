@@ -977,6 +977,11 @@ def api_instance(h, m, q, body):
                                                      "servers": [], "try": [], "notes": []})
     recorded = bool(info["type"] and info["mc"])  # if not, offer what the files suggest; the world's version is always useful
     info["detected"] = {"world_mc": mf.world_version(d)} if recorded else mf.detect(d, info["jar"])
+    # online-mode=false where nothing else checks logins (#50): the next start turns it back on, unless allowed
+    sp = d / "server.properties"
+    if not info["proxy"] and sp.is_file():
+        why = mr.open_offline(mr.values(sp.read_text(encoding="utf-8", errors="replace")), d)
+        info["offline"] = {"why": why, "allowed": mr.OFFLINE in mr.load().get(name, [])} if why else None
     return info
 
 

@@ -115,6 +115,10 @@
 ##              # web key is revoked: never open its port to the internet.      ##
 ##   sudo MCSrcon enable <instance> [rcon|management]   # default: rcon         ##
 ##   sudo MCSrcon disable <instance> [rcon|management]                          ##
+##   sudo MCSrcon enable <instance> offline   # allow online-mode=false on a    ##
+##              # server NOT behind a proxy. Without it, every start turns      ##
+##              # online-mode back on unless the server listens only on         ##
+##              # 127.0.0.1 with proxy forwarding (MCSproxy link).              ##
 ##   sudo MCSrcon show <instance>    # the RCON port and password               ##
 ##   MCSrcon list                    # what is allowed                          ##
 ##   Restart the server after enable or disable:                                ##

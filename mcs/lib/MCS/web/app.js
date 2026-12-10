@@ -1272,7 +1272,13 @@ async function tabSettings(body, s) {
   Object.assign(netIn, restIn);  // one form, one Save button for both folds
 
   const onlineOff = byKey["online-mode"] && byKey["online-mode"].value === "false";
-  const onlineNote = onlineOff ? h("div", { class: "note warn" }, "online-mode is false: the server does not check players against Mojang, so anyone can join as any name, including an operator's. Use this only on purpose, for example behind a trusted proxy.") : null;
+  /* online-mode off where nothing else checks logins (#50): the next start turns it back on, unless the operator
+     allowed it on the server computer, the same way as RCON. Behind a proxy (127.0.0.1 + forwarding) it is fine. */
+  const off = info.offline;
+  const onlineNote = !onlineOff ? null
+    : off && !off.allowed ? h("div", { class: "note warn" }, `online-mode is false, but ${off.why}, so anyone could join as any name, including an operator's. The next start turns online-mode back on. Put the server behind a Velocity proxy, or allow it on the server computer: `, h("code", { class: "mono" }, `sudo MCSrcon enable ${s.name} offline`), ".")
+    : off ? h("div", { class: "note warn" }, `⚠ online-mode is false and ${off.why}: anyone who can reach this server can join as any name, including an operator's. Allowed on the server computer with MCSrcon.`)
+    : h("div", { class: "note" }, "online-mode is false: this server listens only on 127.0.0.1 and takes logins from its proxy, which checks players against Mojang.");
   // No delete button on purpose (#1): deleting is done on the server computer, where it asks for the name typed.
   const deleteNote = h("p", { class: "muted small" }, "To delete this server, run ", h("code", { class: "mono" }, `MCSdelete ${s.name}`),
     " on the server computer. It keeps one final backup.");
