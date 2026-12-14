@@ -78,10 +78,11 @@ check("top-level settings, as the page shows them", got["motd"]["value"] == "<aq
       and got["online-mode"]["value"] == "true" and got["show-max-players"]["value"] == "500")
 check("section settings get their section's name", got["advanced.login-ratelimit"]["value"] == "3000"
       and got["query.port"]["value"] == "25565")
-check("settings the page doesn't list are left out (forwarding waits for #89)",
+check("settings the page doesn't list are left out (forwarding is MCSproxy's, #50)",
       "player-info-forwarding-mode" not in got and "config-version" not in got)
-check("the servers behind it, and the try order, for showing only",
-      velo.servers(d) == {"servers": {"lobby": "127.0.0.1:30066", "factions": "127.0.0.1:30067"}, "try": ["lobby"]})
+check("the servers behind it, the try order and the forced hosts",
+      velo.servers(d) == {"servers": {"lobby": "127.0.0.1:30066", "factions": "127.0.0.1:30067"}, "try": ["lobby"],
+                          "forced": {"lobby.example.com": ["lobby"]}})
 
 print("-- changing: one line each, the rest of the file as it was")
 velo.write(d, {"motd": 'Say "hi" \\o/', "advanced.login-ratelimit": "1000", "online-mode": "false"})

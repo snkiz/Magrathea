@@ -82,7 +82,7 @@ fi
 # password. Each command is named by its full path in the root-owned program folder, so nobody in the group can
 # swap in another script. MCSdelete, MCSweb, MCSkey, MCSrcon, MCSoffbox and MCScred are left out on purpose:
 # those stay with the operator.
-helper_cmds=(MCScreate MCSimport MCSconf MCSfetch MCSbackup MCSstart MCSstop)
+helper_cmds=(MCScreate MCSimport MCSconf MCSfetch MCSproxy MCSbackup MCSstart MCSstop)
 visudo="$(command -v visudo || ls /usr/sbin/visudo 2>/dev/null)"
 if [[ -n "$root" && -z "$visudo" ]]; then
   echo "mcsfiles.sh: building a package needs visudo (Debian/Ubuntu: the sudo package) to check the sudo rule." >&2
@@ -139,7 +139,7 @@ shim MCSrcon   "Runs the root-owned MCSrcon tool (asks for sudo itself)." \
   "exec python3 -I $prefix/lib/MCS/mcsrcon.py \"\$@\""
 shim MCSoffbox "Runs the root-owned MCSoffbox tool (asks for sudo itself)." \
   "exec python3 -I $prefix/lib/MCS/mcsoffbox.py \"\$@\""
-for t in MCSimport MCScreate MCSconf MCSfetch MCSweb MCSbackup MCSdelete MCSstart MCSstop; do
+for t in MCSimport MCScreate MCSconf MCSfetch MCSproxy MCSweb MCSbackup MCSdelete MCSstart MCSstop; do
   shim "$t" "Runs the MCS tool as the $mcuser user." "exec sudo -u $mcuser -H $prefix/bin/$t \"\$@\""
 done
 # These two only look, so they run as whoever typed them, with no sudo. MCSbrowse opens the folder in your own

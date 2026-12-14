@@ -315,13 +315,15 @@ def download(url: str, dest_dir: Path, filename: str, hashes: dict) -> str:
     return digests["sha256"].hexdigest()
 
 
-def write_atomic(path: Path, text: str) -> None:
+def write_atomic(path: Path, text: str, mode: int | None = None) -> None:
+    """Replace a file in one step, keeping its permissions (or giving it `mode`: 0o600 for a file holding a secret,
+    set before the new file takes the old one's place)."""
     fd, tmp = tempfile.mkstemp(prefix=".mcs-", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         try:
-            os.chmod(tmp, path.stat().st_mode & 0o7777)
+            os.chmod(tmp, mode if mode is not None else path.stat().st_mode & 0o7777)
         except FileNotFoundError:
             os.chmod(tmp, 0o660)
         os.replace(tmp, path)

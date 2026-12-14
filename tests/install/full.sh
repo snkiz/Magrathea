@@ -89,7 +89,7 @@ teardown_stage () {
   for u in MCSinit@.service MCScred.socket MCScred.service MCS@.service MCS@.socket MCSweb.service MCSbackup.service \
            MCSbackup.timer MCSoffbox.service MCSoffbox.timer; do rm -f "/etc/systemd/system/$u" "$UNIT_DIR/$u"; done
   rm -f /etc/polkit-1/rules.d/50-mcs.rules "$POLKIT_DIR/50-mcs.rules" /etc/profile.d/mcs.sh /etc/sudoers.d/magrathea
-  for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSweb MCSkey MCSrcon MCScred MCSoffbox MCSbackup MCSdelete MCSstart MCSstop MCShelp; do rm -f "${BIN_DIR}/$t"; done
+  for t in MCSimport MCScreate MCSbrowse MCSconf MCSfetch MCSproxy MCSweb MCSkey MCSrcon MCScred MCSoffbox MCSbackup MCSdelete MCSstart MCSstop MCShelp; do rm -f "${BIN_DIR}/$t"; done
   systemctl daemon-reload
   [[ -n "${SUDO_USER:-}" ]] && gpasswd -d "$SUDO_USER" minecraft 2>&1 | tail -n 1
   userdel -r minecraft 2>&1 | tail -n 2; getent group minecraft >/dev/null && groupdel minecraft

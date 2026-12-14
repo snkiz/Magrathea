@@ -159,7 +159,7 @@ A server that starts at boot or has remote control allowed must have those switc
 
 ## Commands
 
-`MCShelp` lists everything. The ones you will use: `MCScreate`, `MCSfetch` (jars and mods),
+`MCShelp` lists everything. The ones you will use: `MCScreate`, `MCSfetch` (jars and mods), `MCSproxy`,
 `MCSbackup`, `MCSconf`, `MCSbrowse`, `MCSstart`, `MCSstop`, `MCSdelete`, `MCSkey`, `MCSoffbox`.
 Servers are ordinary systemd units:
 
@@ -178,7 +178,8 @@ A helper is someone you trust to look after the servers from their own login. Ad
 sudo usermod -aG minecraft <their login>
 ```
 
-They can then run `MCScreate`, `MCSimport`, `MCSconf`, `MCSfetch`, `MCSbackup`, `MCSstart` and `MCSstop`.
+They can then run `MCScreate`, `MCSimport`, `MCSconf`, `MCSfetch`, `MCSproxy`, `MCSbackup`, `MCSstart` and
+`MCSstop`.
 sudo asks for their own password, and the commands run as the `minecraft` user, never as root. `sudo -l` shows
 them the list. The rule is `/etc/sudoers.d/magrathea`, written by MCSuser.
 

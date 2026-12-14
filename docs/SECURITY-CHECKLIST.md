@@ -132,6 +132,10 @@ the management server, TLS or a reverse proxy.
 - [ ] Does every start still turn `online-mode` back on where it is off and nothing else checks logins (not only on
       127.0.0.1, or no proxy forwarding with a secret), unless the owner allowed it with `sudo MCSrcon enable <server>
       offline`? (#50)
+- [ ] Does `MCSproxy link` still write the forwarding secret only into owner-only (600) files (the proxy's
+      `forwarding.secret`, the server's `paper-global.yml` or `FabricProxy-Lite.toml`), refuse links on the way to
+      them, and keep it out of `mcs.json`, its output and any GET? Does it still refuse vanilla servers and any
+      forwarding mode but modern, and check everything before it writes anything? (#50)
 
 ### Downloads and platform APIs (`mcsfetch`, `MCScred`)
 

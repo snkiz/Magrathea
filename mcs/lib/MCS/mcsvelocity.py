@@ -71,8 +71,8 @@ def _lines(d: Path) -> tuple[list[str], str]:
 
 
 def _walk(lines: list[str]):
-    """Each "key = value" line as (index, "section.key", match). Keys in quotes are left out (only [servers] and
-    [forced-hosts] use them, and those wait for "behind local proxy", #89)."""
+    """Each one-line "key = value" as (index, "section.key", match, section). Keys in quotes are left out: only
+    [servers] and [forced-hosts] use them, and those are read whole by _entries below."""
     section = ""
     for i, line in enumerate(lines):
         s = SECTION_RE.match(line)
@@ -122,16 +122,155 @@ def read(d: Path) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------
+# [servers] and [forced-hosts]: names in quotes, and lists that run over several lines (Velocity's own file writes
+# try = [ and each name on a line of its own). Read and changed as whole entries, still one entry at a time.
+# --------------------------------------------------------------------------
+ENTRY_RE = re.compile(r'^(\s*)("(?:[^"\\\n]|\\.)*"|[A-Za-z0-9_-]+)(\s*=\s*)(.*)$')
+LIST_ITEM_RE = re.compile(r'"((?:[^"\\\n]|\\.)*)"|(#[^\n]*)|([^\s,\[\]"#]+)')
+
+
+def _section_span(lines: list[str], name: str) -> tuple[int, int] | None:
+    """The lines of one [section]: (the header's index, the index after its last line), or None if it isn't there."""
+    start = None
+    for i, line in enumerate(lines):
+        s = SECTION_RE.match(line)
+        if s and start is not None:
+            return start, i
+        if s and s.group(1) == name:
+            start = i
+    return None if start is None else (start, len(lines))
+
+
+def _entries(lines: list[str], section: str) -> list[dict]:
+    """Each "key = value" entry in one [section]: {start, end (index after its last line), key (without quotes),
+    value (the raw text, all its lines)}. A value that starts a list runs until the line that closes it."""
+    span = _section_span(lines, section)
+    out: list[dict] = []
+    if not span:
+        return out
+    i, stop = span[0] + 1, span[1]
+    while i < stop:
+        m = ENTRY_RE.match(lines[i])
+        if not m or lines[i].lstrip().startswith("#"):
+            i += 1
+            continue
+        key = m.group(2)
+        key = (_unquote(key) or key) if key.startswith('"') else key
+        start, raw = i, m.group(4)
+        if raw.startswith("["):
+            while "]" not in re.sub(r'"(?:[^"\\\n]|\\.)*"|#.*', "", raw) and i + 1 < stop:
+                i += 1
+                raw += "\n" + lines[i]
+        out.append({"start": start, "end": i + 1, "key": key, "value": raw, "indent": m.group(1)})
+        i += 1
+    return out
+
+
+def _names(raw: str) -> list[str] | None:
+    """A list of names in quotes, such as ["lobby", "survival"], or None if it holds anything else."""
+    body = re.sub(r"#[^\n]*$", "", raw.strip())
+    if not (body.startswith("[") and body.endswith("]")):
+        return None
+    names = []
+    for quoted, _comment, bare in LIST_ITEM_RE.findall(body[1:-1]):
+        if bare:
+            return None
+        if quoted:
+            names.append(_unquote(f'"{quoted}"'))
+    return None if None in names else names
+
+
 def servers(d: Path) -> dict:
-    """The game servers the proxy sends players to, as the file lists them: {"servers": {name: address}, "try": [...]}.
-    For showing only: changing them comes with "behind local proxy" (#89)."""
-    found: dict = {"servers": {}, "try": []}
-    for _, key, m, section in _walk(_lines(d)[0]):
-        if section == "servers" and key == "servers.try" and m.group(4).startswith("["):
-            found["try"] = re.findall(r'"([^"\\\n]*)"', m.group(4))
-        elif section == "servers" and m.group(4).startswith('"'):
-            found["servers"][key.split(".", 1)[1]] = _unquote(m.group(4)) or m.group(4)
+    """The game servers the proxy sends players to, as the file lists them: {"servers": {name: address}, "try": [...],
+    "forced": {host: [names]}}."""
+    return servers_in(_lines(d)[0])
+
+
+def servers_in(lines: list[str]) -> dict:
+    """servers(), from lines already read."""
+    found: dict = {"servers": {}, "try": [], "forced": {}}
+    for e in _entries(lines, "servers"):
+        if e["key"] == "try":
+            found["try"] = _names(e["value"]) or []
+        elif e["value"].startswith('"'):
+            found["servers"][e["key"]] = _unquote(e["value"].split("#")[0].strip()) or e["value"]
+    for e in _entries(lines, "forced-hosts"):
+        found["forced"][e["key"]] = _names(e["value"]) or []
     return found
+
+
+def _key(name: str) -> str:
+    """A server's name as a TOML key: bare when it can be, else in quotes (a dot in a bare key means a sub-table)."""
+    return name if re.fullmatch(r"[A-Za-z0-9_-]+", name) else _quote(name)
+
+
+def top_value(lines: list[str], key: str) -> tuple[int, re.Match] | None:
+    """A setting at the top of the file (before the first [section]): its line's index and match."""
+    for i, k, m, section in _walk(lines):
+        if not section and k == key:
+            return i, m
+    return None
+
+
+def set_top(lines: list[str], key: str, raw: str, what: str = "velocity.toml") -> str:
+    """Change one setting at the top of a TOML file to this raw TOML text. Returns the old raw text."""
+    found = top_value(lines, key)
+    if not found:
+        raise mf.McsError(f"{what} has no {key} line; is it the program's own file?")
+    i, m = found
+    lines[i] = m.group(1) + m.group(2) + m.group(3) + raw + m.group(5)
+    return m.group(4)
+
+
+def put_server(lines: list[str], name: str, address: str) -> None:
+    """Add "name = address" to [servers], after the servers already there (or at the top of the section)."""
+    span = _section_span(lines, "servers")
+    if not span:
+        raise mf.McsError("velocity.toml has no [servers] section; is it Velocity's own file?")
+    listed = [e for e in _entries(lines, "servers") if e["key"] != "try"]
+    if listed:
+        at, indent = listed[-1]["end"], listed[-1]["indent"]
+    else:
+        at = span[0] + 1
+        while at < span[1] and lines[at].lstrip().startswith("#"):
+            at += 1  # after the section's own comment
+        tries = [e for e in _entries(lines, "servers") if e["key"] == "try"]
+        indent = tries[0]["indent"] if tries else ""
+    lines.insert(at, f"{indent}{_key(name)} = {_quote(address)}")
+
+
+def drop_entry(lines: list[str], section: str, key: str) -> bool:
+    """Take one entry (all its lines) out of a section. False if it wasn't there."""
+    for e in _entries(lines, section):
+        if e["key"] == key:
+            del lines[e["start"]:e["end"]]
+            return True
+    return False
+
+
+def set_try(lines: list[str], names: list[str]) -> None:
+    """Write [servers] try as one line with these names, in this order (added after the servers if missing)."""
+    text = "try = [" + ", ".join(_quote(n) for n in names) + "]"
+    for e in _entries(lines, "servers"):
+        if e["key"] == "try":
+            lines[e["start"]:e["end"]] = [e["indent"] + text]
+            return
+    listed = _entries(lines, "servers")
+    at = listed[-1]["end"] if listed else _section_span(lines, "servers")[0] + 1
+    lines.insert(at, (listed[-1]["indent"] if listed else "") + text)
+
+
+# Velocity's own example servers, as a new velocity.toml has them (checked in Velocity 4.3.1's default file). Their
+# ports are ones Magrathea gives game servers, and forced-hosts points at them, so the first link takes them out.
+EXAMPLE_SERVERS = {"lobby": "127.0.0.1:30066", "factions": "127.0.0.1:30067", "minigames": "127.0.0.1:30068"}
+EXAMPLE_HOSTS = {f"{n}.example.com": [n] for n in EXAMPLE_SERVERS}
+
+
+def only_examples(listed: dict) -> bool:
+    """Does [servers] still hold only Velocity's examples, untouched (and try and forced-hosts only point at them)?"""
+    return (listed["servers"] == EXAMPLE_SERVERS and listed["try"] in ([], ["lobby"])
+            and all(EXAMPLE_HOSTS.get(h) == v for h, v in listed["forced"].items()))
 
 
 def _encode(key: str, value: str, skip: str | None) -> str:

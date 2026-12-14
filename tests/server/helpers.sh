@@ -28,7 +28,7 @@ chk "MCSuser wrote $RULE" test -f "$RULE"
 chk "it is root-owned and read-only (0440)" test "$(stat -c '%U %a' "$RULE")" == "root 440"
 chk "visudo accepts it" visudo -cqf "$RULE"
 list="$(sudo -l -U $WHO 2>&1)"
-for t in MCScreate MCSimport MCSconf MCSfetch MCSbackup MCSstart MCSstop; do
+for t in MCScreate MCSimport MCSconf MCSfetch MCSproxy MCSbackup MCSstart MCSstop; do
   grep -q "$PROG_DIR/bin/$t" <<<"$list" && pass "helper may run $t" || bad "helper may not run $t" "$list"
 done
 for t in MCSdelete MCSweb MCSbrowse MCShelp; do
