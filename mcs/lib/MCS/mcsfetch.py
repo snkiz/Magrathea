@@ -49,6 +49,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcspaths  # noqa: E402  the install folders and version, from paths.conf and VERSION
 import mcsmodcheck  # noqa: E402  reads what a jar says about itself (only its metadata, never its code)
+import mcsrcon  # noqa: E402  reads server.properties the way Java does
 
 VERSION = mcspaths.VERSION
 # Sent with every request so the services can tell who is calling and where to complain.
@@ -393,7 +394,7 @@ def world_version(d: Path) -> str:
     """The Minecraft version that last saved this server's world, "" if it does not say (before 1.9) or
     cannot be read. The files belong to the server and its mods: treat the answer as a suggestion."""
     try:
-        p = d / (read_prop(d, "level-name", "world") or "world") / "level.dat"
+        p = d / level_name(d) / "level.dat"
         if not p.is_file() or not p.resolve().is_relative_to(d.resolve()):
             return ""
         with gzip.open(p, "rb") as g:
@@ -594,8 +595,10 @@ def jar_mc_version(jar: Path) -> str | None:
 
 def settings_blocker(d: Path, jar: str) -> str | None:
     """Why the jar must not be asked to write its settings, or None if it is safe to."""
-    if (d / (read_prop(d, "level-name", "world") or "world")).exists():
+    if (d / level_name(d)).exists():
         return "the world already exists"
+    if (d / "logs").is_dir() or (d / "usercache.json").exists():
+        return "the server has run before"
     if not jar or jar == "NULL" or not (d / jar).is_file():
         return "no server jar is set"
     mc = jar_mc_version(d / jar)
@@ -1371,6 +1374,15 @@ def read_prop(d: Path, key: str, default: str = "") -> str:
             if line.startswith(key + "="):
                 return line.split("=", 1)[1].strip()
     return default
+
+
+def level_name(d: Path) -> str:
+    """The world folder's name, read the way Minecraft reads it: a space at the end of the line is part of the name
+    (a folder called "ZARSS " is not "ZARSS"). "world" when the file doesn't say."""
+    p = d / "server.properties"
+    if not p.is_file():
+        return "world"
+    return mcsrcon.values(p.read_text(encoding="utf-8", errors="replace")).get("level-name") or "world"
 
 
 def _dashed(h: str) -> str:

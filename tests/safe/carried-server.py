@@ -87,6 +87,16 @@ with tempfile.TemporaryDirectory() as tmp:
     (d / "server.properties").write_text("level-name=../other/w\n")
     check("level-name cannot point outside the server folder", mf.world_version(d) == "")
     (d / "server.properties").unlink()
+    (d / "spaced ").mkdir()
+    (d / "server.properties").write_text("level-name=spaced \n")
+    check("a space at the end of level-name is part of the folder's name, as Minecraft reads it",
+          mf.level_name(d) == "spaced " and mf.settings_blocker(d, "x.jar") == "the world already exists")
+    (d / "server.properties").unlink()
+    (d / "spaced ").rmdir()
+    ran = Path(tmp) / "ran"
+    (ran / "logs").mkdir(parents=True)
+    check("a server that has run before is never asked to write its settings again",
+          mf.settings_blocker(ran, "x.jar") == "the server has run before")
 
     def run(*argv: str) -> int:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
