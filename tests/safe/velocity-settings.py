@@ -157,7 +157,7 @@ meta["mods"] = {"direct:geyser": {"title": "Geyser", "file": "Geyser-Velocity.ja
 mf.save_meta(d, meta)
 (lobby / "server.properties").write_text("server-port=30066\n")
 c = velo.chain(d, "door")
-check("Geyser and ViaVersion both on the proxy is fine (Corey's test, 2026-12-09): no note",
+check("Geyser and ViaVersion both on the proxy is fine (the maintainer's test, 2026-12-09): no note",
       c["geyser"] == "Geyser" and not c["notes"])
 check("reading the chain changes no file", (lobby / "server.properties").read_text() == "server-port=30066\n")
 

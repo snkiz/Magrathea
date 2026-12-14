@@ -81,5 +81,22 @@ check("starting time counted from systemd's clock", got is not None and abs(got 
 check("running: not starting", w.starting_for({"ActiveState": "active", "InactiveExitTimestampMonotonic": str(now_us)}) is None)
 check("no time: not starting", w.starting_for({"ActiveState": "activating", "InactiveExitTimestampMonotonic": "0"}) is None)
 
+### #96: a restart after a crash, and hangs in the notices
+hours_us = min(3 * 3600 * 1_000_000, now_us - 1_000_000)
+got = w.starting_for({"ActiveState": "activating", "SubState": "start", "InactiveExitTimestampMonotonic": str(now_us - hours_us),
+                      "ExecMainStartTimestampMonotonic": str(now_us - 5_000_000)})
+check("starting time is this run's, not the first start's hours ago", got is not None and got <= 7)
+check("waiting to restart after a crash: not starting",
+      w.starting_for({"ActiveState": "activating", "SubState": "auto-restart", "ExecMainStartTimestampMonotonic": str(now_us)}) is None)
+stuck = {"ActiveState": "activating", "SubState": "start", "ExecMainStartTimestampMonotonic": str(now_us - ago_us)}
+long_enough = ago_us >= w.STUCK_AFTER * 1_000_000
+n = w.start_notices({"slow": stuck})
+check("a server starting for over 2 minutes gets a notice", not long_enough or (len(n) == 1 and n[0]["id"].startswith("stuck:slow")))
+n = w.start_notices({"hung": {"ActiveState": "failed", "Result": "timeout"}})
+check("a start that timed out gets a notice that says so",
+      len(n) == 1 and n[0]["level"] == "bad" and "did not finish starting" in n[0]["text"])
+check("a plain crash is not called a hang", w.start_notices({"c": {"ActiveState": "failed", "Result": "exit-code"}}) == [])
+check("a running server gets no start notice", w.start_notices({"r": {"ActiveState": "active", "Result": "success"}}) == [])
+
 print(f"\n{failures} failed" if failures else "\nall passed")
 sys.exit(1 if failures else 0)

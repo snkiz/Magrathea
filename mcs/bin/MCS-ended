@@ -6,8 +6,22 @@
 # exit code or signal name.
 # It is only as trustworthy as the game itself: the exit code comes from the game, which mods run inside, and the
 # file is in the server's folder. That's fine for what it's used for, saying whether the world was saved.
+inst="${1:-}"
 [[ "${INVOCATION_ID:-}" =~ ^[0-9a-f]{32}$ && "${SERVICE_RESULT:-}" =~ ^[a-z-]{1,20}$ &&
    "${EXIT_CODE:-}" =~ ^(exited|killed|dumped)$ && "${EXIT_STATUS:-}" =~ ^[A-Z0-9]{1,10}$ ]] || exit 0
 printf '%s %s %s %s\n' "$INVOCATION_ID" "$SERVICE_RESULT" "$EXIT_CODE" "$EXIT_STATUS" > .mcs-ended.new &&
   mv -f .mcs-ended.new .mcs-ended
+
+### A start that timed out is not tried again (#96)
+# Restart=on-failure counts a start that never finished as a failure, so systemd would kill the server at
+# TimeoutStartSec and try again 10 seconds later, forever: a server that hangs once (two mods that clash) hangs
+# every time. Asking systemd to stop the unit cancels that retry, because systemd never restarts a unit that has a
+# stop waiting. --no-block: this step is part of the unit's own stop, so waiting for the stop here would wait on
+# itself. MCS's polkit rule already lets minecraft stop MCS@ servers; the name is checked like the rule checks it.
+# A stop that timed out (TimeoutStopSec) also ends as "timeout"; a stop is already under way then, so this changes
+# nothing.
+if [[ "$SERVICE_RESULT" == timeout && "$inst" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]*$ ]]; then
+  echo "MCS: $inst did not finish starting in time, so it will not be tried again on its own." >&2
+  systemctl --no-block --no-ask-password stop "MCS@$inst.service" 2>/dev/null
+fi
 exit 0

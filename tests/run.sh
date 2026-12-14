@@ -29,6 +29,7 @@ root server/remote.sh
 root server/helpers.sh
 look server/failures.sh
 root server/crash-stale-stop.sh
+root server/start-hang.sh
 root server/delete.sh
 root server/velocity.sh"
 GROUP_web="user web/web.sh

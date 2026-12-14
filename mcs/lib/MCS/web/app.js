@@ -130,7 +130,7 @@ const footer = () => h("footer", { class: "foot" },
 function buildShell() {
   $app.replaceChildren(h("div", { class: "shell" },
     h("header", { class: "topbar" },
-      /* The home page is the server list at every width (Corey, 2026-12-07): the name takes you there. */
+      /* The home page is the server list at every width (maintainer, 2026-12-07): the name takes you there. */
       h("a", { class: "brand home-btn", id: "homebtn", href: "#/", "aria-label": "Magrathea: all servers" }, h("i"), h("span", { class: "brand-word" }, "Magrathea")),
       /* The whole machine at a glance (#18): the server's clock, then memory, swap, disk and load. Filled by renderMachine. */
       h("span", { class: "spacer" }),
@@ -202,7 +202,7 @@ function fillRunNote(el = document.getElementById("runnote")) {
 }
 
 /* ---------- the server's icon (#63) ----------
-   server-icon.png when the server has a real 64 x 64 one, with its border in the state's colour (Corey, 2026-12-07); the state's
+   server-icon.png when the server has a real 64 x 64 one, with its border in the state's colour (maintainer, 2026-12-07); the state's
    word is always beside it, so colour is never the only clue. Without one, the plain tile with the state dot, as before. */
 function srvIcon(s) {
   if (!s.icon) return h("span", { class: "srv-icon", "aria-hidden": "true" }, h("span", { class: "dot " + s.state }));
@@ -242,7 +242,7 @@ function renderMachine() {
   set("Disk", fmtBytes(m.disk_free), `${fmtBytes(m.disk_free)} of ${fmtBytes(m.disk_total)} free on the disk that holds the servers and backups` +
     (m.disk_low ? ". Getting full: see the notice." : ""), m.disk_low ? "warn-text" : "");
   if (m.load) {
-    /* The 5-minute average, coloured by the last minute (Corey, PR #97): busy from 70% of the cores, overloaded from all of them. */
+    /* The 5-minute average, coloured by the last minute (maintainer, PR #97): busy from 70% of the cores, overloaded from all of them. */
     const per = m.load[0] / (m.cpus || 1);
     set("Load", m.load[1].toFixed(2), `Load average ${m.load.map((x) => x.toFixed(2)).join(", ")} over 1, 5 and 15 minutes, as in top or htop, on ${m.cpus} cores.` +
       (per >= 1 ? " Overloaded in the last minute." : per >= 0.7 ? " Busy in the last minute." : ""), per >= 1 ? "bad-text" : per >= 0.7 ? "warn-text" : "");
@@ -262,6 +262,8 @@ const WEEK = 7 * 24 * 3600 * 1000;
    Hidden notices are remembered in this browser only; Settings can bring them back. */
 /* Memory and disk on this machine change with time, so "I understand" lasts a week there too. */
 const NOTICE_SNOOZE = { "offbox:none": WEEK, "offbox:full": WEEK, "machine:memory": WEEK, "machine:disk": WEEK };
+/* The button each notice's tab gets. Before #96 every tab but mods said "Open backups". */
+const NOTICE_TABS = { mods: "Open mods", backups: "Open backups", console: "Open console", settings: "Open settings" };
 function noticeRule(n) {
   if (n.job) return null;
   if (n.id.startsWith("pending:")) return { why: "Goes away after the restart." };
@@ -315,7 +317,7 @@ function renderNotices() {
       n.howto ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showHowto("A separate copy of your backups", n.howto); } }, "How to set it up") : null,
       n.action ? h("button", { class: "btn small primary", onclick: () => { noticeUi.open = false; renderNotices(); n.action.fn(); } }, n.action.label) : null,
       n.server && n.tab === "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); showLastRun(n.server); } }, "Show the last run") : null,
-      n.server && n.tab && n.tab !== "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, n.tab === "mods" ? "Open mods" : "Open backups") : null)); }));
+      n.server && n.tab && n.tab !== "lastrun" ? h("button", { class: "btn small", onclick: () => { noticeUi.open = false; renderNotices(); location.hash = `#/s/${n.server}/${n.tab}`; } }, NOTICE_TABS[n.tab] || "Open") : null)); }));
 }
 
 async function refreshServers() {
@@ -347,7 +349,7 @@ function renderHome() {
   if (main.dataset.home === sig) return;  // unchanged: leave the page alone so focus is not lost
   main.dataset.home = sig;
   main.replaceChildren(...[h("h1", {}, "Servers"),
-    proxyCard(),  /* the door first: above the game servers it fronts (Corey, 2026-12-09) */
+    proxyCard(),  /* the door first: above the game servers it fronts (maintainer, 2026-12-09) */
     state.servers.some((s) => !s.proxy) ? null : h("p", { class: "muted" }, "No game servers yet. Create your first one to get started."),
     h("div", { class: "home-grid" }, ...state.servers.filter((s) => !s.proxy).map(homeCard),
       h("button", { class: "srv-card new-tile", onclick: openCreate }, h("span", { class: "plus", "aria-hidden": "true" }, "+"), h("span", { class: "nm" }, "New server"))),
@@ -355,8 +357,8 @@ function renderHome() {
 }
 
 /* ---------- the proxy (Velocity milestone) ----------
-   Laid out like Deleted servers: one row per Velocity proxy, out of the game-server grid (Corey, 2026-12-09: use it,
-   it doesn't need to be perfect yet). Shown only when there is a proxy. What it fronts comes with #89 and #90. */
+   Laid out like Deleted servers: one row per Velocity proxy, out of the game-server grid (maintainer, 2026-12-09: use it,
+   it doesn't need to be perfect yet). Shown only when there is a proxy. What it fronts comes with #50 and #90. */
 function proxyCard() {
   const list = state.servers.filter((s) => s.proxy);
   if (!list.length) return null;
@@ -418,7 +420,7 @@ function homeCard(s) {
       h("a", { class: "nm", href: `#/s/${encodeURIComponent(s.name)}/console` }, s.name),
       h("span", { class: "badge " + s.state }, h("span", { class: "dot " + s.state }), s.state === "active" ? "running" : s.state)),
     /* second line: memory and disk, with the same players button as the server header at the right end. It opens the
-       server with its players panel out (Corey, 2026-12-07). */
+       server with its players panel out (maintainer, 2026-12-07). */
     h("div", { class: "qc-line" }, h("span", { class: "small grow" }, stats.join(" · ")),
       (() => { const b = playersBtn(s, () => { state.openPlayers = s.name; location.hash = `#/s/${encodeURIComponent(s.name)}/console`; });
         b.removeAttribute("id"); b.removeAttribute("aria-controls"); b.removeAttribute("aria-expanded"); b.classList.add("qc-players"); return b; })()),
@@ -431,7 +433,7 @@ function homeCard(s) {
       tick ? h("button", { class: "btn small tick-btn", disabled: !up, "aria-live": "polite", title: `Asks the server how fast it is ticking (sends "${tick}" to its console)`,
         onclick: (e) => askTick(s, e.currentTarget) }, shown || "Tick rate") : null));
 }
-/* Ask once, on request (Corey, 2026-12-07): a timer would put a command in the console and the log every few seconds.
+/* Ask once, on request (maintainer, 2026-12-07): a timer would put a command in the console and the log every few seconds.
    The answer stays on the button for 15 seconds, then it goes back to its label. */
 async function askTick(s, btn) {
   btn.disabled = true; btn.textContent = "Asking…";
@@ -511,7 +513,7 @@ function updateHeader(s) {
     /* top row: icon, name, Players button (narrow screens only) */
     srvIcon(s),
     h("h1", { class: "srv-name" }, s.name),
-    /* The Players button (narrow screens) shows how many are on, "3 / 20", once the server has said (Corey, 2026-12-07). */
+    /* The Players button (narrow screens) shows how many are on, "3 / 20", once the server has said (maintainer, 2026-12-07). */
     playersBtn(s),
     /* second row, under the name: memory and disk, with the state at the right end */
     h("div", { class: "srv-stats small" },
@@ -523,7 +525,7 @@ function updateHeader(s) {
   /* Start at boot is a sudo action and stays one: the page only shows the state (#48). The command to change it
      is in the Help box. These two are plain indicators, not buttons. */
   const boot = h("span", { class: "status-chip" }, h("span", { class: "dot " + (s.enabled ? "active" : "inactive") }), "AutoStart ", s.enabled ? "On" : "Off");
-  /* The Proxy indicator comes back with "behind local proxy" (#89) (Corey, 2026-12-07: hidden until then, not a dead "Off"). */
+  /* The Proxy indicator comes back with "behind local proxy" (#50) (maintainer, 2026-12-07: hidden until then, not a dead "Off"). */
   const bits = [kindText(s)];
   /* Later: when Geyser/Floodgate is on, its version goes here too (comes with the Geyser work). */
   bits.push(portText(s));
@@ -537,8 +539,11 @@ function updateHeader(s) {
   const end = endNote(s);
   if (end) controls.append(end);
   if (stuckFor(s)) controls.append(h("div", { class: "note warn" }, `Still starting after ${stuckFor(s)} minutes, which is longer than usual. `,
-    h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". systemd gives up at 5 minutes and stops it."));
-  if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
+    h("a", { href: `#/s/${s.name}/console` }, "The console shows where it is"), ". At 5 minutes it is stopped and not tried again."));
+  /* A start that timed out is not retried (#96): say so in words, not as systemd's "timeout". */
+  if (s.state === "failed" && s.result === "timeout") controls.append(h("div", { class: "note warn" }, "It did not finish starting within 5 minutes, so it was stopped and not tried again. ",
+    h("a", { href: `#/s/${s.name}/console` }, "The last run shows where it stopped"), ". Two mods that clash can hang a server like this: see the Mods tab."));
+  else if (s.state === "failed" && s.result) controls.append(h("div", { class: "note warn" }, `Last run failed (${s.result}). `, h("a", { href: `#/s/${s.name}/console` }, "Show what happened in the console"), ". Mods that cannot work together are listed on the Mods tab."));
   fitConsole();  // the header can change height (the failed note), which moves the console
 }
 
@@ -546,7 +551,7 @@ function updateHeader(s) {
 const playerCount = (s) => s.online == null ? null : `${s.online}${s.max_players ? " / " + s.max_players : ""}`;
 function playersBtn(s, onclick = () => togglePlayers()) {
   const n = playerCount(s);
-  /* Primary-styled (and pinstriped in the Christmas theme): it shows something and takes you somewhere (Corey, 2026-12-07). */
+  /* Primary-styled (and pinstriped in the Christmas theme): it shows something and takes you somewhere (maintainer, 2026-12-07). */
   const b = iconBtn("players", n || "Players", { id: "playersbtn", class: "btn small primary icon-btn players-btn", "aria-expanded": String(playersOpen()), "aria-controls": "players", onclick });
   if (n) { b.setAttribute("aria-label", `Players: ${s.online} on now${s.max_players ? " of " + s.max_players : ""}`); b.title = b.getAttribute("aria-label"); }
   return b;
@@ -561,14 +566,16 @@ function endNote(s) {
   return h("div", { class: "note warn" }, `The last run ${how}, so the world may not be fully saved. `,
     h("a", { href: `#/s/${s.name}/console` }, "Its last lines are in the console"), ".");
 }
-/* Whole minutes a server has been starting, from 2 minutes on (Corey, 2026-12-07); 0 before that or when it isn't starting. */
+/* Whole minutes a server has been starting, from 2 minutes on (maintainer, 2026-12-07); 0 before that or when it isn't starting. */
 const stuckFor = (s) => s.starting_for != null && s.starting_for >= 120 ? Math.floor(s.starting_for / 60) : 0;
 
 async function serverAction(name, action) {
   if (action === "start" || action === "restart") {  // caution tape: say what is wrong before a start that will probably fail
     try {
-      const bad = (await api("GET", `/api/instances/${name}/modcheck`)).filter((p) => p.level === "bad");
-      if (bad.length && !confirm(`${name} will probably not start:\n\n${bad.slice(0, 4).map((p) => "• " + p.text).join("\n")}\n\nStart it anyway?`)) return;
+      /* "bad" ones, plus a mod carried twice: only a warning on the Mods tab, but it can hang the start (#96) */
+      const bad = (await api("GET", `/api/instances/${name}/modcheck`)).filter((p) => p.level === "bad" || p.kind === "bundled");
+      const head = bad.some((p) => p.level === "bad") ? "will probably not start" : "may hang while starting";
+      if (bad.length && !confirm(`${name} ${head}:\n\n${bad.slice(0, 4).map((p) => "• " + p.text).join("\n")}\n\nStart it anyway?`)) return;
     } catch { /* the check is a courtesy: never stand in the way */ }
   }
   try { await api("POST", `/api/instances/${name}/action`, { action }); toast(`${action} requested`); setTimeout(refreshServers, 700); } catch (e) { toast(e.message, true); }
@@ -1673,7 +1680,7 @@ async function tabMods(body, s) {
     } }, h("div", { class: "grow" }, q), src, h("button", { class: "btn primary", type: "submit" }, "Search")),
     betaRow, results, !isPlugin && !state.settings.curseforge_available ? h("p", { class: "muted small" }, "CurseForge search is not available: there is no key. You can still download from their site and upload the jar on the Files tab.") : null);
   function resultRow(r) {
-    const installed = Object.values(info.mods || {}).some((m) => m.project === r.id || m.slug === r.id);
+    const installed = Object.entries(info.mods || {}).some(([k, m]) => (m.project === r.id || m.slug === r.id) && !(info.mods_missing || []).includes(k));
     return h("div", { class: "item" }, r.icon ? h("img", { class: "icon", src: r.icon, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "icon" }),
       h("div", { class: "grow" }, h("div", {}, h("strong", {}, r.title), " ", h("span", { class: "tag" }, r.source)),
         h("div", { class: "muted small" }, r.description), h("div", { class: "muted small" }, `${fmtNum(r.downloads)} downloads`)),
@@ -1693,6 +1700,7 @@ async function tabMods(body, s) {
       h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.changed ? null : hashMark(m.checked, m.site || SITE[m.source] || m.source), " ",
         m.explicit ? null : h("span", { class: "tag" }, "dependency"), m.uploaded ? h("span", { class: "tag", title: "Put in by hand; recognised by its contents, so it is checked for updates" }, "uploaded") : null,
         m.changed ? h("span", { class: "tag warn", title: "This jar is not the file that passed the check. If you changed or rebuilt it yourself, that is fine." }, "changed since checked") : null,
+        (info.mods_missing || []).includes(key) ? h("span", { class: "tag warn", title: "Magrathea has a record of it, but its jar is not in the folder. Install it again from Add, or Remove to forget the record (no file is deleted)." }, "file missing") : null,
         h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
       m.changed || m.keep ? keepToggle(s, key, m, refresh) : null,
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,

@@ -421,7 +421,7 @@ def world_version(d: Path) -> str:
     """The Minecraft version that last saved this server's world, "" if it does not say (before 1.9) or
     cannot be read. The files belong to the server and its mods: treat the answer as a suggestion."""
     try:
-        p = d / (read_prop(d, "level-name", "world") or "world") / "level.dat"
+        p = d / level_name(d) / "level.dat"
         if not p.is_file() or not p.resolve().is_relative_to(d.resolve()):
             return ""
         with gzip.open(p, "rb") as g:
@@ -739,8 +739,10 @@ def settings_blocker(d: Path, jar: str) -> str | None:
     """Why the jar must not be asked to write its settings, or None if it is safe to."""
     if is_proxy(load_meta(d)):
         return "this is a Velocity proxy: its settings are in velocity.toml, not server.properties"
-    if (d / (read_prop(d, "level-name", "world") or "world")).exists():
+    if (d / level_name(d)).exists():
         return "the world already exists"
+    if (d / "logs").is_dir() or (d / "usercache.json").exists():
+        return "the server has run before"
     if not jar or jar == "NULL" or not (d / jar).is_file():
         return "no server jar is set"
     mc = jar_mc_version(d / jar)
@@ -1067,13 +1069,24 @@ def direct_file(ref: str, loader: str, test_builds: bool) -> dict:
 BETA_HINT = 'only beta/alpha builds exist; tick "Allow test builds" on the web page, or use --allow-beta'
 
 
+DISABLED = ".disabled"  # how operators switch a mod off by hand: x.jar renamed to x.jar.disabled
+
+
+def jar_here(dest: Path, name: str) -> bool:
+    """Is a tracked jar in the folder, switched on (x.jar) or off by hand (x.jar.disabled)? Either way it is there:
+    not missing, and not a reason to download it again."""
+    return bool(name) and ((dest / name).is_file() or (dest / (name + DISABLED)).is_file())
+
+
 class Resolver:
     """Works out which files to install: the mod plus its required dependencies."""
 
-    def __init__(self, meta: dict, allow_beta: bool, deps: bool = True):
+    def __init__(self, meta: dict, allow_beta: bool, deps: bool = True, dest: Path | None = None):
         self.meta, self.allow_beta, self.deps = meta, allow_beta, deps
         self.mc, self.loader = meta["mc"], meta["loader"]
-        self.installed = meta.get("mods", {})
+        # A record whose jar is no longer in the folder doesn't count as installed: adding it again downloads it.
+        self.installed = {k: m for k, m in meta.get("mods", {}).items()
+                          if dest is None or jar_here(dest, m.get("file", ""))}
         self.plan: dict[str, dict] = {}
         self.manual: list[str] = []
         self._projects: dict[str, dict] = {}
@@ -1240,6 +1253,14 @@ def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool 
             mods[k]["checked"] = checked_with(e["hashes"])
         mods[k]["explicit"] = e["explicit"] or bool(old and old.get("explicit"))
         mods[k]["required_by"] = sorted(set(e["required_by"]) | set((old or {}).get("required_by", [])))
+        for other in [o for o, m in mods.items() if o != k and m.get("file") == e["file"]]:
+            # The download replaced the jar another record pointed at: one jar, one record.
+            gone = mods.pop(other)
+            mods[k]["explicit"] = mods[k]["explicit"] or bool(gone.get("explicit"))
+            mods[k]["required_by"] = sorted(set(mods[k]["required_by"]) | set(gone.get("required_by", [])))
+            for m in mods.values():
+                m["required_by"] = sorted({k if r == other else r for r in m.get("required_by", [])})
+            say(f"  {gone.get('title', other)} was recorded for the same file; that record is dropped")
         save_meta(d, meta)  # after each file, so an interrupted run stays consistent
     say(f"done: {len(todo)} file(s) in {dest}")
     return 2 if rs.manual else 0
@@ -1248,7 +1269,7 @@ def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool 
 def cmd_add(a) -> int:
     d = inst_dir(a.instance)
     meta = need_ctx(d, a)
-    rs = Resolver(meta, a.allow_beta, not a.no_deps)
+    rs = Resolver(meta, a.allow_beta, not a.no_deps, dest=target_dir(d, meta))
     errors = 0
     for spec in a.mods:
         try:
@@ -1273,7 +1294,7 @@ def cmd_needs(a) -> int:
         raise McsError(f"{a.mod}: no site Magrathea checks knows this file, so what it needs can't be looked up"
                        f"{' (' + note + ')' if note else ''}. Search for the missing mod under Add mods instead.")
     dest = target_dir(d, meta)
-    missing = {k for k, m in mods.items() if not (dest / m["file"]).is_file()}
+    missing = {k for k, m in mods.items() if not jar_here(dest, m["file"])}
     source = mods[key]["source"]
     if source not in NEEDS:
         raise McsError(f"{mods[key]['title']} came from {source}, where Magrathea can't look up what it needs yet. "
@@ -1363,11 +1384,15 @@ def cmd_remove(a) -> int:
     for k in removed:
         m = mods.pop(k)
         say(f"remove: {m['title']} ({m['file']})")
+        if any(o.get("file") == m["file"] for o in mods.values()):  # one jar, one record: never delete a shared file
+            say(f"  {m['file']} is kept: another record still uses it")
+            continue
         if not a.dry_run:
-            try:
-                (dest / safe_name(m["file"])).unlink()
-            except FileNotFoundError:
-                pass
+            for name in (safe_name(m["file"]), safe_name(m["file"]) + DISABLED):  # whichever of the two is there
+                try:
+                    (dest / name).unlink()
+                except FileNotFoundError:
+                    pass
     for m in mods.values():
         m["required_by"] = [r for r in m.get("required_by", []) if r not in removed]
     if not a.dry_run:
@@ -1493,6 +1518,17 @@ def adopt(d: Path, meta: dict) -> int:
                 break
         rec = answer.get("found")
         key = f"{rec['source']}:{rec['project']}" if rec else ""
+        if rec and key in mods and not jar_here(dest, mods[key].get("file", "")):
+            # The record's own jar is gone (deleted, or replaced by hand under another name): this jar is the copy
+            # now. Point the record at it rather than call it a second copy of a file that isn't there.
+            old = mods[key]
+            say(f"tracking: {rec['title']} {rec['version']} is now {jar.name} (its recorded file {old.get('file')} "
+                f"is gone)")
+            mods[key] = {**rec, "file": jar.name, "sha256": hashes["sha256"], "explicit": old.get("explicit", True),
+                         "required_by": old.get("required_by", []), "uploaded": True}
+            known.add(jar.name)
+            adopted += 1
+            continue
         if rec and key in mods:
             note = f"Another copy of {rec['title']} is already tracked ({mods[key]['file']})."
             rec = None
@@ -1670,6 +1706,15 @@ def read_prop(d: Path, key: str, default: str = "") -> str:
             if line.startswith(key + "="):
                 return line.split("=", 1)[1].strip()
     return default
+
+
+def level_name(d: Path) -> str:
+    """The world folder's name, read the way Minecraft reads it: a space at the end of the line is part of the name
+    (a folder called "ZARSS " is not "ZARSS"). "world" when the file doesn't say."""
+    p = d / "server.properties"
+    if not p.is_file():
+        return "world"
+    return mcsrcon.values(p.read_text(encoding="utf-8", errors="replace")).get("level-name") or "world"
 
 
 def _dashed(h: str) -> str:

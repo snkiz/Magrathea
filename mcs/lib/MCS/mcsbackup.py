@@ -734,7 +734,7 @@ def _test(name: str, src: Path) -> dict:
         with tarfile.open(src, "r:gz") as tf:
             _safe_extract(tf, scratch)
         root = scratch / name
-        level = mf.read_prop(root, "level-name", "world") or "world"
+        level = mf.level_name(root)
         world = root / level
         problems: list[str] = []
         regions = 0

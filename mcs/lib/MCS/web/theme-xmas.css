@@ -6,7 +6,7 @@
    "Running" stays a lighter green (--ok) and trouble stays red, so the accent does not mean "ok".
    Contrast checked (WCAG ratios): accent on background 6.0, on panel 5.2; button ink on accent 7.2;
    light mode accent on background 6.0, white on accent 6.5.
-   Dark mode buttons (Corey, 2026-12-07): neon green on a dark green, like GitHub's labels, not black on light green.
+   Dark mode buttons (maintainer, 2026-12-07): neon green on a dark green, like GitHub's labels, not black on light green.
    Neon text on the fill 8.1; the edge, which gives the button its shape on the panel, 6.9 against the panel. */
 :root[data-season="xmas"] {
   --bg: #f3f6f3; --panel: #ffffff; --panel-2: #eaf0eb; --line: #d6e0d8; --text: #17211b; --muted: #5a6b60;
@@ -30,7 +30,7 @@
 :root[data-season="xmas"] .hash-ok {
   color: transparent; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%237a1c18' stroke-width='3.2'/%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%23f6f1e3' stroke-width='2'/%3E%3Cpath d='M2 6.5 5 9.5 10 2.5' stroke='%23c4302b' stroke-width='2' stroke-dasharray='1.3 1.3' stroke-linecap='butt'/%3E%3C/svg%3E");
 }
-/* Scrollbars as candy canes (Corey, 2026-12-08): the 3px thumb in bright red and cream bands, wide enough to read
+/* Scrollbars as candy canes (maintainer, 2026-12-08): the 3px thumb in bright red and cream bands, wide enough to read
    as stripes at normal zoom (thin, dull ones looked like a missing texture). Firefox can only colour a scrollbar flat,
    so there it is the cane's red. */
 :root[data-season="xmas"] :hover::-webkit-scrollbar-thumb {
