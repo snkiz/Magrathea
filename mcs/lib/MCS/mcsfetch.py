@@ -803,6 +803,15 @@ def need_ctx(d: Path, a) -> dict:
 BETA_HINT = 'only beta/alpha builds exist; tick "Allow test builds" on the web page, or use --allow-beta'
 
 
+DISABLED = ".disabled"  # how operators switch a mod off by hand: x.jar renamed to x.jar.disabled
+
+
+def jar_here(dest: Path, name: str) -> bool:
+    """Is a tracked jar in the folder, switched on (x.jar) or off by hand (x.jar.disabled)? Either way it is there:
+    not missing, and not a reason to download it again."""
+    return bool(name) and ((dest / name).is_file() or (dest / (name + DISABLED)).is_file())
+
+
 class Resolver:
     """Works out which files to install: the mod plus its required dependencies."""
 
@@ -811,7 +820,7 @@ class Resolver:
         self.mc, self.loader = meta["mc"], meta["loader"]
         # A record whose jar is no longer in the folder doesn't count as installed: adding it again downloads it.
         self.installed = {k: m for k, m in meta.get("mods", {}).items()
-                          if dest is None or (dest / m.get("file", "")).is_file()}
+                          if dest is None or jar_here(dest, m.get("file", ""))}
         self.plan: dict[str, dict] = {}
         self.manual: list[str] = []
         self._projects: dict[str, dict] = {}
@@ -987,7 +996,7 @@ def cmd_needs(a) -> int:
         raise McsError(f"{a.mod}: no site Magrathea checks knows this file, so what it needs can't be looked up"
                        f"{' (' + note + ')' if note else ''}. Search for the missing mod under Add mods instead.")
     dest = target_dir(d, meta)
-    missing = {k for k, m in mods.items() if not (dest / m["file"]).is_file()}
+    missing = {k for k, m in mods.items() if not jar_here(dest, m["file"])}
     source = mods[key]["source"]
     if source not in NEEDS:
         raise McsError(f"{mods[key]['title']} came from {source}, where Magrathea can't look up what it needs yet. "
@@ -1081,10 +1090,11 @@ def cmd_remove(a) -> int:
             say(f"  {m['file']} is kept: another record still uses it")
             continue
         if not a.dry_run:
-            try:
-                (dest / safe_name(m["file"])).unlink()
-            except FileNotFoundError:
-                pass
+            for name in (safe_name(m["file"]), safe_name(m["file"]) + DISABLED):  # whichever of the two is there
+                try:
+                    (dest / name).unlink()
+                except FileNotFoundError:
+                    pass
     for m in mods.values():
         m["required_by"] = [r for r in m.get("required_by", []) if r not in removed]
     if not a.dry_run:
@@ -1210,7 +1220,7 @@ def adopt(d: Path, meta: dict) -> int:
                 break
         rec = answer.get("found")
         key = f"{rec['source']}:{rec['project']}" if rec else ""
-        if rec and key in mods and not (dest / mods[key].get("file", "")).is_file():
+        if rec and key in mods and not jar_here(dest, mods[key].get("file", "")):
             # The record's own jar is gone (deleted, or replaced by hand under another name): this jar is the copy
             # now. Point the record at it rather than call it a second copy of a file that isn't there.
             old = mods[key]
