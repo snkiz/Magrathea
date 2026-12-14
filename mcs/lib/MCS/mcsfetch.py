@@ -806,10 +806,12 @@ BETA_HINT = 'only beta/alpha builds exist; tick "Allow test builds" on the web p
 class Resolver:
     """Works out which files to install: the mod plus its required dependencies."""
 
-    def __init__(self, meta: dict, allow_beta: bool, deps: bool = True):
+    def __init__(self, meta: dict, allow_beta: bool, deps: bool = True, dest: Path | None = None):
         self.meta, self.allow_beta, self.deps = meta, allow_beta, deps
         self.mc, self.loader = meta["mc"], meta["loader"]
-        self.installed = meta.get("mods", {})
+        # A record whose jar is no longer in the folder doesn't count as installed: adding it again downloads it.
+        self.installed = {k: m for k, m in meta.get("mods", {}).items()
+                          if dest is None or (dest / m.get("file", "")).is_file()}
         self.plan: dict[str, dict] = {}
         self.manual: list[str] = []
         self._projects: dict[str, dict] = {}
@@ -944,6 +946,14 @@ def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool 
             mods[k]["checked"] = checked_with(e["hashes"])
         mods[k]["explicit"] = e["explicit"] or bool(old and old.get("explicit"))
         mods[k]["required_by"] = sorted(set(e["required_by"]) | set((old or {}).get("required_by", [])))
+        for other in [o for o, m in mods.items() if o != k and m.get("file") == e["file"]]:
+            # The download replaced the jar another record pointed at: one jar, one record.
+            gone = mods.pop(other)
+            mods[k]["explicit"] = mods[k]["explicit"] or bool(gone.get("explicit"))
+            mods[k]["required_by"] = sorted(set(mods[k]["required_by"]) | set(gone.get("required_by", [])))
+            for m in mods.values():
+                m["required_by"] = sorted({k if r == other else r for r in m.get("required_by", [])})
+            say(f"  {gone.get('title', other)} was recorded for the same file; that record is dropped")
         save_meta(d, meta)  # after each file, so an interrupted run stays consistent
     say(f"done: {len(todo)} file(s) in {dest}")
     return 2 if rs.manual else 0
@@ -952,7 +962,7 @@ def apply_plan(d: Path, meta: dict, rs: Resolver, dry: bool, only_changed: bool 
 def cmd_add(a) -> int:
     d = inst_dir(a.instance)
     meta = need_ctx(d, a)
-    rs = Resolver(meta, a.allow_beta, not a.no_deps)
+    rs = Resolver(meta, a.allow_beta, not a.no_deps, dest=target_dir(d, meta))
     errors = 0
     for spec in a.mods:
         try:
@@ -1067,6 +1077,9 @@ def cmd_remove(a) -> int:
     for k in removed:
         m = mods.pop(k)
         say(f"remove: {m['title']} ({m['file']})")
+        if any(o.get("file") == m["file"] for o in mods.values()):  # one jar, one record: never delete a shared file
+            say(f"  {m['file']} is kept: another record still uses it")
+            continue
         if not a.dry_run:
             try:
                 (dest / safe_name(m["file"])).unlink()
@@ -1197,6 +1210,17 @@ def adopt(d: Path, meta: dict) -> int:
                 break
         rec = answer.get("found")
         key = f"{rec['source']}:{rec['project']}" if rec else ""
+        if rec and key in mods and not (dest / mods[key].get("file", "")).is_file():
+            # The record's own jar is gone (deleted, or replaced by hand under another name): this jar is the copy
+            # now. Point the record at it rather than call it a second copy of a file that isn't there.
+            old = mods[key]
+            say(f"tracking: {rec['title']} {rec['version']} is now {jar.name} (its recorded file {old.get('file')} "
+                f"is gone)")
+            mods[key] = {**rec, "file": jar.name, "sha256": hashes["sha256"], "explicit": old.get("explicit", True),
+                         "required_by": old.get("required_by", []), "uploaded": True}
+            known.add(jar.name)
+            adopted += 1
+            continue
         if rec and key in mods:
             note = f"Another copy of {rec['title']} is already tracked ({mods[key]['file']})."
             rec = None

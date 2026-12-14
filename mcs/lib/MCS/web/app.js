@@ -1469,7 +1469,7 @@ async function tabMods(body, s) {
     } }, h("div", { class: "grow" }, q), src, h("button", { class: "btn primary", type: "submit" }, "Search")),
     betaRow, results, !isPlugin && !state.settings.curseforge_available ? h("p", { class: "muted small" }, "CurseForge search is not available: there is no key. You can still download from their site and upload the jar on the Files tab.") : null);
   function resultRow(r) {
-    const installed = Object.values(info.mods || {}).some((m) => m.project === r.id || m.slug === r.id);
+    const installed = Object.entries(info.mods || {}).some(([k, m]) => (m.project === r.id || m.slug === r.id) && !(info.mods_missing || []).includes(k));
     return h("div", { class: "item" }, r.icon ? h("img", { class: "icon", src: r.icon, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : h("div", { class: "icon" }),
       h("div", { class: "grow" }, h("div", {}, h("strong", {}, r.title), " ", h("span", { class: "tag" }, r.source)),
         h("div", { class: "muted small" }, r.description), h("div", { class: "muted small" }, `${fmtNum(r.downloads)} downloads`)),
@@ -1489,6 +1489,7 @@ async function tabMods(body, s) {
       h("div", { class: "grow" }, h("strong", {}, m.title), " ", m.changed ? null : hashMark(m.checked, SITE[m.source] || m.source), " ",
         m.explicit ? null : h("span", { class: "tag" }, "dependency"), m.uploaded ? h("span", { class: "tag", title: "Put in by hand; recognised by its contents, so it is checked for updates" }, "uploaded") : null,
         m.changed ? h("span", { class: "tag warn", title: "This jar is not the file that passed the check. If you changed or rebuilt it yourself, that is fine." }, "changed since checked") : null,
+        (info.mods_missing || []).includes(key) ? h("span", { class: "tag warn", title: "Magrathea has a record of it, but its jar is not in the folder. Install it again from Add, or Remove to forget the record (no file is deleted)." }, "file missing") : null,
         h("div", { class: "muted small" }, `${m.version} · ${m.file}`)),
       m.changed || m.keep ? keepToggle(s, key, m, refresh) : null,
       pageUrl(m) ? h("a", { class: "small", href: pageUrl(m), target: "_blank", rel: "noopener noreferrer" }, "View ↗") : null,

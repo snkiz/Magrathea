@@ -134,6 +134,49 @@ check("the first site that recognises a jar wins", meta["mods"].get("elsewhere:E
 later_sha = hashlib.sha1((mods / "later.jar").read_bytes()).hexdigest()
 check("...and Modrinth was not asked about it", not any(later_sha in r for r in asked))
 
+print("-- a tracked mod whose own jar is gone, with another copy put in by hand")
+(mods / "my-renamed-lithium.jar").unlink()
+meta["mods"]["modrinth:AAAA"]["required_by"] = ["modrinth:XYZ"]
+run()
+rec = meta["mods"]["modrinth:AAAA"]
+check("the record now points at the copy that is there, not at the missing file",
+      rec["file"] == "lithium-copy.jar" and rec["version_id"] == "VER3" and "lithium-copy.jar" not in meta.get("untracked", {}))
+check("...keeping who needs it", rec["required_by"] == ["modrinth:XYZ"])
+check("still one Lithium, so removing it can't take the only copy by surprise",
+      sum(1 for m in meta["mods"].values() if m["title"] == "Lithium") == 1)
+
+print("-- adding a mod again when its record is there but its jar is not")
+rs = mf.Resolver({"mc": "1.21.11", "loader": "fabric", "mods": {"modrinth:GONE": {"file": "gone.jar"},
+                                                                  "modrinth:HERE": {"file": "lithium-copy.jar"}}},
+                 False, dest=mods)
+check("a record without its jar doesn't count as installed; one with it does",
+      "modrinth:GONE" not in rs.installed and "modrinth:HERE" in rs.installed)
+
+print("-- one jar, one record")
+import types  # noqa: E402
+mf.inst_dir = lambda name: d
+(mods / "shared.jar").write_bytes(b"jar")
+meta["mods"]["direct:floodgate"] = {"title": "Floodgate", "file": "shared.jar", "explicit": True, "required_by": []}
+meta["mods"]["modrinth:FFFF"] = {"title": "Floodgate", "slug": "floodgate", "file": "shared.jar", "explicit": True,
+                                 "required_by": []}
+mf.save_meta(d, meta)
+with contextlib.redirect_stdout(io.StringIO()):
+    mf.cmd_remove(types.SimpleNamespace(instance="s", mod="direct:floodgate", prune=False, force=False, dry_run=False))
+check("removing one of two records for the same jar keeps the jar", (mods / "shared.jar").is_file()
+      and "modrinth:FFFF" in mf.load_meta(d)["mods"])
+meta = mf.load_meta(d)
+meta["mods"]["direct:floodgate"] = {"title": "Floodgate", "file": "shared.jar", "explicit": False,
+                                    "required_by": ["modrinth:XYZ"]}
+rs = mf.Resolver(meta, False, dest=mods)
+rs.plan["modrinth:FFFF"] = {"source": "modrinth", "project": "FFFF", "slug": "floodgate", "title": "Floodgate",
+                            "version_id": "V9", "version": "9", "file": "shared.jar", "url": "x", "hashes": {},
+                            "explicit": True, "required_by": []}
+mf.download = lambda url, dest, name, hashes: "abc"
+with contextlib.redirect_stdout(io.StringIO()):
+    mf.apply_plan(d, meta, rs, False)
+check("a download onto a jar another record names leaves one record, keeping who needs it",
+      "direct:floodgate" not in meta["mods"] and meta["mods"]["modrinth:FFFF"]["required_by"] == ["modrinth:XYZ"])
+
 print("-- a server with no loader recorded")
 meta_none: dict = {}
 check("nothing is done and nothing is written", mf.adopt(d / "nowhere", meta_none) == 0 and meta_none == {})

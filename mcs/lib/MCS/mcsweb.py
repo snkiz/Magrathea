@@ -957,6 +957,8 @@ def api_instance(h, m, q, body):
     info.update(conf=read_conf(d), jars=[f["name"] for f in files["root"]], jdks=list_jdks(),
                 properties=read_props(d), mods=meta.get("mods", {}),
                 untracked={k: v for k, v in meta.get("untracked", {}).items() if k in here},
+                # tracked mods whose jar is no longer in the folder: shown as missing, never as a second copy
+                mods_missing=sorted(k for k, v in meta.get("mods", {}).items() if v.get("file") not in here),
                 needs_from=sorted(mf.NEEDS))  # the sites that can say what a mod needs (#22)
     # The server jar's hash check counts only while the jar in use is the one Magrathea downloaded and checked.
     same_jar = info["jar"] == meta.get("jar")
