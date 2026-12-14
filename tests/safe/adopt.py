@@ -177,6 +177,17 @@ with contextlib.redirect_stdout(io.StringIO()):
 check("a download onto a jar another record names leaves one record, keeping who needs it",
       "direct:floodgate" not in meta["mods"] and meta["mods"]["modrinth:FFFF"]["required_by"] == ["modrinth:XYZ"])
 
+print("-- a mod switched off by hand (x.jar renamed to x.jar.disabled)")
+(mods / "off.jar.disabled").write_bytes(b"jar")
+meta = mf.load_meta(d)
+meta["mods"]["modrinth:OFF"] = {"title": "Off", "file": "off.jar", "explicit": True, "required_by": []}
+mf.save_meta(d, meta)
+check("it is there: not missing, and not downloaded again",
+      "modrinth:OFF" in mf.Resolver(meta, False, dest=mods).installed and mf.jar_here(mods, "off.jar"))
+with contextlib.redirect_stdout(io.StringIO()):
+    mf.cmd_remove(types.SimpleNamespace(instance="s", mod="modrinth:OFF", prune=False, force=False, dry_run=False))
+check("removing it deletes the switched-off jar", not (mods / "off.jar.disabled").exists())
+
 print("-- a server with no loader recorded")
 meta_none: dict = {}
 check("nothing is done and nothing is written", mf.adopt(d / "nowhere", meta_none) == 0 and meta_none == {})
