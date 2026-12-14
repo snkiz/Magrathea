@@ -844,7 +844,8 @@ def api_newserver(h, m, q, body):
 
 
 def online_mode(d: Path) -> bool:
-    return mf.read_prop(d, "online-mode", "true").lower() != "false"
+    """Players are known by their real accounts: online-mode on, or behind a forwarding proxy (#108)."""
+    return mf.real_accounts(d)
 
 
 def skin_data(uuid: str) -> dict:

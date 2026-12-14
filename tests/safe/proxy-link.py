@@ -202,6 +202,10 @@ check("mcs.json keeps what to put back, and never the secret",
       meta["proxy_link"]["proxy"] == "door" and secret not in (survival / "mcs.json").read_text())
 check("the online-mode start check is satisfied", mr.open_offline(props, survival) == "")
 check("the secret is not printed", secret not in said + warned)
+check("behind the proxy, players are looked up as real accounts (#108)", mf.real_accounts(survival))
+(plain / "server.properties").write_text(PROPS.format(30072).replace("online-mode=true", "online-mode=false"))
+check("a plain offline server, with no forwarding, knows names only", not mf.real_accounts(plain))
+(plain / "server.properties").write_text(PROPS.format(30072))
 
 rc, _, said = run(px.link, "survival", "door")
 check("linking twice: says to unlink first", rc is None and "unlink survival first" in said)

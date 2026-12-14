@@ -51,6 +51,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcspaths  # noqa: E402  the install folders and version, from paths.conf and VERSION
 import mcsmodcheck  # noqa: E402  reads what a jar says about itself (only its metadata, never its code)
+import mcsrcon  # noqa: E402  reads server.properties the way Java does, and whether a proxy forwards logins
 
 VERSION = mcspaths.VERSION
 # Sent with every request so the services can tell who is calling and where to complain.
@@ -1795,6 +1796,13 @@ def _load_list(path: Path) -> list:
     return data if isinstance(data, list) else []
 
 
+def real_accounts(d: Path) -> bool:
+    """Does this server know players by their real Mojang accounts? Yes with online-mode on, and also behind a
+    Velocity proxy with forwarding (#108): the proxy checks players with Mojang and hands each server the real UUID,
+    so a backend's online-mode=false does not mean offline UUIDs there. Plain offline servers: names only."""
+    return read_prop(d, "online-mode", "true").lower() != "false" or mcsrcon.forwarding_on(d)
+
+
 def find_player(query: str, online: bool) -> tuple[str, str]:
     """A name or a UUID, as typed in the players panel -> (dashed uuid, exact name)."""
     query = (query or "").strip()
@@ -1816,7 +1824,7 @@ def add_player(d: Path, name: str, op: bool = False, expect: str | None = None) 
     """Whitelist a player (and optionally make them an operator). Works with the
     server stopped; a running server needs 'whitelist reload' / a restart.
     expect: the UUID the person saw before pressing Add (see check_expected)."""
-    online = read_prop(d, "online-mode", "true").lower() != "false"
+    online = real_accounts(d)
     uuid, exact = lookup_player(name, online)
     check_expected(uuid, expect)
     wl = _load_list(d / "whitelist.json")
